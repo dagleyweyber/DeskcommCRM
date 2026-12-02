@@ -34,6 +34,7 @@ vi.mock("@/lib/audit", () => ({ audit: vi.fn(async () => undefined) }));
 vi.mock("@/lib/waha/client", () => ({
   getWahaClient: vi.fn(),
   wahaFriendlyError: (m: string) => m,
+  WAHA_SESSAO_LENTA_TIMEOUT_MS: 60_000,
 }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -389,14 +390,27 @@ describe("DELETE /api/v1/channel-sessions/[id]", () => {
     expect(audit).not.toHaveBeenCalled();
   });
 
-  it("transporte recusa a revogação → 502 e NENHUMA escrita", async () => {
+  it("transporte recusa a revogação → 424 (nunca 502) e NENHUMA escrita", async () => {
     authOk();
     const db = makeDb();
     const waha = wahaOk(db);
     waha.logoutSession.mockRejectedValue(new Error("waha_logout_500"));
     const { DELETE } = await import("./route");
-    expect((await DELETE(reqDelete(), ctx())).status).toBe(502);
+    // 502/503/504 são trocados pelo proxy da hospedagem pela página HTML dele
+    // ("Service is not reachable"): a tela mostrava o código-fonte da página em
+    // vez do motivo. 424 passa intacto.
+    expect((await DELETE(reqDelete(), ctx())).status).toBe(424);
     expect(db.escritas).toEqual([]);
+  });
+
+  it("logout e delete da sessão usam o prazo longo (o logout do WAHA leva ~45s)", async () => {
+    authOk();
+    const db = makeDb();
+    const waha = wahaOk(db);
+    const { DELETE } = await import("./route");
+    await DELETE(reqDelete(), ctx());
+    expect(waha.logoutSession).toHaveBeenCalledWith(expect.any(String), { timeoutMs: 60_000 });
+    expect(waha.deleteSession).toHaveBeenCalledWith(expect.any(String), { timeoutMs: 60_000 });
   });
 
   it("canal de outra organização → 404, nenhuma escrita, nenhuma revogação", async () => {
