@@ -176,6 +176,29 @@ beforeAll(() => {
             values (v_org, 1, 0.81, 0.72);
         end if;
 
+        -- lead_touchpoints (migration 0202): de qual campanha/anúncio cada lead veio —
+        -- dado comercial que o vizinho não pode ler.
+        if not exists (select 1 from public.lead_touchpoints where organization_id = v_org) then
+          insert into public.lead_touchpoints (organization_id, lead_id, canal, via, utm_source, campaign_id)
+            select v_org, l.id, 'meta_ads', 'landing_page', 'facebook', '120211'
+              from public.crm_leads l where l.organization_id = v_org limit 1;
+        end if;
+
+        -- rastreio_cliques (migration 0203): clique no WhatsApp da landing page, com o
+        -- gclid/UTMs do anúncio — dado comercial que o vizinho não pode ler.
+        if not exists (select 1 from public.rastreio_cliques where organization_id = v_org) then
+          insert into public.rastreio_cliques (organization_id, codigo, parametros)
+            values (v_org, 'K7M2QX', '{"gclid":"Cj0K_rls"}'::jsonb);
+        end if;
+
+        -- whatsapp_campaign_links (migration 0216): destino do botão de cada campanha
+        -- (link de grupo VIP, oferta) — o vizinho não pode ler. Código é único no banco
+        -- inteiro, então sai do id da org.
+        if not exists (select 1 from public.whatsapp_campaign_links where organization_id = v_org) then
+          insert into public.whatsapp_campaign_links (organization_id, codigo, destino)
+            values (v_org, 'rlslink' || replace(substr(v_org::text, 1, 8), '-', ''), 'https://exemplo.test/grupo');
+        end if;
+
         -- contact_field_proposals (migration 0123): a fila guarda e-mail e
         -- telefone que o cliente DITOU na conversa — PII crua, e a tabela nasce
         -- com CRUD inteiro para "authenticated" (o ALTER DEFAULT PRIVILEGES do
@@ -223,6 +246,12 @@ const TABLES = [
   // sabotada para `... or true` a suíte seguia 31/31 verde num banco em que o vizinho
   // lia e escrevia. É o modo de falha que o aviso acima descreve, encontrado vivo.
   "org_guardrail_layers",
+  // migration 0202 — pontos de contato (campanha/conjunto/anúncio de cada lead).
+  "lead_touchpoints",
+  // migration 0203 — cliques no WhatsApp da landing page (gclid/UTMs do anúncio).
+  "rastreio_cliques",
+  // migration 0216 — destino do botão de link de cada campanha.
+  "whatsapp_campaign_links",
 ] as const;
 
 describe("RLS tenant isolation (fn_user_org_ids pattern)", () => {

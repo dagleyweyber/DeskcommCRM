@@ -2,12 +2,15 @@
 import { Draggable } from "@hello-pangea/dnd";
 import type { MouseEvent } from "react";
 import { cn } from "@/lib/utils";
+import { CLASSE_DO_PONTO } from "@/components/tags/ChipDeTag";
+import { GRUPO, rotuloDoValor, tomDoValor, valoresDoGrupo } from "@/lib/tags/estruturadas";
 import type { Lead } from "@/lib/types/leads";
 import { resolveCardState, stageAgeLabel, type CardInput } from "@/lib/kanban/card-state";
 import { KanbanCardActions } from "./KanbanCardActions";
 import { NextActionSlot } from "./NextActionSlot";
 import { ReactivationSlot } from "./ReactivationSlot";
 import { ConversaSlot } from "./ConversaSlot";
+import { NextMeetingSlot } from "./NextMeetingSlot";
 import { ScoreSlot } from "./ScoreSlot";
 import { OwnerBadge } from "./OwnerBadge";
 
@@ -18,6 +21,8 @@ interface KanbanCardProps {
   lead: Lead;
   index: number;
   pipelineId: string;
+  /** `settings.lost_reasons` do pipeline — atravessa até o menu de ações, como `pipelineId`. */
+  lostReasons?: string[];
   isSelected?: boolean;
   /**
    * Contador de pulsos deste card (evento REMOTO). Muda a cada evento novo — é
@@ -60,6 +65,7 @@ export function KanbanCard({
   lead,
   index,
   pipelineId,
+  lostReasons,
   isSelected,
   pulseCount = 0,
   onSelect,
@@ -68,6 +74,7 @@ export function KanbanCard({
   const value = formatBRL(card.valueCents, card.currency);
   const state = resolveCardState(card);
   const age = stageAgeLabel(card.hoursInStage);
+  const temperatura = valoresDoGrupo(card.tags, GRUPO.TEMPERATURA)[0] ?? null;
 
   // Clique ABRE o dossiê; ctrl/cmd+clique SELECIONA. "Clicar abre" é a
   // convenção mais forte, e seleção múltipla é recurso de poder, que tolera
@@ -133,6 +140,15 @@ export function KanbanCard({
           {/* ① identidade — altura FIXA de 2 linhas, com ou sem texto longo. */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 flex-1 items-start gap-1.5">
+              {temperatura && (
+                // Temperatura marcada à mão: mesma bolinha de 6px da tag canônica, sem altura extra (Lei A).
+                <span
+                  className={cn("mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full", CLASSE_DO_PONTO[tomDoValor(GRUPO.TEMPERATURA, temperatura)])}
+                  title={`Temperatura: ${rotuloDoValor(GRUPO.TEMPERATURA, temperatura)}`}
+                  role="img"
+                  aria-label={`Temperatura: ${rotuloDoValor(GRUPO.TEMPERATURA, temperatura)}`}
+                />
+              )}
               {card.canonicalTag && (
                 <span
                   className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent"
@@ -163,7 +179,7 @@ export function KanbanCard({
                 </button>
               </h3>
             </div>
-            <KanbanCardActions lead={lead} pipelineId={pipelineId} />
+            <KanbanCardActions lead={lead} pipelineId={pipelineId} lostReasons={lostReasons} />
           </div>
 
           {/* ② valor — altura reservada mesmo sem valor, senão o card encolhe. */}
@@ -205,6 +221,14 @@ export function KanbanCard({
               // 12px); a cor cheia fica na borda de estado, que é gráfica.
               <span className="truncate text-warning-fg">{state.slot.label}</span>
             )}
+            {state.slot.type === "lost" && (
+              <span
+                className="truncate text-text-muted"
+                title={`Motivo da perda: ${state.slot.label}`}
+              >
+                Perdido — {state.slot.label}
+              </span>
+            )}
             {state.slot.type === "meter" && (
               <ScoreSlot
                 probability={state.slot.probability}
@@ -214,6 +238,11 @@ export function KanbanCard({
               />
             )}
           </div>
+
+          {/* Próxima visita/reunião agendada — some por inteiro quando não há
+              agendamento pendente. Antes da conversa: uma visita marcada é
+              mais urgente de ver do que a última mensagem trocada. */}
+          <NextMeetingSlot nextMeetingAt={lead.next_meeting_at} status={lead.next_meeting_status} />
 
           {/* A última mensagem, com atalho para o inbox. Fica ANTES do rodapé
               de dono/tempo porque é conteúdo do negócio, não metadado do card —

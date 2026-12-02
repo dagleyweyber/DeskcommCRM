@@ -35,7 +35,7 @@ function authUserFixture(role: Role | null, platformAdmin = false): AuthUser {
     avatar_url: null,
     is_platform_admin: platformAdmin,
     organizations: role
-      ? [{ organization_id: ORG_ID, organization_name: "Org", role }]
+      ? [{ organization_id: ORG_ID, organization_name: "Org", role, organization_status: "active" }]
       : [],
   };
 }
@@ -135,9 +135,21 @@ describe("requireRole — helper único (spec 13 §4)", () => {
       vi.mocked(loadAuthUser).mockResolvedValue({
         ...authUserFixture(roleInActive),
         organizations: [
-          { organization_id: ORG_ID, organization_name: "Org A", role: roleInActive },
+          {
+            organization_id: ORG_ID,
+            organization_name: "Org A",
+            role: roleInActive,
+            organization_status: "active",
+          },
           ...(roleInOther
-            ? [{ organization_id: OTHER_ORG, organization_name: "Org B", role: roleInOther }]
+            ? [
+                {
+                  organization_id: OTHER_ORG,
+                  organization_name: "Org B",
+                  role: roleInOther,
+                  organization_status: "active",
+                },
+              ]
             : []),
         ],
       });
@@ -188,6 +200,46 @@ describe("requireRole — helper único (spec 13 §4)", () => {
       expect(res.response.status).toBe(403);
       const body = await res.response.json();
       expect(body.error.code).toBe("forbidden_tenant");
+    });
+  });
+
+  // S-11.07: admin de plataforma impersonando um tenant nunca tem linha em
+  // user_organizations lá — fn_user_role_in_org devolveria null e barraria
+  // até o próprio admin de plataforma dentro do tenant que ele está dando
+  // suporte. requireRole precisa confiar no role já resolvido, sem rebuscar.
+  describe("org.viaImpersonate (impersonate, S-11.07)", () => {
+    function impersonateSession() {
+      vi.mocked(loadAuthUser).mockResolvedValue(authUserFixture(null, true));
+      vi.mocked(resolveActiveOrg).mockResolvedValue({
+        orgId: ORG_ID,
+        name: "Tenant do cliente",
+        role: "admin",
+        viaImpersonate: true,
+      });
+      vi.mocked(createClient).mockResolvedValue({
+        rpc: vi.fn(async () => {
+          throw new Error("não deveria consultar fn_user_role_in_org em impersonate");
+        }),
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      } as any);
+    }
+
+    it("confia no role 'admin' sintetizado, sem consultar fn_user_role_in_org", async () => {
+      impersonateSession();
+      const res = await requireRole("admin", { requestId: "req-imp" });
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error("unreachable");
+      expect(res.org.orgId).toBe(ORG_ID);
+      expect(res.org.role).toBe("admin");
+      expect(audit).not.toHaveBeenCalled();
+    });
+
+    it("cobre qualquer role mínimo pedido pela rota (viewer/manager/admin)", async () => {
+      for (const min of ["viewer", "manager", "admin"] as const) {
+        impersonateSession();
+        const res = await requireRole(min);
+        expect(res.ok).toBe(true);
+      }
     });
   });
 

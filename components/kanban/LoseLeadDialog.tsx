@@ -11,25 +11,23 @@ import {
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useLoseLead } from "@/hooks/kanban/useUpdateLead";
-import { CANONICAL_LOST_REASONS } from "@/lib/schemas/leads";
-
-const REASON_LABELS: Record<(typeof CANONICAL_LOST_REASONS)[number], string> = {
-  requested_by_customer: "Cliente solicitou cancelamento",
-  price: "Preço",
-  no_response: "Sem resposta do cliente",
-  product_unavailable: "Produto indisponível",
-  cancelled_by_store: "Cancelado pela loja",
-  cancelled_by_customer: "Cancelado pelo cliente",
-  payment_failed: "Falha no pagamento",
-  other: "Outro motivo",
-};
+import { formatLostReason, motivosParaExibir } from "@/lib/schemas/leads";
 
 interface LoseLeadDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   leadId: string;
   pipelineId: string;
+  /** Extensão curada do pipeline (`settings.lost_reasons`) — ver `motivosParaExibir`. */
+  extraReasons?: string[];
 }
 
 const MAX_LEN = 500;
@@ -39,10 +37,12 @@ export function LoseLeadDialog({
   onOpenChange,
   leadId,
   pipelineId,
+  extraReasons,
 }: LoseLeadDialogProps) {
   const [reasonCode, setReasonCode] = useState<string>("");
   const [otherText, setOtherText] = useState("");
   const mutation = useLoseLead(pipelineId);
+  const motivos = motivosParaExibir(extraReasons ?? []);
 
   const finalReason = reasonCode === "other" ? otherText.trim() || "other" : reasonCode;
   const disabled = !reasonCode || finalReason.length === 0 || finalReason.length > MAX_LEN || mutation.isPending;
@@ -70,24 +70,19 @@ export function LoseLeadDialog({
         </DialogHeader>
 
         <div className="grid gap-3">
-          <Label>Motivo</Label>
-          <div className="grid grid-cols-1 gap-1.5">
-            {CANONICAL_LOST_REASONS.map((code) => (
-              <label
-                key={code}
-                className="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-accent"
-              >
-                <input
-                  type="radio"
-                  name="lost-reason"
-                  value={code}
-                  checked={reasonCode === code}
-                  onChange={(e) => setReasonCode(e.target.value)}
-                />
-                <span>{REASON_LABELS[code]}</span>
-              </label>
-            ))}
-          </div>
+          <Label htmlFor="lost-reason">Motivo</Label>
+          <Select value={reasonCode} onValueChange={setReasonCode}>
+            <SelectTrigger id="lost-reason">
+              <SelectValue placeholder="Selecione o motivo" />
+            </SelectTrigger>
+            <SelectContent>
+              {motivos.map((code) => (
+                <SelectItem key={code} value={code}>
+                  {formatLostReason(code)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {reasonCode === "other" && (
             <div className="grid gap-1.5">
               <Label htmlFor="lost-reason-other">Detalhe (opcional)</Label>

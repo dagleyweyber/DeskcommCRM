@@ -22,7 +22,7 @@ import { withFields } from '../obs/logger';
 import type { JobRow } from '../queue/queue';
 import { getLeadContext, type LeadContext } from '../edge/crm/get-lead-context';
 import { WahaChannelAdapter } from '../edge/channel/waha-adapter';
-import { applySendOutcome } from '../edge/crm/send-message';
+import { applySendOutcome, sendTurnMessage } from '../edge/crm/send-message';
 import { runBeforeSend } from '../guardrails/before-send';
 import { classifyPromise } from '../guardrails/promise/semantic';
 import { scheduleCronJob } from '../cron/scheduler';
@@ -69,10 +69,17 @@ export const followupTurnPayloadSchema = z
     // (schedule_followup / F3-03 / F3-04) intocado — nem lido.
     followup_enrollment_id: z.string().uuid().optional(),
     node_id: z.string().min(1).optional(),
-    purpose: z.enum(['send_message', 'classify', 'plan_timing']).optional(),
+    purpose: z.enum(['send_message', 'send_media', 'send_template', 'classify', 'plan_timing']).optional(),
     prompt_hint: z.string().optional(),
     classes: z.array(z.string()).optional(),
     hint: z.string().optional(),
+    // purpose 'send_media' (nó Ação, mode 'media'): arquivo já pronto, sem LLM.
+    media_type: z.enum(['audio', 'image', 'video']).optional(),
+    storage_path: z.string().optional(),
+    media_mime: z.string().optional(),
+    caption: z.string().optional(),
+    // purpose 'send_template' (nó Ação, mode 'template'): texto já pronto, sem LLM.
+    template_id: z.string().uuid().optional(),
     // purpose 'plan_timing': as esperas adaptativas do fluxo inteiro, na ordem.
     waits: z
       .array(
@@ -285,6 +292,11 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
         classes: payload.classes,
         hint: payload.hint,
         waits: payload.waits,
+        mediaType: payload.media_type,
+        storagePath: payload.storage_path,
+        mediaMime: payload.media_mime,
+        caption: payload.caption,
+        templateId: payload.template_id,
       });
       return;
     }
@@ -343,11 +355,16 @@ async function runFlowDrivenTurn(
   input: {
     enrollmentId: string;
     nodeId: string | undefined;
-    purpose: 'send_message' | 'classify' | 'plan_timing' | undefined;
+    purpose: 'send_message' | 'send_media' | 'send_template' | 'classify' | 'plan_timing' | undefined;
     promptHint: string | undefined;
     classes: string[] | undefined;
     hint: string | undefined;
     waits: EsperaParaPlanejar[] | undefined;
+    mediaType: 'audio' | 'image' | 'video' | undefined;
+    storagePath: string | undefined;
+    mediaMime: string | undefined;
+    caption: string | undefined;
+    templateId: string | undefined;
   },
 ): Promise<void> {
   if (input.nodeId === undefined || input.purpose === undefined) {
@@ -363,6 +380,15 @@ async function runFlowDrivenTurn(
   const runLog = withFields(deps.log, { job_id: job.id, tenant_id: target.tenantId, lead_id: target.leadId, enrollment_id: enrollmentId });
 
   if (input.purpose === 'send_message') {
+    // `runAgentTurn` devolve `Promise<void>` — não diz se o turno realmente
+    // produziu um envio ou se o modelo terminou sem chamar a tool send_message
+    // (credencial ruim, modelo inexistente, veto do guardrail, etc.). Sem esta
+    // checagem o followup marcava `action_sent` e avançava o fluxo mesmo
+    // quando NENHUMA linha nova entrava em `messages` — medido em produção
+    // (enrollment concluído, zero mensagem enviada). Comparar contra o
+    // instante ANTES do turno, não contra "existe alguma outbound", porque a
+    // conversa pode já ter histórico de envios de outras origens.
+    const before = clock();
     await runAgentTurn(deps, job, pool, ctx, {
       channelSessionId: target.channelSessionId,
       conversationId: target.conversationId,
@@ -373,8 +399,89 @@ async function runFlowDrivenTurn(
         return `${opening}\n\n## Orientação do passo do fluxo\n${input.promptHint}`;
       },
     });
+    const { rows: sentRows } = await pool.query(
+      `select 1 from messages
+        where conversation_id = $1 and direction = 'outbound' and created_at > $2
+        limit 1`,
+      [target.conversationId, before.toISOString()],
+    );
+    if (sentRows.length === 0) {
+      // Nenhuma mensagem nova: o turno "terminou" sem enviar. NÃO marca 'sent' —
+      // lança, e o job_queue existente (retry até max_attempts, depois dead +
+      // aviso em agent_inbox_items via markDead) trata isso com a mesma
+      // confiabilidade que já cobre falha de modelo/credencial (verificado:
+      // job com "model does not exist" já morre e avisa certo por este caminho).
+      throw new Error('followup_turn send_message: turno concluiu sem produzir mensagem outbound');
+    }
     await complete(pool, { organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
     return;
+  }
+
+  if (input.purpose === 'send_media') {
+    // Determinístico, SEM LLM: o arquivo já está pronto no bucket — não há
+    // nada para o modelo escrever ou decidir. Mesma cadeia idempotente
+    // (send_ledger) que o resto do produto usa para enviar de verdade — não é
+    // um caminho novo de envio, é o MESMO handler que o composer do Inbox usa.
+    if (input.mediaType === undefined || input.storagePath === undefined || input.mediaMime === undefined) {
+      throw new Error('followup_turn send_media: payload sem media_type/storage_path/media_mime — engine incompleto');
+    }
+    const outcome = await sendTurnMessage(pool, deps.crmCfg, {
+      tenantId: target.tenantId,
+      leadId: target.leadId,
+      jobId: job.id,
+      seq: 1,
+      conversationId: target.conversationId,
+      body: input.caption ?? '',
+      media: { type: input.mediaType, storagePath: input.storagePath, mime: input.mediaMime },
+    });
+    // 'sent'/'already_sent': saiu (ou já tinha saído num replay pós-crash).
+    // 'queued': sessão fora do ar, mas o CRM já tem o arquivo sob custódia e
+    // entrega quando reconectar — mesma disposição que a re-entrada
+    // determinística já dá a este caso (não é falha, é entrega adiada).
+    if (outcome.kind === 'sent' || outcome.kind === 'already_sent' || outcome.kind === 'queued') {
+      await complete(pool, { organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
+      return;
+    }
+    // 'blocked' (opt-out irrevogável) / 'failed': não avança como se tivesse
+    // enviado. Lança — mesmo caminho de dead-letter + aviso na Central que o
+    // send_message acima já usa, em vez de inventar uma segunda forma de
+    // reportar a mesma coisa.
+    throw new Error(`followup_turn send_media: envio não concluiu (${outcome.kind})`);
+  }
+
+  if (input.purpose === 'send_template') {
+    // Determinístico, SEM LLM: o texto do modelo já está escrito — mandar pro
+    // modelo escrever OUTRA coisa é exatamente o defeito medido em produção
+    // (mode 'template' configurado, mensagem livre da IA saindo no lugar).
+    if (input.templateId === undefined) {
+      throw new Error('followup_turn send_template: payload sem template_id — engine incompleto');
+    }
+    // organization_id filtrado manualmente (client é service-role-equivalent
+    // aqui — pool puro, sem RLS — CLAUDE.md anti-pattern 10).
+    const { rows: templateRows } = await pool.query<{ body: string }>(
+      `select body from message_templates where id = $1 and organization_id = $2`,
+      [input.templateId, target.tenantId],
+    );
+    const templateBody = templateRows[0]?.body;
+    if (templateBody === undefined) {
+      // Modelo apagado depois de escolhido no nó — configuração que não existe
+      // mais, não falha transiente. Some no dead-letter do jeito certo (vira
+      // aviso na Central) em vez de reagendar pra sempre contra um id morto.
+      throw new Error(`followup_turn send_template: modelo ${input.templateId} não encontrado`);
+    }
+    const outcome = await sendTurnMessage(pool, deps.crmCfg, {
+      tenantId: target.tenantId,
+      leadId: target.leadId,
+      jobId: job.id,
+      seq: 1,
+      conversationId: target.conversationId,
+      body: templateBody,
+    });
+    if (outcome.kind === 'sent' || outcome.kind === 'already_sent' || outcome.kind === 'queued') {
+      await complete(pool, { organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
+      return;
+    }
+    throw new Error(`followup_turn send_template: envio não concluiu (${outcome.kind})`);
   }
 
   if (input.purpose === 'classify') {

@@ -1914,1041 +1914,746 @@ CREATE TABLE IF NOT EXISTS "public"."webhook_events_log" (
 ALTER TABLE "public"."webhook_events_log" OWNER TO "postgres";
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_pkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_versions_pkey' AND conrelid = '"public"."ai_agent_versions"'::regclass)
-   AND to_regclass('"public"."ai_agent_versions_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_versions"
     ADD CONSTRAINT "ai_agent_versions_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_versions_unique_number' AND conrelid = '"public"."ai_agent_versions"'::regclass)
-   AND to_regclass('"public"."ai_agent_versions_unique_number"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_versions"
     ADD CONSTRAINT "ai_agent_versions_unique_number" UNIQUE ("agent_id", "version_number");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agents_name_unique' AND conrelid = '"public"."ai_agents"'::regclass)
-   AND to_regclass('"public"."ai_agents_name_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agents"
     ADD CONSTRAINT "ai_agents_name_unique" UNIQUE ("organization_id", "name");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agents_pkey' AND conrelid = '"public"."ai_agents"'::regclass)
-   AND to_regclass('"public"."ai_agents_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agents"
     ADD CONSTRAINT "ai_agents_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_budgets_pkey' AND conrelid = '"public"."ai_budgets"'::regclass)
-   AND to_regclass('"public"."ai_budgets_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_budgets"
     ADD CONSTRAINT "ai_budgets_pkey" PRIMARY KEY ("organization_id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_chunks_pkey' AND conrelid = '"public"."ai_chunks"'::regclass)
-   AND to_regclass('"public"."ai_chunks_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_chunks"
     ADD CONSTRAINT "ai_chunks_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_chunks_position_unique' AND conrelid = '"public"."ai_chunks"'::regclass)
-   AND to_regclass('"public"."ai_chunks_position_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_chunks"
     ADD CONSTRAINT "ai_chunks_position_unique" UNIQUE ("knowledge_source_id", "kb_version_id", "position");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_faq_items_pkey' AND conrelid = '"public"."ai_faq_items"'::regclass)
-   AND to_regclass('"public"."ai_faq_items_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_faq_items"
     ADD CONSTRAINT "ai_faq_items_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_invocations_pkey' AND conrelid = '"public"."ai_invocations"'::regclass)
-   AND to_regclass('"public"."ai_invocations_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_invocations"
     ADD CONSTRAINT "ai_invocations_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_kbv_version_unique' AND conrelid = '"public"."ai_knowledge_versions"'::regclass)
-   AND to_regclass('"public"."ai_kbv_version_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_knowledge_versions"
     ADD CONSTRAINT "ai_kbv_version_unique" UNIQUE ("agent_id", "version_number");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_knowledge_sources_pkey' AND conrelid = '"public"."ai_knowledge_sources"'::regclass)
-   AND to_regclass('"public"."ai_knowledge_sources_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_knowledge_sources"
     ADD CONSTRAINT "ai_knowledge_sources_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_knowledge_versions_pkey' AND conrelid = '"public"."ai_knowledge_versions"'::regclass)
-   AND to_regclass('"public"."ai_knowledge_versions_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_knowledge_versions"
     ADD CONSTRAINT "ai_knowledge_versions_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_models_pkey' AND conrelid = '"public"."ai_models"'::regclass)
-   AND to_regclass('"public"."ai_models_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_models"
     ADD CONSTRAINT "ai_models_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_models_unique' AND conrelid = '"public"."ai_models"'::regclass)
-   AND to_regclass('"public"."ai_models_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_models"
     ADD CONSTRAINT "ai_models_unique" UNIQUE ("provider", "model_id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_pricing_pkey' AND conrelid = '"public"."ai_pricing"'::regclass)
-   AND to_regclass('"public"."ai_pricing_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_pricing"
     ADD CONSTRAINT "ai_pricing_pkey" PRIMARY KEY ("model");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_provider_credentials_pkey' AND conrelid = '"public"."ai_provider_credentials"'::regclass)
-   AND to_regclass('"public"."ai_provider_credentials_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_provider_credentials"
     ADD CONSTRAINT "ai_provider_credentials_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_provider_credentials_unique' AND conrelid = '"public"."ai_provider_credentials"'::regclass)
-   AND to_regclass('"public"."ai_provider_credentials_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_provider_credentials"
     ADD CONSTRAINT "ai_provider_credentials_unique" UNIQUE ("organization_id", "provider", "label");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_audit_log_pkey' AND conrelid = '"public"."api_audit_log"'::regclass)
-   AND to_regclass('"public"."api_audit_log_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_audit_log"
     ADD CONSTRAINT "api_audit_log_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_tokens_organization_id_prefix_key' AND conrelid = '"public"."api_tokens"'::regclass)
-   AND to_regclass('"public"."api_tokens_organization_id_prefix_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_tokens"
     ADD CONSTRAINT "api_tokens_organization_id_prefix_key" UNIQUE ("organization_id", "prefix");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_tokens_pkey' AND conrelid = '"public"."api_tokens"'::regclass)
-   AND to_regclass('"public"."api_tokens_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_tokens"
     ADD CONSTRAINT "api_tokens_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_session_warmup_pkey' AND conrelid = '"public"."channel_session_warmup"'::regclass)
-   AND to_regclass('"public"."channel_session_warmup_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_session_warmup"
     ADD CONSTRAINT "channel_session_warmup_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_sessions_phone_per_org_unique' AND conrelid = '"public"."channel_sessions"'::regclass)
-   AND to_regclass('"public"."channel_sessions_phone_per_org_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_sessions"
     ADD CONSTRAINT "channel_sessions_phone_per_org_unique" UNIQUE ("organization_id", "phone_number") DEFERRABLE INITIALLY DEFERRED;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_sessions_pkey' AND conrelid = '"public"."channel_sessions"'::regclass)
-   AND to_regclass('"public"."channel_sessions_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_sessions"
     ADD CONSTRAINT "channel_sessions_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_sessions_waha_session_name_unique' AND conrelid = '"public"."channel_sessions"'::regclass)
-   AND to_regclass('"public"."channel_sessions_waha_session_name_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_sessions"
     ADD CONSTRAINT "channel_sessions_waha_session_name_unique" UNIQUE ("waha_session_name");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_sessions_webhook_path_token_unique' AND conrelid = '"public"."channel_sessions"'::regclass)
-   AND to_regclass('"public"."channel_sessions_webhook_path_token_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_sessions"
     ADD CONSTRAINT "channel_sessions_webhook_path_token_unique" UNIQUE ("webhook_path_token");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'contacts_pkey' AND conrelid = '"public"."contacts"'::regclass)
-   AND to_regclass('"public"."contacts_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."contacts"
     ADD CONSTRAINT "contacts_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'conversations_pkey' AND conrelid = '"public"."conversations"'::regclass)
-   AND to_regclass('"public"."conversations_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."conversations"
     ADD CONSTRAINT "conversations_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'conversations_unique_per_contact_session' AND conrelid = '"public"."conversations"'::regclass)
-   AND to_regclass('"public"."conversations_unique_per_contact_session"') IS NULL THEN
 ALTER TABLE ONLY "public"."conversations"
     ADD CONSTRAINT "conversations_unique_per_contact_session" UNIQUE ("organization_id", "contact_id", "channel_session_id", "group_chat_id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_lead_activities_pkey' AND conrelid = '"public"."crm_lead_activities"'::regclass)
-   AND to_regclass('"public"."crm_lead_activities_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_lead_activities"
     ADD CONSTRAINT "crm_lead_activities_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_lead_links_pkey' AND conrelid = '"public"."crm_lead_links"'::regclass)
-   AND to_regclass('"public"."crm_lead_links_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_lead_links"
     ADD CONSTRAINT "crm_lead_links_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_leads_pkey' AND conrelid = '"public"."crm_leads"'::regclass)
-   AND to_regclass('"public"."crm_leads_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_leads"
     ADD CONSTRAINT "crm_leads_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_pipelines_pkey' AND conrelid = '"public"."crm_pipelines"'::regclass)
-   AND to_regclass('"public"."crm_pipelines_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_pipelines"
     ADD CONSTRAINT "crm_pipelines_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_stages_pkey' AND conrelid = '"public"."crm_stages"'::regclass)
-   AND to_regclass('"public"."crm_stages_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_stages"
     ADD CONSTRAINT "crm_stages_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'event_log_pkey' AND conrelid = '"public"."event_log"'::regclass)
-   AND to_regclass('"public"."event_log_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."event_log"
     ADD CONSTRAINT "event_log_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'idempotency_keys_organization_id_key_endpoint_key' AND conrelid = '"public"."idempotency_keys"'::regclass)
-   AND to_regclass('"public"."idempotency_keys_organization_id_key_endpoint_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."idempotency_keys"
     ADD CONSTRAINT "idempotency_keys_organization_id_key_endpoint_key" UNIQUE ("organization_id", "key", "endpoint");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'idempotency_keys_pkey' AND conrelid = '"public"."idempotency_keys"'::regclass)
-   AND to_regclass('"public"."idempotency_keys_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."idempotency_keys"
     ADD CONSTRAINT "idempotency_keys_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'incidents_pkey' AND conrelid = '"public"."incidents"'::regclass)
-   AND to_regclass('"public"."incidents_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."incidents"
     ADD CONSTRAINT "incidents_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'lgpd_requests_pkey' AND conrelid = '"public"."lgpd_requests"'::regclass)
-   AND to_regclass('"public"."lgpd_requests_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."lgpd_requests"
     ADD CONSTRAINT "lgpd_requests_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'merge_queue_pkey' AND conrelid = '"public"."merge_queue"'::regclass)
-   AND to_regclass('"public"."merge_queue_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."merge_queue"
     ADD CONSTRAINT "merge_queue_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'messages_org_external_id_unique' AND conrelid = '"public"."messages"'::regclass)
-   AND to_regclass('"public"."messages_org_external_id_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."messages"
     ADD CONSTRAINT "messages_org_external_id_unique" UNIQUE ("organization_id", "external_id") DEFERRABLE INITIALLY DEFERRED;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'messages_pkey' AND conrelid = '"public"."messages"'::regclass)
-   AND to_regclass('"public"."messages_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."messages"
     ADD CONSTRAINT "messages_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'nuvemshop_products_organization_id_external_id_key' AND conrelid = '"public"."nuvemshop_products"'::regclass)
-   AND to_regclass('"public"."nuvemshop_products_organization_id_external_id_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."nuvemshop_products"
     ADD CONSTRAINT "nuvemshop_products_organization_id_external_id_key" UNIQUE ("organization_id", "external_id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'nuvemshop_products_pkey' AND conrelid = '"public"."nuvemshop_products"'::regclass)
-   AND to_regclass('"public"."nuvemshop_products_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."nuvemshop_products"
     ADD CONSTRAINT "nuvemshop_products_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'orders_organization_id_external_provider_external_id_key' AND conrelid = '"public"."orders"'::regclass)
-   AND to_regclass('"public"."orders_organization_id_external_provider_external_id_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."orders"
     ADD CONSTRAINT "orders_organization_id_external_provider_external_id_key" UNIQUE ("organization_id", "external_provider", "external_id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'orders_pkey' AND conrelid = '"public"."orders"'::regclass)
-   AND to_regclass('"public"."orders_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."orders"
     ADD CONSTRAINT "orders_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'organizations_cnpj_key' AND conrelid = '"public"."organizations"'::regclass)
-   AND to_regclass('"public"."organizations_cnpj_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."organizations"
     ADD CONSTRAINT "organizations_cnpj_key" UNIQUE ("cnpj");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'organizations_pkey' AND conrelid = '"public"."organizations"'::regclass)
-   AND to_regclass('"public"."organizations_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."organizations"
     ADD CONSTRAINT "organizations_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'organizations_slug_key' AND conrelid = '"public"."organizations"'::regclass)
-   AND to_regclass('"public"."organizations_slug_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."organizations"
     ADD CONSTRAINT "organizations_slug_key" UNIQUE ("slug");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'platform_admins_pkey' AND conrelid = '"public"."platform_admins"'::regclass)
-   AND to_regclass('"public"."platform_admins_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."platform_admins"
     ADD CONSTRAINT "platform_admins_pkey" PRIMARY KEY ("user_id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'storage_redaction_queue_bucket_object_path_key' AND conrelid = '"public"."storage_redaction_queue"'::regclass)
-   AND to_regclass('"public"."storage_redaction_queue_bucket_object_path_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."storage_redaction_queue"
     ADD CONSTRAINT "storage_redaction_queue_bucket_object_path_key" UNIQUE ("bucket", "object_path");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'storage_redaction_queue_pkey' AND conrelid = '"public"."storage_redaction_queue"'::regclass)
-   AND to_regclass('"public"."storage_redaction_queue_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."storage_redaction_queue"
     ADD CONSTRAINT "storage_redaction_queue_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'tenant_integrations_organization_id_provider_key' AND conrelid = '"public"."tenant_integrations"'::regclass)
-   AND to_regclass('"public"."tenant_integrations_organization_id_provider_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."tenant_integrations"
     ADD CONSTRAINT "tenant_integrations_organization_id_provider_key" UNIQUE ("organization_id", "provider");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'tenant_integrations_pkey' AND conrelid = '"public"."tenant_integrations"'::regclass)
-   AND to_regclass('"public"."tenant_integrations_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."tenant_integrations"
     ADD CONSTRAINT "tenant_integrations_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'user_organizations_pkey' AND conrelid = '"public"."user_organizations"'::regclass)
-   AND to_regclass('"public"."user_organizations_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."user_organizations"
     ADD CONSTRAINT "user_organizations_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'user_organizations_user_id_organization_id_key' AND conrelid = '"public"."user_organizations"'::regclass)
-   AND to_regclass('"public"."user_organizations_user_id_organization_id_key"') IS NULL THEN
 ALTER TABLE ONLY "public"."user_organizations"
     ADD CONSTRAINT "user_organizations_user_id_organization_id_key" UNIQUE ("user_id", "organization_id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'user_recovery_codes_pkey' AND conrelid = '"public"."user_recovery_codes"'::regclass)
-   AND to_regclass('"public"."user_recovery_codes_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."user_recovery_codes"
     ADD CONSTRAINT "user_recovery_codes_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'warmup_session_day_unique' AND conrelid = '"public"."channel_session_warmup"'::regclass)
-   AND to_regclass('"public"."warmup_session_day_unique"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_session_warmup"
     ADD CONSTRAINT "warmup_session_day_unique" UNIQUE ("channel_session_id", "day");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'webhook_events_log_pkey' AND conrelid = '"public"."webhook_events_log"'::regclass)
-   AND to_regclass('"public"."webhook_events_log_pkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."webhook_events_log"
     ADD CONSTRAINT "webhook_events_log_pkey" PRIMARY KEY ("id");
-END IF; END $baseline_guard$;
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_agent_runs_agent_idx" ON "public"."ai_agent_runs" USING "btree" ("agent_id", "started_at" DESC);
+CREATE INDEX "ai_agent_runs_agent_idx" ON "public"."ai_agent_runs" USING "btree" ("agent_id", "started_at" DESC);
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "ai_agent_runs_one_running_per_conv" ON "public"."ai_agent_runs" USING "btree" ("conversation_id") WHERE (("status" = 'running'::"text") AND ("is_dry_run" = false));
+CREATE UNIQUE INDEX "ai_agent_runs_one_running_per_conv" ON "public"."ai_agent_runs" USING "btree" ("conversation_id") WHERE (("status" = 'running'::"text") AND ("is_dry_run" = false));
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_agent_runs_org_started_idx" ON "public"."ai_agent_runs" USING "btree" ("organization_id", "started_at" DESC);
+CREATE INDEX "ai_agent_runs_org_started_idx" ON "public"."ai_agent_runs" USING "btree" ("organization_id", "started_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_agent_runs_status_idx" ON "public"."ai_agent_runs" USING "btree" ("status", "started_at") WHERE ("status" = ANY (ARRAY['pending'::"text", 'running'::"text"]));
+CREATE INDEX "ai_agent_runs_status_idx" ON "public"."ai_agent_runs" USING "btree" ("status", "started_at") WHERE ("status" = ANY (ARRAY['pending'::"text", 'running'::"text"]));
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_agent_versions_agent_idx" ON "public"."ai_agent_versions" USING "btree" ("agent_id", "version_number" DESC);
+CREATE INDEX "ai_agent_versions_agent_idx" ON "public"."ai_agent_versions" USING "btree" ("agent_id", "version_number" DESC);
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "ai_agents_one_default_per_org" ON "public"."ai_agents" USING "btree" ("organization_id") WHERE "is_default";
+CREATE UNIQUE INDEX "ai_agents_one_default_per_org" ON "public"."ai_agents" USING "btree" ("organization_id") WHERE "is_default";
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_agents_org_active_idx" ON "public"."ai_agents" USING "btree" ("organization_id") WHERE "is_active";
+CREATE INDEX "ai_agents_org_active_idx" ON "public"."ai_agents" USING "btree" ("organization_id") WHERE "is_active";
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_agents_published_idx" ON "public"."ai_agents" USING "btree" ("organization_id", "priority" DESC) WHERE (("published_version_id" IS NOT NULL) AND ("archived_at" IS NULL));
+CREATE INDEX "ai_agents_published_idx" ON "public"."ai_agents" USING "btree" ("organization_id", "priority" DESC) WHERE (("published_version_id" IS NOT NULL) AND ("archived_at" IS NULL));
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_chunks_embedding_ivfflat_idx" ON "public"."ai_chunks" USING "ivfflat" ("embedding" "public"."vector_cosine_ops") WITH ("lists"='100');
+CREATE INDEX "ai_chunks_embedding_ivfflat_idx" ON "public"."ai_chunks" USING "ivfflat" ("embedding" "public"."vector_cosine_ops") WITH ("lists"='100');
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_chunks_metadata_gin_idx" ON "public"."ai_chunks" USING "gin" ("metadata");
+CREATE INDEX "ai_chunks_metadata_gin_idx" ON "public"."ai_chunks" USING "gin" ("metadata");
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_chunks_org_kbv_idx" ON "public"."ai_chunks" USING "btree" ("organization_id", "kb_version_id");
+CREATE INDEX "ai_chunks_org_kbv_idx" ON "public"."ai_chunks" USING "btree" ("organization_id", "kb_version_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_chunks_source_idx" ON "public"."ai_chunks" USING "btree" ("knowledge_source_id");
+CREATE INDEX "ai_chunks_source_idx" ON "public"."ai_chunks" USING "btree" ("knowledge_source_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_faq_items_org_idx" ON "public"."ai_faq_items" USING "btree" ("organization_id");
+CREATE INDEX "ai_faq_items_org_idx" ON "public"."ai_faq_items" USING "btree" ("organization_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_faq_items_source_idx" ON "public"."ai_faq_items" USING "btree" ("knowledge_source_id", "position");
+CREATE INDEX "ai_faq_items_source_idx" ON "public"."ai_faq_items" USING "btree" ("knowledge_source_id", "position");
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_invocations_agent_kind_idx" ON "public"."ai_invocations" USING "btree" ("agent_id", "invocation_kind");
+CREATE INDEX "ai_invocations_agent_kind_idx" ON "public"."ai_invocations" USING "btree" ("agent_id", "invocation_kind");
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_invocations_conversation_idx" ON "public"."ai_invocations" USING "btree" ("conversation_id") WHERE ("conversation_id" IS NOT NULL);
+CREATE INDEX "ai_invocations_conversation_idx" ON "public"."ai_invocations" USING "btree" ("conversation_id") WHERE ("conversation_id" IS NOT NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_invocations_org_created_idx" ON "public"."ai_invocations" USING "btree" ("organization_id", "created_at" DESC);
+CREATE INDEX "ai_invocations_org_created_idx" ON "public"."ai_invocations" USING "btree" ("organization_id", "created_at" DESC);
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "ai_kbv_one_active_per_agent" ON "public"."ai_knowledge_versions" USING "btree" ("agent_id") WHERE "is_active";
+CREATE UNIQUE INDEX "ai_kbv_one_active_per_agent" ON "public"."ai_knowledge_versions" USING "btree" ("agent_id") WHERE "is_active";
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_knowledge_sources_agent_idx" ON "public"."ai_knowledge_sources" USING "btree" ("agent_id", "is_active");
+CREATE INDEX "ai_knowledge_sources_agent_idx" ON "public"."ai_knowledge_sources" USING "btree" ("agent_id", "is_active");
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "ai_knowledge_sources_unique_per_agent" ON "public"."ai_knowledge_sources" USING "btree" ("agent_id", "source_type") WHERE "is_active";
+CREATE UNIQUE INDEX "ai_knowledge_sources_unique_per_agent" ON "public"."ai_knowledge_sources" USING "btree" ("agent_id", "source_type") WHERE "is_active";
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "ai_models_one_default_per_provider" ON "public"."ai_models" USING "btree" ("provider") WHERE "is_default_for_provider";
+CREATE UNIQUE INDEX "ai_models_one_default_per_provider" ON "public"."ai_models" USING "btree" ("provider") WHERE "is_default_for_provider";
 
 
 
-CREATE INDEX IF NOT EXISTS "ai_provider_credentials_org_provider_idx" ON "public"."ai_provider_credentials" USING "btree" ("organization_id", "provider") WHERE "is_active";
+CREATE INDEX "ai_provider_credentials_org_provider_idx" ON "public"."ai_provider_credentials" USING "btree" ("organization_id", "provider") WHERE "is_active";
 
 
 
-CREATE INDEX IF NOT EXISTS "conversations_bot_silenced_idx" ON "public"."conversations" USING "btree" ("bot_silenced_until") WHERE ("bot_silenced_until" IS NOT NULL);
+CREATE INDEX "conversations_bot_silenced_idx" ON "public"."conversations" USING "btree" ("bot_silenced_until") WHERE ("bot_silenced_until" IS NOT NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "conversations_usable_rag_idx" ON "public"."conversations" USING "btree" ("organization_id", "usable_for_rag", "usable_for_rag_marked_at") WHERE ("usable_for_rag" = true);
+CREATE INDEX "conversations_usable_rag_idx" ON "public"."conversations" USING "btree" ("organization_id", "usable_for_rag", "usable_for_rag_marked_at") WHERE ("usable_for_rag" = true);
 
 
 
-CREATE INDEX IF NOT EXISTS "event_log_consumed_by_gin" ON "public"."event_log" USING "gin" ("consumed_by");
+CREATE INDEX "event_log_consumed_by_gin" ON "public"."event_log" USING "gin" ("consumed_by");
 
 
 
-CREATE INDEX IF NOT EXISTS "event_log_dead_idx" ON "public"."event_log" USING "btree" ("organization_id", "created_at" DESC) WHERE ("status" = 'dead'::"text");
+CREATE INDEX "event_log_dead_idx" ON "public"."event_log" USING "btree" ("organization_id", "created_at" DESC) WHERE ("status" = 'dead'::"text");
 
 
 
-CREATE INDEX IF NOT EXISTS "event_log_entity_idx" ON "public"."event_log" USING "btree" ("entity_kind", "entity_id", "created_at" DESC);
+CREATE INDEX "event_log_entity_idx" ON "public"."event_log" USING "btree" ("entity_kind", "entity_id", "created_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "event_log_org_type_idx" ON "public"."event_log" USING "btree" ("organization_id", "event_type", "created_at" DESC);
+CREATE INDEX "event_log_org_type_idx" ON "public"."event_log" USING "btree" ("organization_id", "event_type", "created_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "event_log_pending_idx" ON "public"."event_log" USING "btree" ("organization_id", "created_at") WHERE ("status" = 'pending'::"text");
+CREATE INDEX "event_log_pending_idx" ON "public"."event_log" USING "btree" ("organization_id", "created_at") WHERE ("status" = 'pending'::"text");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_api_tokens_hash" ON "public"."api_tokens" USING "btree" ("token_hash") WHERE ("revoked_at" IS NULL);
+CREATE INDEX "idx_api_tokens_hash" ON "public"."api_tokens" USING "btree" ("token_hash") WHERE ("revoked_at" IS NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_api_tokens_org" ON "public"."api_tokens" USING "btree" ("organization_id") WHERE ("revoked_at" IS NULL);
+CREATE INDEX "idx_api_tokens_org" ON "public"."api_tokens" USING "btree" ("organization_id") WHERE ("revoked_at" IS NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_audit_action_time" ON "public"."api_audit_log" USING "btree" ("action", "created_at" DESC);
+CREATE INDEX "idx_audit_action_time" ON "public"."api_audit_log" USING "btree" ("action", "created_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_audit_actor_time" ON "public"."api_audit_log" USING "btree" ("actor_user_id", "created_at" DESC);
+CREATE INDEX "idx_audit_actor_time" ON "public"."api_audit_log" USING "btree" ("actor_user_id", "created_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_audit_org_time" ON "public"."api_audit_log" USING "btree" ("organization_id", "created_at" DESC);
+CREATE INDEX "idx_audit_org_time" ON "public"."api_audit_log" USING "btree" ("organization_id", "created_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_audit_request" ON "public"."api_audit_log" USING "btree" ("request_id");
+CREATE INDEX "idx_audit_request" ON "public"."api_audit_log" USING "btree" ("request_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_audit_resource" ON "public"."api_audit_log" USING "btree" ("resource_type", "resource_id");
+CREATE INDEX "idx_audit_resource" ON "public"."api_audit_log" USING "btree" ("resource_type", "resource_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_channel_sessions_health" ON "public"."channel_sessions" USING "btree" ("last_health_check_at") WHERE ("status" = 'WORKING'::"text");
+CREATE INDEX "idx_channel_sessions_health" ON "public"."channel_sessions" USING "btree" ("last_health_check_at") WHERE ("status" = 'WORKING'::"text");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_channel_sessions_org_status" ON "public"."channel_sessions" USING "btree" ("organization_id", "status");
+CREATE INDEX "idx_channel_sessions_org_status" ON "public"."channel_sessions" USING "btree" ("organization_id", "status");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_contacts_consent_gin" ON "public"."contacts" USING "gin" ("consent" "jsonb_path_ops");
+CREATE INDEX "idx_contacts_consent_gin" ON "public"."contacts" USING "gin" ("consent" "jsonb_path_ops");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_contacts_org_blocked" ON "public"."contacts" USING "btree" ("organization_id") WHERE ("is_blocked" = true);
+CREATE INDEX "idx_contacts_org_blocked" ON "public"."contacts" USING "btree" ("organization_id") WHERE ("is_blocked" = true);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_contacts_org_last_activity" ON "public"."contacts" USING "btree" ("organization_id", "last_activity_at" DESC NULLS LAST);
+CREATE INDEX "idx_contacts_org_last_activity" ON "public"."contacts" USING "btree" ("organization_id", "last_activity_at" DESC NULLS LAST);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_contacts_org_name_trgm" ON "public"."contacts" USING "gin" ("name" "public"."gin_trgm_ops");
+CREATE INDEX "idx_contacts_org_name_trgm" ON "public"."contacts" USING "gin" ("name" "public"."gin_trgm_ops");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_contacts_tags_gin" ON "public"."contacts" USING "gin" ("tags");
+CREATE INDEX "idx_contacts_tags_gin" ON "public"."contacts" USING "gin" ("tags");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_conversations_assigned" ON "public"."conversations" USING "btree" ("assigned_to_user_id", "status") WHERE ("assigned_to_user_id" IS NOT NULL);
+CREATE INDEX "idx_conversations_assigned" ON "public"."conversations" USING "btree" ("assigned_to_user_id", "status") WHERE ("assigned_to_user_id" IS NOT NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_conversations_open_unassigned" ON "public"."conversations" USING "btree" ("organization_id", "last_inbound_at" DESC) WHERE (("status" = 'open'::"text") AND ("assigned_to_user_id" IS NULL));
+CREATE INDEX "idx_conversations_open_unassigned" ON "public"."conversations" USING "btree" ("organization_id", "last_inbound_at" DESC) WHERE (("status" = 'open'::"text") AND ("assigned_to_user_id" IS NULL));
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_conversations_org_last_msg" ON "public"."conversations" USING "btree" ("organization_id", "last_message_at" DESC NULLS LAST);
+CREATE INDEX "idx_conversations_org_last_msg" ON "public"."conversations" USING "btree" ("organization_id", "last_message_at" DESC NULLS LAST);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_lead_links_lead" ON "public"."crm_lead_links" USING "btree" ("lead_id");
+CREATE INDEX "idx_crm_lead_links_lead" ON "public"."crm_lead_links" USING "btree" ("lead_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_lead_links_org_target" ON "public"."crm_lead_links" USING "btree" ("organization_id", "target_kind", "target_id");
+CREATE INDEX "idx_crm_lead_links_org_target" ON "public"."crm_lead_links" USING "btree" ("organization_id", "target_kind", "target_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_leads_custom_fields_gin" ON "public"."crm_leads" USING "gin" ("custom_fields" "jsonb_path_ops");
+CREATE INDEX "idx_crm_leads_custom_fields_gin" ON "public"."crm_leads" USING "gin" ("custom_fields" "jsonb_path_ops");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_leads_org_contact" ON "public"."crm_leads" USING "btree" ("organization_id", "contact_id");
+CREATE INDEX "idx_crm_leads_org_contact" ON "public"."crm_leads" USING "btree" ("organization_id", "contact_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_leads_org_expected_close_overdue" ON "public"."crm_leads" USING "btree" ("organization_id", "expected_close_date") WHERE (("status" = 'open'::"text") AND ("expected_close_date" IS NOT NULL));
+CREATE INDEX "idx_crm_leads_org_expected_close_overdue" ON "public"."crm_leads" USING "btree" ("organization_id", "expected_close_date") WHERE (("status" = 'open'::"text") AND ("expected_close_date" IS NOT NULL));
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_leads_org_last_activity" ON "public"."crm_leads" USING "btree" ("organization_id", "last_activity_at" DESC NULLS LAST);
+CREATE INDEX "idx_crm_leads_org_last_activity" ON "public"."crm_leads" USING "btree" ("organization_id", "last_activity_at" DESC NULLS LAST);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_leads_org_owner_status" ON "public"."crm_leads" USING "btree" ("organization_id", "owner_user_id", "status") WHERE ("status" = 'open'::"text");
+CREATE INDEX "idx_crm_leads_org_owner_status" ON "public"."crm_leads" USING "btree" ("organization_id", "owner_user_id", "status") WHERE ("status" = 'open'::"text");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_leads_org_pipeline_status" ON "public"."crm_leads" USING "btree" ("organization_id", "pipeline_id", "status");
+CREATE INDEX "idx_crm_leads_org_pipeline_status" ON "public"."crm_leads" USING "btree" ("organization_id", "pipeline_id", "status");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_leads_org_stage_position" ON "public"."crm_leads" USING "btree" ("organization_id", "stage_id", "position_in_stage");
+CREATE INDEX "idx_crm_leads_org_stage_position" ON "public"."crm_leads" USING "btree" ("organization_id", "stage_id", "position_in_stage");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_leads_tags_gin" ON "public"."crm_leads" USING "gin" ("tags");
+CREATE INDEX "idx_crm_leads_tags_gin" ON "public"."crm_leads" USING "gin" ("tags");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_pipelines_org_position" ON "public"."crm_pipelines" USING "btree" ("organization_id", "position") WHERE ("is_archived" = false);
+CREATE INDEX "idx_crm_pipelines_org_position" ON "public"."crm_pipelines" USING "btree" ("organization_id", "position") WHERE ("is_archived" = false);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_crm_stages_pipeline_position" ON "public"."crm_stages" USING "btree" ("pipeline_id", "position") WHERE ("is_archived" = false);
+CREATE INDEX "idx_crm_stages_pipeline_position" ON "public"."crm_stages" USING "btree" ("pipeline_id", "position") WHERE ("is_archived" = false);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_idem_expiry" ON "public"."idempotency_keys" USING "btree" ("expires_at");
+CREATE INDEX "idx_idem_expiry" ON "public"."idempotency_keys" USING "btree" ("expires_at");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_idem_lookup" ON "public"."idempotency_keys" USING "btree" ("organization_id", "key", "endpoint");
+CREATE INDEX "idx_idem_lookup" ON "public"."idempotency_keys" USING "btree" ("organization_id", "key", "endpoint");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_lead_activities_org_contact" ON "public"."crm_lead_activities" USING "btree" ("organization_id", "contact_id", "performed_at" DESC);
+CREATE INDEX "idx_lead_activities_org_contact" ON "public"."crm_lead_activities" USING "btree" ("organization_id", "contact_id", "performed_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_lead_activities_org_lead_perf" ON "public"."crm_lead_activities" USING "btree" ("organization_id", "lead_id", "performed_at" DESC);
+CREATE INDEX "idx_lead_activities_org_lead_perf" ON "public"."crm_lead_activities" USING "btree" ("organization_id", "lead_id", "performed_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_lead_activities_org_type_perf" ON "public"."crm_lead_activities" USING "btree" ("organization_id", "type", "performed_at" DESC);
+CREATE INDEX "idx_lead_activities_org_type_perf" ON "public"."crm_lead_activities" USING "btree" ("organization_id", "type", "performed_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_lead_activities_payload_gin" ON "public"."crm_lead_activities" USING "gin" ("payload" "jsonb_path_ops");
+CREATE INDEX "idx_lead_activities_payload_gin" ON "public"."crm_lead_activities" USING "gin" ("payload" "jsonb_path_ops");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_merge_queue_org_status" ON "public"."merge_queue" USING "btree" ("organization_id", "status", "created_at");
+CREATE INDEX "idx_merge_queue_org_status" ON "public"."merge_queue" USING "btree" ("organization_id", "status", "created_at");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_messages_conversation_sent" ON "public"."messages" USING "btree" ("conversation_id", "sent_at" DESC);
+CREATE INDEX "idx_messages_conversation_sent" ON "public"."messages" USING "btree" ("conversation_id", "sent_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_messages_external_lookup" ON "public"."messages" USING "btree" ("organization_id", "external_id") WHERE ("external_id" IS NOT NULL);
+CREATE INDEX "idx_messages_external_lookup" ON "public"."messages" USING "btree" ("organization_id", "external_id") WHERE ("external_id" IS NOT NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_messages_org_status_created" ON "public"."messages" USING "btree" ("organization_id", "status", "created_at") WHERE ("status" = ANY (ARRAY['sending'::"text", 'failed'::"text"]));
+CREATE INDEX "idx_messages_org_status_created" ON "public"."messages" USING "btree" ("organization_id", "status", "created_at") WHERE ("status" = ANY (ARRAY['sending'::"text", 'failed'::"text"]));
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_organizations_pending_onboarding" ON "public"."organizations" USING "btree" ("id") WHERE ("onboarded_at" IS NULL);
+CREATE INDEX "idx_organizations_pending_onboarding" ON "public"."organizations" USING "btree" ("id") WHERE ("onboarded_at" IS NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_orgs_slug" ON "public"."organizations" USING "btree" ("slug");
+CREATE INDEX "idx_orgs_slug" ON "public"."organizations" USING "btree" ("slug");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_orgs_status" ON "public"."organizations" USING "btree" ("status") WHERE ("status" = 'active'::"text");
+CREATE INDEX "idx_orgs_status" ON "public"."organizations" USING "btree" ("status") WHERE ("status" = 'active'::"text");
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "idx_recovery_unique" ON "public"."user_recovery_codes" USING "btree" ("user_id", "code_hash");
+CREATE UNIQUE INDEX "idx_recovery_unique" ON "public"."user_recovery_codes" USING "btree" ("user_id", "code_hash");
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_recovery_user" ON "public"."user_recovery_codes" USING "btree" ("user_id") WHERE ("used_at" IS NULL);
+CREATE INDEX "idx_recovery_user" ON "public"."user_recovery_codes" USING "btree" ("user_id") WHERE ("used_at" IS NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_user_orgs_org_role" ON "public"."user_organizations" USING "btree" ("organization_id", "role") WHERE ("revoked_at" IS NULL);
+CREATE INDEX "idx_user_orgs_org_role" ON "public"."user_organizations" USING "btree" ("organization_id", "role") WHERE ("revoked_at" IS NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_user_orgs_user" ON "public"."user_organizations" USING "btree" ("user_id") WHERE ("revoked_at" IS NULL);
+CREATE INDEX "idx_user_orgs_user" ON "public"."user_organizations" USING "btree" ("user_id") WHERE ("revoked_at" IS NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_warmup_org_day" ON "public"."channel_session_warmup" USING "btree" ("organization_id", "day" DESC);
+CREATE INDEX "idx_warmup_org_day" ON "public"."channel_session_warmup" USING "btree" ("organization_id", "day" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_webhook_events_external_id" ON "public"."webhook_events_log" USING "btree" ("organization_id", "provider", "external_id") WHERE ("external_id" IS NOT NULL);
+CREATE INDEX "idx_webhook_events_external_id" ON "public"."webhook_events_log" USING "btree" ("organization_id", "provider", "external_id") WHERE ("external_id" IS NOT NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_webhook_events_org_received" ON "public"."webhook_events_log" USING "btree" ("organization_id", "received_at" DESC);
+CREATE INDEX "idx_webhook_events_org_received" ON "public"."webhook_events_log" USING "btree" ("organization_id", "received_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "idx_webhook_events_status_received" ON "public"."webhook_events_log" USING "btree" ("status", "received_at") WHERE ("status" = ANY (ARRAY['received'::"text", 'error'::"text"]));
+CREATE INDEX "idx_webhook_events_status_received" ON "public"."webhook_events_log" USING "btree" ("status", "received_at") WHERE ("status" = ANY (ARRAY['received'::"text", 'error'::"text"]));
 
 
 
-CREATE INDEX IF NOT EXISTS "incidents_org_idx" ON "public"."incidents" USING "btree" ("organization_id", "created_at" DESC);
+CREATE INDEX "incidents_org_idx" ON "public"."incidents" USING "btree" ("organization_id", "created_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "incidents_severity_idx" ON "public"."incidents" USING "btree" ("severity", "status");
+CREATE INDEX "incidents_severity_idx" ON "public"."incidents" USING "btree" ("severity", "status");
 
 
 
-CREATE INDEX IF NOT EXISTS "incidents_status_idx" ON "public"."incidents" USING "btree" ("status", "created_at" DESC) WHERE ("status" <> 'resolved'::"text");
+CREATE INDEX "incidents_status_idx" ON "public"."incidents" USING "btree" ("status", "created_at" DESC) WHERE ("status" <> 'resolved'::"text");
 
 
 
-CREATE INDEX IF NOT EXISTS "lgpd_requests_contact_idx" ON "public"."lgpd_requests" USING "btree" ("contact_id") WHERE ("contact_id" IS NOT NULL);
+CREATE INDEX "lgpd_requests_contact_idx" ON "public"."lgpd_requests" USING "btree" ("contact_id") WHERE ("contact_id" IS NOT NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "lgpd_requests_emergency_idx" ON "public"."lgpd_requests" USING "btree" ("organization_id", "emergency", "due_at") WHERE ("emergency" = true);
+CREATE INDEX "lgpd_requests_emergency_idx" ON "public"."lgpd_requests" USING "btree" ("organization_id", "emergency", "due_at") WHERE ("emergency" = true);
 
 
 
-CREATE INDEX IF NOT EXISTS "lgpd_requests_org_due_idx" ON "public"."lgpd_requests" USING "btree" ("organization_id", "due_at") WHERE ("status" = ANY (ARRAY['received'::"text", 'processing'::"text"]));
+CREATE INDEX "lgpd_requests_org_due_idx" ON "public"."lgpd_requests" USING "btree" ("organization_id", "due_at") WHERE ("status" = ANY (ARRAY['received'::"text", 'processing'::"text"]));
 
 
 
-CREATE INDEX IF NOT EXISTS "lgpd_requests_org_status_idx" ON "public"."lgpd_requests" USING "btree" ("organization_id", "status");
+CREATE INDEX "lgpd_requests_org_status_idx" ON "public"."lgpd_requests" USING "btree" ("organization_id", "status");
 
 
 
-CREATE INDEX IF NOT EXISTS "nuvemshop_products_org_idx" ON "public"."nuvemshop_products" USING "btree" ("organization_id");
+CREATE INDEX "nuvemshop_products_org_idx" ON "public"."nuvemshop_products" USING "btree" ("organization_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "nuvemshop_products_rag_pending_idx" ON "public"."nuvemshop_products" USING "btree" ("organization_id") WHERE ("rag_indexed_at" IS NULL);
+CREATE INDEX "nuvemshop_products_rag_pending_idx" ON "public"."nuvemshop_products" USING "btree" ("organization_id") WHERE ("rag_indexed_at" IS NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "nuvemshop_products_title_trgm" ON "public"."nuvemshop_products" USING "gin" ("title" "public"."gin_trgm_ops");
+CREATE INDEX "nuvemshop_products_title_trgm" ON "public"."nuvemshop_products" USING "gin" ("title" "public"."gin_trgm_ops");
 
 
 
-CREATE INDEX IF NOT EXISTS "orders_contact_idx" ON "public"."orders" USING "btree" ("contact_id") WHERE ("contact_id" IS NOT NULL);
+CREATE INDEX "orders_contact_idx" ON "public"."orders" USING "btree" ("contact_id") WHERE ("contact_id" IS NOT NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "orders_customer_external_idx" ON "public"."orders" USING "btree" ("organization_id", "external_provider", "customer_external_id");
+CREATE INDEX "orders_customer_external_idx" ON "public"."orders" USING "btree" ("organization_id", "external_provider", "customer_external_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "orders_org_ordered_idx" ON "public"."orders" USING "btree" ("organization_id", "ordered_at" DESC);
+CREATE INDEX "orders_org_ordered_idx" ON "public"."orders" USING "btree" ("organization_id", "ordered_at" DESC);
 
 
 
-CREATE INDEX IF NOT EXISTS "orders_payload_gin" ON "public"."orders" USING "gin" ("payload" "jsonb_path_ops");
+CREATE INDEX "orders_payload_gin" ON "public"."orders" USING "gin" ("payload" "jsonb_path_ops");
 
 
 
-CREATE INDEX IF NOT EXISTS "orders_status_idx" ON "public"."orders" USING "btree" ("organization_id", "status");
+CREATE INDEX "orders_status_idx" ON "public"."orders" USING "btree" ("organization_id", "status");
 
 
 
-CREATE INDEX IF NOT EXISTS "storage_redaction_queue_org_idx" ON "public"."storage_redaction_queue" USING "btree" ("organization_id");
+CREATE INDEX "storage_redaction_queue_org_idx" ON "public"."storage_redaction_queue" USING "btree" ("organization_id");
 
 
 
-CREATE INDEX IF NOT EXISTS "storage_redaction_queue_status_idx" ON "public"."storage_redaction_queue" USING "btree" ("status", "enqueued_at") WHERE ("status" = 'pending'::"text");
+CREATE INDEX "storage_redaction_queue_status_idx" ON "public"."storage_redaction_queue" USING "btree" ("status", "enqueued_at") WHERE ("status" = 'pending'::"text");
 
 
 
-CREATE INDEX IF NOT EXISTS "tenant_integrations_expires_idx" ON "public"."tenant_integrations" USING "btree" ("expires_at") WHERE ("expires_at" IS NOT NULL);
+CREATE INDEX "tenant_integrations_expires_idx" ON "public"."tenant_integrations" USING "btree" ("expires_at") WHERE ("expires_at" IS NOT NULL);
 
 
 
-CREATE INDEX IF NOT EXISTS "tenant_integrations_org_idx" ON "public"."tenant_integrations" USING "btree" ("organization_id");
+CREATE INDEX "tenant_integrations_org_idx" ON "public"."tenant_integrations" USING "btree" ("organization_id");
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "tenant_integrations_path_token_idx" ON "public"."tenant_integrations" USING "btree" ("webhook_path_token");
+CREATE UNIQUE INDEX "tenant_integrations_path_token_idx" ON "public"."tenant_integrations" USING "btree" ("webhook_path_token");
 
 
 
-CREATE INDEX IF NOT EXISTS "tenant_integrations_status_idx" ON "public"."tenant_integrations" USING "btree" ("status") WHERE ("status" = ANY (ARRAY['token_expired'::"text", 'error'::"text"]));
+CREATE INDEX "tenant_integrations_status_idx" ON "public"."tenant_integrations" USING "btree" ("status") WHERE ("status" = ANY (ARRAY['token_expired'::"text", 'error'::"text"]));
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_contacts_org_cpf" ON "public"."contacts" USING "btree" ("organization_id", "cpf_hash") WHERE (("cpf_hash" IS NOT NULL) AND ("is_merged_into" IS NULL));
+CREATE UNIQUE INDEX "uniq_contacts_org_cpf" ON "public"."contacts" USING "btree" ("organization_id", "cpf_hash") WHERE (("cpf_hash" IS NOT NULL) AND ("is_merged_into" IS NULL));
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_contacts_org_email" ON "public"."contacts" USING "btree" ("organization_id", "email_normalized") WHERE (("email_normalized" IS NOT NULL) AND ("is_merged_into" IS NULL));
+CREATE UNIQUE INDEX "uniq_contacts_org_email" ON "public"."contacts" USING "btree" ("organization_id", "email_normalized") WHERE (("email_normalized" IS NOT NULL) AND ("is_merged_into" IS NULL));
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_contacts_org_phone" ON "public"."contacts" USING "btree" ("organization_id", "phone_number") WHERE (("phone_number" IS NOT NULL) AND ("is_merged_into" IS NULL));
+CREATE UNIQUE INDEX "uniq_contacts_org_phone" ON "public"."contacts" USING "btree" ("organization_id", "phone_number") WHERE (("phone_number" IS NOT NULL) AND ("is_merged_into" IS NULL));
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_crm_lead_links_lead_target_link" ON "public"."crm_lead_links" USING "btree" ("lead_id", "target_kind", "target_id", "link_kind");
+CREATE UNIQUE INDEX "uniq_crm_lead_links_lead_target_link" ON "public"."crm_lead_links" USING "btree" ("lead_id", "target_kind", "target_id", "link_kind");
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_crm_leads_org_source_external" ON "public"."crm_leads" USING "btree" ("organization_id", "source", "external_id") WHERE ("external_id" IS NOT NULL);
+CREATE UNIQUE INDEX "uniq_crm_leads_org_source_external" ON "public"."crm_leads" USING "btree" ("organization_id", "source", "external_id") WHERE ("external_id" IS NOT NULL);
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_crm_pipelines_org_default" ON "public"."crm_pipelines" USING "btree" ("organization_id") WHERE ("is_default" = true);
+CREATE UNIQUE INDEX "uniq_crm_pipelines_org_default" ON "public"."crm_pipelines" USING "btree" ("organization_id") WHERE ("is_default" = true);
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_crm_pipelines_org_slug" ON "public"."crm_pipelines" USING "btree" ("organization_id", "slug");
+CREATE UNIQUE INDEX "uniq_crm_pipelines_org_slug" ON "public"."crm_pipelines" USING "btree" ("organization_id", "slug");
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_crm_stages_pipeline_lost" ON "public"."crm_stages" USING "btree" ("pipeline_id") WHERE (("is_lost" = true) AND ("is_archived" = false));
+CREATE UNIQUE INDEX "uniq_crm_stages_pipeline_lost" ON "public"."crm_stages" USING "btree" ("pipeline_id") WHERE (("is_lost" = true) AND ("is_archived" = false));
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_crm_stages_pipeline_slug" ON "public"."crm_stages" USING "btree" ("pipeline_id", "slug");
+CREATE UNIQUE INDEX "uniq_crm_stages_pipeline_slug" ON "public"."crm_stages" USING "btree" ("pipeline_id", "slug");
 
 
 
-CREATE UNIQUE INDEX IF NOT EXISTS "uniq_crm_stages_pipeline_won" ON "public"."crm_stages" USING "btree" ("pipeline_id") WHERE (("is_won" = true) AND ("is_archived" = false));
+CREATE UNIQUE INDEX "uniq_crm_stages_pipeline_won" ON "public"."crm_stages" USING "btree" ("pipeline_id") WHERE (("is_won" = true) AND ("is_archived" = false));
 
 
 
-CREATE INDEX IF NOT EXISTS "webhook_events_log_dlq_idx" ON "public"."webhook_events_log" USING "btree" ("organization_id", "provider") WHERE ("status" = 'dead'::"text");
+CREATE INDEX "webhook_events_log_dlq_idx" ON "public"."webhook_events_log" USING "btree" ("organization_id", "provider") WHERE ("status" = 'dead'::"text");
 
 
 
-CREATE INDEX IF NOT EXISTS "webhook_events_log_lgpd_idx" ON "public"."webhook_events_log" USING "btree" ("organization_id", "provider", "event_type", "received_at" DESC) WHERE ("event_type" = ANY (ARRAY['customer/redact'::"text", 'customer/data_request'::"text", 'store/redact'::"text"]));
+CREATE INDEX "webhook_events_log_lgpd_idx" ON "public"."webhook_events_log" USING "btree" ("organization_id", "provider", "event_type", "received_at" DESC) WHERE ("event_type" = ANY (ARRAY['customer/redact'::"text", 'customer/data_request'::"text", 'store/redact'::"text"]));
 
 
 
@@ -3084,913 +2789,458 @@ CREATE OR REPLACE TRIGGER "trg_validate_lost_reason_required" BEFORE INSERT OR U
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_agent_id_fkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_agent_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_agent_id_fkey" FOREIGN KEY ("agent_id") REFERENCES "public"."ai_agents"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_agent_version_id_fkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_agent_version_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_agent_version_id_fkey" FOREIGN KEY ("agent_version_id") REFERENCES "public"."ai_agent_versions"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_channel_session_id_fkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_channel_session_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_channel_session_id_fkey" FOREIGN KEY ("channel_session_id") REFERENCES "public"."channel_sessions"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_contact_id_fkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_contact_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_contact_id_fkey" FOREIGN KEY ("contact_id") REFERENCES "public"."contacts"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_conversation_id_fkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_conversation_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_conversation_id_fkey" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversations"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_inbound_message_id_fkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_inbound_message_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_inbound_message_id_fkey" FOREIGN KEY ("inbound_message_id") REFERENCES "public"."messages"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_organization_id_fkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_runs_outbound_message_id_fkey' AND conrelid = '"public"."ai_agent_runs"'::regclass)
-   AND to_regclass('"public"."ai_agent_runs_outbound_message_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_runs"
     ADD CONSTRAINT "ai_agent_runs_outbound_message_id_fkey" FOREIGN KEY ("outbound_message_id") REFERENCES "public"."messages"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_versions_agent_id_fkey' AND conrelid = '"public"."ai_agent_versions"'::regclass)
-   AND to_regclass('"public"."ai_agent_versions_agent_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_versions"
     ADD CONSTRAINT "ai_agent_versions_agent_id_fkey" FOREIGN KEY ("agent_id") REFERENCES "public"."ai_agents"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_versions_channel_session_id_fkey' AND conrelid = '"public"."ai_agent_versions"'::regclass)
-   AND to_regclass('"public"."ai_agent_versions_channel_session_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_versions"
     ADD CONSTRAINT "ai_agent_versions_channel_session_id_fkey" FOREIGN KEY ("channel_session_id") REFERENCES "public"."channel_sessions"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_versions_created_by_fkey' AND conrelid = '"public"."ai_agent_versions"'::regclass)
-   AND to_regclass('"public"."ai_agent_versions_created_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_versions"
     ADD CONSTRAINT "ai_agent_versions_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_versions_credential_id_fkey' AND conrelid = '"public"."ai_agent_versions"'::regclass)
-   AND to_regclass('"public"."ai_agent_versions_credential_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_versions"
     ADD CONSTRAINT "ai_agent_versions_credential_id_fkey" FOREIGN KEY ("credential_id") REFERENCES "public"."ai_provider_credentials"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agent_versions_organization_id_fkey' AND conrelid = '"public"."ai_agent_versions"'::regclass)
-   AND to_regclass('"public"."ai_agent_versions_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agent_versions"
     ADD CONSTRAINT "ai_agent_versions_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agents_created_by_fkey' AND conrelid = '"public"."ai_agents"'::regclass)
-   AND to_regclass('"public"."ai_agents_created_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agents"
     ADD CONSTRAINT "ai_agents_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agents_organization_id_fkey' AND conrelid = '"public"."ai_agents"'::regclass)
-   AND to_regclass('"public"."ai_agents_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agents"
     ADD CONSTRAINT "ai_agents_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_agents_published_version_id_fkey' AND conrelid = '"public"."ai_agents"'::regclass)
-   AND to_regclass('"public"."ai_agents_published_version_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_agents"
     ADD CONSTRAINT "ai_agents_published_version_id_fkey" FOREIGN KEY ("published_version_id") REFERENCES "public"."ai_agent_versions"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_budgets_organization_id_fkey' AND conrelid = '"public"."ai_budgets"'::regclass)
-   AND to_regclass('"public"."ai_budgets_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_budgets"
     ADD CONSTRAINT "ai_budgets_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_chunks_knowledge_source_id_fkey' AND conrelid = '"public"."ai_chunks"'::regclass)
-   AND to_regclass('"public"."ai_chunks_knowledge_source_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_chunks"
     ADD CONSTRAINT "ai_chunks_knowledge_source_id_fkey" FOREIGN KEY ("knowledge_source_id") REFERENCES "public"."ai_knowledge_sources"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_chunks_organization_id_fkey' AND conrelid = '"public"."ai_chunks"'::regclass)
-   AND to_regclass('"public"."ai_chunks_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_chunks"
     ADD CONSTRAINT "ai_chunks_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_faq_items_knowledge_source_id_fkey' AND conrelid = '"public"."ai_faq_items"'::regclass)
-   AND to_regclass('"public"."ai_faq_items_knowledge_source_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_faq_items"
     ADD CONSTRAINT "ai_faq_items_knowledge_source_id_fkey" FOREIGN KEY ("knowledge_source_id") REFERENCES "public"."ai_knowledge_sources"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_faq_items_organization_id_fkey' AND conrelid = '"public"."ai_faq_items"'::regclass)
-   AND to_regclass('"public"."ai_faq_items_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_faq_items"
     ADD CONSTRAINT "ai_faq_items_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_invocations_agent_id_fkey' AND conrelid = '"public"."ai_invocations"'::regclass)
-   AND to_regclass('"public"."ai_invocations_agent_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_invocations"
     ADD CONSTRAINT "ai_invocations_agent_id_fkey" FOREIGN KEY ("agent_id") REFERENCES "public"."ai_agents"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_invocations_conversation_id_fkey' AND conrelid = '"public"."ai_invocations"'::regclass)
-   AND to_regclass('"public"."ai_invocations_conversation_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_invocations"
     ADD CONSTRAINT "ai_invocations_conversation_id_fkey" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversations"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_invocations_message_id_fkey' AND conrelid = '"public"."ai_invocations"'::regclass)
-   AND to_regclass('"public"."ai_invocations_message_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_invocations"
     ADD CONSTRAINT "ai_invocations_message_id_fkey" FOREIGN KEY ("message_id") REFERENCES "public"."messages"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_invocations_organization_id_fkey' AND conrelid = '"public"."ai_invocations"'::regclass)
-   AND to_regclass('"public"."ai_invocations_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_invocations"
     ADD CONSTRAINT "ai_invocations_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_knowledge_sources_agent_id_fkey' AND conrelid = '"public"."ai_knowledge_sources"'::regclass)
-   AND to_regclass('"public"."ai_knowledge_sources_agent_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_knowledge_sources"
     ADD CONSTRAINT "ai_knowledge_sources_agent_id_fkey" FOREIGN KEY ("agent_id") REFERENCES "public"."ai_agents"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_knowledge_sources_organization_id_fkey' AND conrelid = '"public"."ai_knowledge_sources"'::regclass)
-   AND to_regclass('"public"."ai_knowledge_sources_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_knowledge_sources"
     ADD CONSTRAINT "ai_knowledge_sources_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_knowledge_versions_activated_by_fkey' AND conrelid = '"public"."ai_knowledge_versions"'::regclass)
-   AND to_regclass('"public"."ai_knowledge_versions_activated_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_knowledge_versions"
     ADD CONSTRAINT "ai_knowledge_versions_activated_by_fkey" FOREIGN KEY ("activated_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_knowledge_versions_agent_id_fkey' AND conrelid = '"public"."ai_knowledge_versions"'::regclass)
-   AND to_regclass('"public"."ai_knowledge_versions_agent_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_knowledge_versions"
     ADD CONSTRAINT "ai_knowledge_versions_agent_id_fkey" FOREIGN KEY ("agent_id") REFERENCES "public"."ai_agents"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_knowledge_versions_organization_id_fkey' AND conrelid = '"public"."ai_knowledge_versions"'::regclass)
-   AND to_regclass('"public"."ai_knowledge_versions_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_knowledge_versions"
     ADD CONSTRAINT "ai_knowledge_versions_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_provider_credentials_created_by_fkey' AND conrelid = '"public"."ai_provider_credentials"'::regclass)
-   AND to_regclass('"public"."ai_provider_credentials_created_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_provider_credentials"
     ADD CONSTRAINT "ai_provider_credentials_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'ai_provider_credentials_organization_id_fkey' AND conrelid = '"public"."ai_provider_credentials"'::regclass)
-   AND to_regclass('"public"."ai_provider_credentials_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."ai_provider_credentials"
     ADD CONSTRAINT "ai_provider_credentials_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_audit_log_actor_api_token_id_fkey' AND conrelid = '"public"."api_audit_log"'::regclass)
-   AND to_regclass('"public"."api_audit_log_actor_api_token_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_audit_log"
     ADD CONSTRAINT "api_audit_log_actor_api_token_id_fkey" FOREIGN KEY ("actor_api_token_id") REFERENCES "public"."api_tokens"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_audit_log_actor_user_id_fkey' AND conrelid = '"public"."api_audit_log"'::regclass)
-   AND to_regclass('"public"."api_audit_log_actor_user_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_audit_log"
     ADD CONSTRAINT "api_audit_log_actor_user_id_fkey" FOREIGN KEY ("actor_user_id") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_audit_log_organization_id_fkey' AND conrelid = '"public"."api_audit_log"'::regclass)
-   AND to_regclass('"public"."api_audit_log_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_audit_log"
     ADD CONSTRAINT "api_audit_log_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_tokens_created_by_fkey' AND conrelid = '"public"."api_tokens"'::regclass)
-   AND to_regclass('"public"."api_tokens_created_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_tokens"
     ADD CONSTRAINT "api_tokens_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_tokens_organization_id_fkey' AND conrelid = '"public"."api_tokens"'::regclass)
-   AND to_regclass('"public"."api_tokens_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_tokens"
     ADD CONSTRAINT "api_tokens_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'api_tokens_revoked_by_fkey' AND conrelid = '"public"."api_tokens"'::regclass)
-   AND to_regclass('"public"."api_tokens_revoked_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."api_tokens"
     ADD CONSTRAINT "api_tokens_revoked_by_fkey" FOREIGN KEY ("revoked_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_session_warmup_channel_session_id_fkey' AND conrelid = '"public"."channel_session_warmup"'::regclass)
-   AND to_regclass('"public"."channel_session_warmup_channel_session_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_session_warmup"
     ADD CONSTRAINT "channel_session_warmup_channel_session_id_fkey" FOREIGN KEY ("channel_session_id") REFERENCES "public"."channel_sessions"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_session_warmup_organization_id_fkey' AND conrelid = '"public"."channel_session_warmup"'::regclass)
-   AND to_regclass('"public"."channel_session_warmup_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_session_warmup"
     ADD CONSTRAINT "channel_session_warmup_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_sessions_created_by_fkey' AND conrelid = '"public"."channel_sessions"'::regclass)
-   AND to_regclass('"public"."channel_sessions_created_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_sessions"
     ADD CONSTRAINT "channel_sessions_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'channel_sessions_organization_id_fkey' AND conrelid = '"public"."channel_sessions"'::regclass)
-   AND to_regclass('"public"."channel_sessions_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."channel_sessions"
     ADD CONSTRAINT "channel_sessions_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'contacts_is_merged_into_fkey' AND conrelid = '"public"."contacts"'::regclass)
-   AND to_regclass('"public"."contacts_is_merged_into_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."contacts"
     ADD CONSTRAINT "contacts_is_merged_into_fkey" FOREIGN KEY ("is_merged_into") REFERENCES "public"."contacts"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'contacts_organization_id_fkey' AND conrelid = '"public"."contacts"'::regclass)
-   AND to_regclass('"public"."contacts_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."contacts"
     ADD CONSTRAINT "contacts_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'conversations_assigned_to_user_id_fkey' AND conrelid = '"public"."conversations"'::regclass)
-   AND to_regclass('"public"."conversations_assigned_to_user_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."conversations"
     ADD CONSTRAINT "conversations_assigned_to_user_id_fkey" FOREIGN KEY ("assigned_to_user_id") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'conversations_channel_session_id_fkey' AND conrelid = '"public"."conversations"'::regclass)
-   AND to_regclass('"public"."conversations_channel_session_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."conversations"
     ADD CONSTRAINT "conversations_channel_session_id_fkey" FOREIGN KEY ("channel_session_id") REFERENCES "public"."channel_sessions"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'conversations_contact_id_fkey' AND conrelid = '"public"."conversations"'::regclass)
-   AND to_regclass('"public"."conversations_contact_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."conversations"
     ADD CONSTRAINT "conversations_contact_id_fkey" FOREIGN KEY ("contact_id") REFERENCES "public"."contacts"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'conversations_organization_id_fkey' AND conrelid = '"public"."conversations"'::regclass)
-   AND to_regclass('"public"."conversations_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."conversations"
     ADD CONSTRAINT "conversations_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'conversations_usable_for_rag_marked_by_fkey' AND conrelid = '"public"."conversations"'::regclass)
-   AND to_regclass('"public"."conversations_usable_for_rag_marked_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."conversations"
     ADD CONSTRAINT "conversations_usable_for_rag_marked_by_fkey" FOREIGN KEY ("usable_for_rag_marked_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_lead_activities_contact_id_fkey' AND conrelid = '"public"."crm_lead_activities"'::regclass)
-   AND to_regclass('"public"."crm_lead_activities_contact_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_lead_activities"
     ADD CONSTRAINT "crm_lead_activities_contact_id_fkey" FOREIGN KEY ("contact_id") REFERENCES "public"."contacts"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_lead_activities_lead_id_fkey' AND conrelid = '"public"."crm_lead_activities"'::regclass)
-   AND to_regclass('"public"."crm_lead_activities_lead_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_lead_activities"
     ADD CONSTRAINT "crm_lead_activities_lead_id_fkey" FOREIGN KEY ("lead_id") REFERENCES "public"."crm_leads"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_lead_activities_organization_id_fkey' AND conrelid = '"public"."crm_lead_activities"'::regclass)
-   AND to_regclass('"public"."crm_lead_activities_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_lead_activities"
     ADD CONSTRAINT "crm_lead_activities_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_lead_links_lead_id_fkey' AND conrelid = '"public"."crm_lead_links"'::regclass)
-   AND to_regclass('"public"."crm_lead_links_lead_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_lead_links"
     ADD CONSTRAINT "crm_lead_links_lead_id_fkey" FOREIGN KEY ("lead_id") REFERENCES "public"."crm_leads"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_lead_links_organization_id_fkey' AND conrelid = '"public"."crm_lead_links"'::regclass)
-   AND to_regclass('"public"."crm_lead_links_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_lead_links"
     ADD CONSTRAINT "crm_lead_links_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_leads_contact_id_fkey' AND conrelid = '"public"."crm_leads"'::regclass)
-   AND to_regclass('"public"."crm_leads_contact_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_leads"
     ADD CONSTRAINT "crm_leads_contact_id_fkey" FOREIGN KEY ("contact_id") REFERENCES "public"."contacts"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_leads_organization_id_fkey' AND conrelid = '"public"."crm_leads"'::regclass)
-   AND to_regclass('"public"."crm_leads_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_leads"
     ADD CONSTRAINT "crm_leads_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_leads_pipeline_id_fkey' AND conrelid = '"public"."crm_leads"'::regclass)
-   AND to_regclass('"public"."crm_leads_pipeline_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_leads"
     ADD CONSTRAINT "crm_leads_pipeline_id_fkey" FOREIGN KEY ("pipeline_id") REFERENCES "public"."crm_pipelines"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_leads_stage_id_fkey' AND conrelid = '"public"."crm_leads"'::regclass)
-   AND to_regclass('"public"."crm_leads_stage_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_leads"
     ADD CONSTRAINT "crm_leads_stage_id_fkey" FOREIGN KEY ("stage_id") REFERENCES "public"."crm_stages"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_pipelines_organization_id_fkey' AND conrelid = '"public"."crm_pipelines"'::regclass)
-   AND to_regclass('"public"."crm_pipelines_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_pipelines"
     ADD CONSTRAINT "crm_pipelines_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_stages_organization_id_fkey' AND conrelid = '"public"."crm_stages"'::regclass)
-   AND to_regclass('"public"."crm_stages_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_stages"
     ADD CONSTRAINT "crm_stages_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'crm_stages_pipeline_id_fkey' AND conrelid = '"public"."crm_stages"'::regclass)
-   AND to_regclass('"public"."crm_stages_pipeline_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."crm_stages"
     ADD CONSTRAINT "crm_stages_pipeline_id_fkey" FOREIGN KEY ("pipeline_id") REFERENCES "public"."crm_pipelines"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'event_log_organization_id_fkey' AND conrelid = '"public"."event_log"'::regclass)
-   AND to_regclass('"public"."event_log_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."event_log"
     ADD CONSTRAINT "event_log_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'idempotency_keys_organization_id_fkey' AND conrelid = '"public"."idempotency_keys"'::regclass)
-   AND to_regclass('"public"."idempotency_keys_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."idempotency_keys"
     ADD CONSTRAINT "idempotency_keys_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'incidents_acknowledged_by_fkey' AND conrelid = '"public"."incidents"'::regclass)
-   AND to_regclass('"public"."incidents_acknowledged_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."incidents"
     ADD CONSTRAINT "incidents_acknowledged_by_fkey" FOREIGN KEY ("acknowledged_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'incidents_organization_id_fkey' AND conrelid = '"public"."incidents"'::regclass)
-   AND to_regclass('"public"."incidents_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."incidents"
     ADD CONSTRAINT "incidents_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'incidents_resolved_by_fkey' AND conrelid = '"public"."incidents"'::regclass)
-   AND to_regclass('"public"."incidents_resolved_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."incidents"
     ADD CONSTRAINT "incidents_resolved_by_fkey" FOREIGN KEY ("resolved_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'lgpd_requests_contact_id_fkey' AND conrelid = '"public"."lgpd_requests"'::regclass)
-   AND to_regclass('"public"."lgpd_requests_contact_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."lgpd_requests"
     ADD CONSTRAINT "lgpd_requests_contact_id_fkey" FOREIGN KEY ("contact_id") REFERENCES "public"."contacts"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'lgpd_requests_organization_id_fkey' AND conrelid = '"public"."lgpd_requests"'::regclass)
-   AND to_regclass('"public"."lgpd_requests_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."lgpd_requests"
     ADD CONSTRAINT "lgpd_requests_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'merge_queue_organization_id_fkey' AND conrelid = '"public"."merge_queue"'::regclass)
-   AND to_regclass('"public"."merge_queue_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."merge_queue"
     ADD CONSTRAINT "merge_queue_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'messages_activity_id_fkey' AND conrelid = '"public"."messages"'::regclass)
-   AND to_regclass('"public"."messages_activity_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."messages"
     ADD CONSTRAINT "messages_activity_id_fkey" FOREIGN KEY ("activity_id") REFERENCES "public"."crm_lead_activities"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'messages_channel_session_id_fkey' AND conrelid = '"public"."messages"'::regclass)
-   AND to_regclass('"public"."messages_channel_session_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."messages"
     ADD CONSTRAINT "messages_channel_session_id_fkey" FOREIGN KEY ("channel_session_id") REFERENCES "public"."channel_sessions"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'messages_contact_id_fkey' AND conrelid = '"public"."messages"'::regclass)
-   AND to_regclass('"public"."messages_contact_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."messages"
     ADD CONSTRAINT "messages_contact_id_fkey" FOREIGN KEY ("contact_id") REFERENCES "public"."contacts"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'messages_conversation_id_fkey' AND conrelid = '"public"."messages"'::regclass)
-   AND to_regclass('"public"."messages_conversation_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."messages"
     ADD CONSTRAINT "messages_conversation_id_fkey" FOREIGN KEY ("conversation_id") REFERENCES "public"."conversations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'messages_organization_id_fkey' AND conrelid = '"public"."messages"'::regclass)
-   AND to_regclass('"public"."messages_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."messages"
     ADD CONSTRAINT "messages_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'messages_sent_by_user_id_fkey' AND conrelid = '"public"."messages"'::regclass)
-   AND to_regclass('"public"."messages_sent_by_user_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."messages"
     ADD CONSTRAINT "messages_sent_by_user_id_fkey" FOREIGN KEY ("sent_by_user_id") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'nuvemshop_products_organization_id_fkey' AND conrelid = '"public"."nuvemshop_products"'::regclass)
-   AND to_regclass('"public"."nuvemshop_products_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."nuvemshop_products"
     ADD CONSTRAINT "nuvemshop_products_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'orders_contact_id_fkey' AND conrelid = '"public"."orders"'::regclass)
-   AND to_regclass('"public"."orders_contact_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."orders"
     ADD CONSTRAINT "orders_contact_id_fkey" FOREIGN KEY ("contact_id") REFERENCES "public"."contacts"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'orders_organization_id_fkey' AND conrelid = '"public"."orders"'::regclass)
-   AND to_regclass('"public"."orders_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."orders"
     ADD CONSTRAINT "orders_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'organizations_created_by_fkey' AND conrelid = '"public"."organizations"'::regclass)
-   AND to_regclass('"public"."organizations_created_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."organizations"
     ADD CONSTRAINT "organizations_created_by_fkey" FOREIGN KEY ("created_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'organizations_suspended_by_fkey' AND conrelid = '"public"."organizations"'::regclass)
-   AND to_regclass('"public"."organizations_suspended_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."organizations"
     ADD CONSTRAINT "organizations_suspended_by_fkey" FOREIGN KEY ("suspended_by") REFERENCES "auth"."users"("id");
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'platform_admins_granted_by_fkey' AND conrelid = '"public"."platform_admins"'::regclass)
-   AND to_regclass('"public"."platform_admins_granted_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."platform_admins"
     ADD CONSTRAINT "platform_admins_granted_by_fkey" FOREIGN KEY ("granted_by") REFERENCES "auth"."users"("id") ON DELETE RESTRICT;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'platform_admins_revoked_by_fkey' AND conrelid = '"public"."platform_admins"'::regclass)
-   AND to_regclass('"public"."platform_admins_revoked_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."platform_admins"
     ADD CONSTRAINT "platform_admins_revoked_by_fkey" FOREIGN KEY ("revoked_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'platform_admins_user_id_fkey' AND conrelid = '"public"."platform_admins"'::regclass)
-   AND to_regclass('"public"."platform_admins_user_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."platform_admins"
     ADD CONSTRAINT "platform_admins_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'storage_redaction_queue_organization_id_fkey' AND conrelid = '"public"."storage_redaction_queue"'::regclass)
-   AND to_regclass('"public"."storage_redaction_queue_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."storage_redaction_queue"
     ADD CONSTRAINT "storage_redaction_queue_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'storage_redaction_queue_request_id_fkey' AND conrelid = '"public"."storage_redaction_queue"'::regclass)
-   AND to_regclass('"public"."storage_redaction_queue_request_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."storage_redaction_queue"
     ADD CONSTRAINT "storage_redaction_queue_request_id_fkey" FOREIGN KEY ("request_id") REFERENCES "public"."lgpd_requests"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'tenant_integrations_organization_id_fkey' AND conrelid = '"public"."tenant_integrations"'::regclass)
-   AND to_regclass('"public"."tenant_integrations_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."tenant_integrations"
     ADD CONSTRAINT "tenant_integrations_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'user_organizations_invited_by_fkey' AND conrelid = '"public"."user_organizations"'::regclass)
-   AND to_regclass('"public"."user_organizations_invited_by_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."user_organizations"
     ADD CONSTRAINT "user_organizations_invited_by_fkey" FOREIGN KEY ("invited_by") REFERENCES "auth"."users"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'user_organizations_organization_id_fkey' AND conrelid = '"public"."user_organizations"'::regclass)
-   AND to_regclass('"public"."user_organizations_organization_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."user_organizations"
     ADD CONSTRAINT "user_organizations_organization_id_fkey" FOREIGN KEY ("organization_id") REFERENCES "public"."organizations"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'user_organizations_user_id_fkey' AND conrelid = '"public"."user_organizations"'::regclass)
-   AND to_regclass('"public"."user_organizations_user_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."user_organizations"
     ADD CONSTRAINT "user_organizations_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'user_recovery_codes_user_id_fkey' AND conrelid = '"public"."user_recovery_codes"'::regclass)
-   AND to_regclass('"public"."user_recovery_codes_user_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."user_recovery_codes"
     ADD CONSTRAINT "user_recovery_codes_user_id_fkey" FOREIGN KEY ("user_id") REFERENCES "auth"."users"("id") ON DELETE CASCADE;
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_constraint
-                WHERE conname = 'webhook_events_log_channel_session_id_fkey' AND conrelid = '"public"."webhook_events_log"'::regclass)
-   AND to_regclass('"public"."webhook_events_log_channel_session_id_fkey"') IS NULL THEN
 ALTER TABLE ONLY "public"."webhook_events_log"
     ADD CONSTRAINT "webhook_events_log_channel_session_id_fkey" FOREIGN KEY ("channel_session_id") REFERENCES "public"."channel_sessions"("id") ON DELETE SET NULL;
-END IF; END $baseline_guard$;
 
 
 
@@ -4024,22 +3274,14 @@ ALTER TABLE "public"."ai_knowledge_versions" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."ai_models" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'ai_models_read_all' AND polrelid = '"public"."ai_models"'::regclass) THEN
 CREATE POLICY "ai_models_read_all" ON "public"."ai_models" FOR SELECT USING (true);
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."ai_pricing" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'ai_pricing_public_read' AND polrelid = '"public"."ai_pricing"'::regclass) THEN
 CREATE POLICY "ai_pricing_public_read" ON "public"."ai_pricing" FOR SELECT USING (true);
-END IF; END $baseline_guard$;
 
 
 
@@ -4052,27 +3294,15 @@ ALTER TABLE "public"."api_audit_log" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."api_tokens" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'api_tokens_admin_only' AND polrelid = '"public"."api_tokens"'::regclass) THEN
 CREATE POLICY "api_tokens_admin_only" ON "public"."api_tokens" USING (("public"."fn_role_at_least"("organization_id", 'admin'::"text") OR "public"."fn_is_platform_admin"())) WITH CHECK (("public"."fn_role_at_least"("organization_id", 'admin'::"text") OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'audit_log_insert_tenant_member' AND polrelid = '"public"."api_audit_log"'::regclass) THEN
 CREATE POLICY "audit_log_insert_tenant_member" ON "public"."api_audit_log" FOR INSERT TO "authenticated" WITH CHECK ((("organization_id" IS NULL) OR ("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'audit_log_select' AND polrelid = '"public"."api_audit_log"'::regclass) THEN
 CREATE POLICY "audit_log_select" ON "public"."api_audit_log" FOR SELECT USING (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'admin'::"text"))));
-END IF; END $baseline_guard$;
 
 
 
@@ -4082,11 +3312,7 @@ ALTER TABLE "public"."channel_session_warmup" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."channel_sessions" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'channel_sessions_tenant_isolation_all' AND polrelid = '"public"."channel_sessions"'::regclass) THEN
 CREATE POLICY "channel_sessions_tenant_isolation_all" ON "public"."channel_sessions" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
@@ -4096,11 +3322,7 @@ ALTER TABLE "public"."contacts" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."conversations" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'conversations_tenant_isolation_all' AND polrelid = '"public"."conversations"'::regclass) THEN
 CREATE POLICY "conversations_tenant_isolation_all" ON "public"."conversations" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
@@ -4122,22 +3344,14 @@ ALTER TABLE "public"."crm_stages" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."event_log" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'event_log_select' AND polrelid = '"public"."event_log"'::regclass) THEN
 CREATE POLICY "event_log_select" ON "public"."event_log" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."idempotency_keys" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'idempotency_tenant' AND polrelid = '"public"."idempotency_keys"'::regclass) THEN
 CREATE POLICY "idempotency_tenant" ON "public"."idempotency_keys" USING (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids"))) WITH CHECK (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")));
-END IF; END $baseline_guard$;
 
 
 
@@ -4147,125 +3361,73 @@ ALTER TABLE "public"."incidents" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."lgpd_requests" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'lgpd_requests_admin_select' AND polrelid = '"public"."lgpd_requests"'::regclass) THEN
 CREATE POLICY "lgpd_requests_admin_select" ON "public"."lgpd_requests" FOR SELECT USING (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'admin'::"text"))));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'lgpd_requests_admin_write' AND polrelid = '"public"."lgpd_requests"'::regclass) THEN
 CREATE POLICY "lgpd_requests_admin_write" ON "public"."lgpd_requests" USING (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'admin'::"text")))) WITH CHECK (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'admin'::"text"))));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."merge_queue" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'merge_queue_manager_select' AND polrelid = '"public"."merge_queue"'::regclass) THEN
 CREATE POLICY "merge_queue_manager_select" ON "public"."merge_queue" FOR SELECT USING (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'manager'::"text"))));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'merge_queue_manager_write' AND polrelid = '"public"."merge_queue"'::regclass) THEN
 CREATE POLICY "merge_queue_manager_write" ON "public"."merge_queue" USING (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'manager'::"text")))) WITH CHECK (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'manager'::"text"))));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."messages" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'messages_tenant_isolation_all' AND polrelid = '"public"."messages"'::regclass) THEN
 CREATE POLICY "messages_tenant_isolation_all" ON "public"."messages" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."nuvemshop_products" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'nuvemshop_products_tenant' AND polrelid = '"public"."nuvemshop_products"'::regclass) THEN
 CREATE POLICY "nuvemshop_products_tenant" ON "public"."nuvemshop_products" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."orders" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'orders_tenant_select' AND polrelid = '"public"."orders"'::regclass) THEN
 CREATE POLICY "orders_tenant_select" ON "public"."orders" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'orders_tenant_write' AND polrelid = '"public"."orders"'::regclass) THEN
 CREATE POLICY "orders_tenant_write" ON "public"."orders" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."organizations" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'orgs_select' AND polrelid = '"public"."organizations"'::regclass) THEN
 CREATE POLICY "orgs_select" ON "public"."organizations" FOR SELECT USING ((("id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'orgs_write_platform_admin' AND polrelid = '"public"."organizations"'::regclass) THEN
 CREATE POLICY "orgs_write_platform_admin" ON "public"."organizations" USING ("public"."fn_is_platform_admin"()) WITH CHECK ("public"."fn_is_platform_admin"());
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'platform_admin_only_incidents' AND polrelid = '"public"."incidents"'::regclass) THEN
 CREATE POLICY "platform_admin_only_incidents" ON "public"."incidents" USING ("public"."fn_is_platform_admin"()) WITH CHECK ("public"."fn_is_platform_admin"());
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."platform_admins" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'platform_admins_self' AND polrelid = '"public"."platform_admins"'::regclass) THEN
 CREATE POLICY "platform_admins_self" ON "public"."platform_admins" FOR SELECT USING ("public"."fn_is_platform_admin"());
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'recovery_codes_self' AND polrelid = '"public"."user_recovery_codes"'::regclass) THEN
 CREATE POLICY "recovery_codes_self" ON "public"."user_recovery_codes" USING (("user_id" = "auth"."uid"())) WITH CHECK (("user_id" = "auth"."uid"()));
-END IF; END $baseline_guard$;
 
 
 
@@ -4275,237 +3437,129 @@ ALTER TABLE "public"."storage_redaction_queue" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "public"."tenant_integrations" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_integrations_admin_write' AND polrelid = '"public"."tenant_integrations"'::regclass) THEN
 CREATE POLICY "tenant_integrations_admin_write" ON "public"."tenant_integrations" USING (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'manager'::"text")))) WITH CHECK (("public"."fn_is_platform_admin"() OR (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) AND "public"."fn_role_at_least"("organization_id", 'manager'::"text"))));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_integrations_select' AND polrelid = '"public"."tenant_integrations"'::regclass) THEN
 CREATE POLICY "tenant_integrations_select" ON "public"."tenant_integrations" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_agent_runs_all' AND polrelid = '"public"."ai_agent_runs"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_agent_runs_all" ON "public"."ai_agent_runs" USING (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids")))) WITH CHECK (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids"))));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_agent_versions_all' AND polrelid = '"public"."ai_agent_versions"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_agent_versions_all" ON "public"."ai_agent_versions" USING (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids")))) WITH CHECK (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids"))));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_agents_all' AND polrelid = '"public"."ai_agents"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_agents_all" ON "public"."ai_agents" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_budgets_all' AND polrelid = '"public"."ai_budgets"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_budgets_all" ON "public"."ai_budgets" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_chunks_all' AND polrelid = '"public"."ai_chunks"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_chunks_all" ON "public"."ai_chunks" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_faq_items_all' AND polrelid = '"public"."ai_faq_items"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_faq_items_all" ON "public"."ai_faq_items" USING (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids"))) WITH CHECK (("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_invocations_all' AND polrelid = '"public"."ai_invocations"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_invocations_all" ON "public"."ai_invocations" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_kbv_all' AND polrelid = '"public"."ai_knowledge_versions"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_kbv_all" ON "public"."ai_knowledge_versions" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_knowledge_sources_all' AND polrelid = '"public"."ai_knowledge_sources"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_knowledge_sources_all" ON "public"."ai_knowledge_sources" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_provider_credentials_modify' AND polrelid = '"public"."ai_provider_credentials"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_provider_credentials_modify" ON "public"."ai_provider_credentials" USING (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids")))) WITH CHECK (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids"))));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_ai_provider_credentials_select' AND polrelid = '"public"."ai_provider_credentials"'::regclass) THEN
 CREATE POLICY "tenant_isolation_ai_provider_credentials_select" ON "public"."ai_provider_credentials" FOR SELECT USING (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids"))));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_contacts_all' AND polrelid = '"public"."contacts"'::regclass) THEN
 CREATE POLICY "tenant_isolation_contacts_all" ON "public"."contacts" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_crm_lead_activities_insert' AND polrelid = '"public"."crm_lead_activities"'::regclass) THEN
 CREATE POLICY "tenant_isolation_crm_lead_activities_insert" ON "public"."crm_lead_activities" FOR INSERT WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_crm_lead_activities_select' AND polrelid = '"public"."crm_lead_activities"'::regclass) THEN
 CREATE POLICY "tenant_isolation_crm_lead_activities_select" ON "public"."crm_lead_activities" FOR SELECT USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_crm_lead_links_all' AND polrelid = '"public"."crm_lead_links"'::regclass) THEN
 CREATE POLICY "tenant_isolation_crm_lead_links_all" ON "public"."crm_lead_links" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_crm_leads_all' AND polrelid = '"public"."crm_leads"'::regclass) THEN
 CREATE POLICY "tenant_isolation_crm_leads_all" ON "public"."crm_leads" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_crm_pipelines_all' AND polrelid = '"public"."crm_pipelines"'::regclass) THEN
 CREATE POLICY "tenant_isolation_crm_pipelines_all" ON "public"."crm_pipelines" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_crm_stages_all' AND polrelid = '"public"."crm_stages"'::regclass) THEN
 CREATE POLICY "tenant_isolation_crm_stages_all" ON "public"."crm_stages" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'tenant_isolation_storage_redaction_queue_all' AND polrelid = '"public"."storage_redaction_queue"'::regclass) THEN
 CREATE POLICY "tenant_isolation_storage_redaction_queue_all" ON "public"."storage_redaction_queue" USING (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids")))) WITH CHECK (("organization_id" IN ( SELECT "fn_user_org_ids"."fn_user_org_ids"
    FROM "public"."fn_user_org_ids"() "fn_user_org_ids"("fn_user_org_ids"))));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."user_organizations" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'user_orgs_delete' AND polrelid = '"public"."user_organizations"'::regclass) THEN
 CREATE POLICY "user_orgs_delete" ON "public"."user_organizations" FOR DELETE USING (("public"."fn_role_at_least"("organization_id", 'admin'::"text") OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'user_orgs_insert' AND polrelid = '"public"."user_organizations"'::regclass) THEN
 CREATE POLICY "user_orgs_insert" ON "public"."user_organizations" FOR INSERT WITH CHECK (("public"."fn_role_at_least"("organization_id", 'admin'::"text") OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'user_orgs_select' AND polrelid = '"public"."user_organizations"'::regclass) THEN
 CREATE POLICY "user_orgs_select" ON "public"."user_organizations" FOR SELECT USING ((("user_id" = "auth"."uid"()) OR "public"."fn_role_at_least"("organization_id", 'admin'::"text") OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'user_orgs_update' AND polrelid = '"public"."user_organizations"'::regclass) THEN
 CREATE POLICY "user_orgs_update" ON "public"."user_organizations" FOR UPDATE USING (("public"."fn_role_at_least"("organization_id", 'admin'::"text") OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."user_recovery_codes" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'warmup_tenant_isolation_all' AND polrelid = '"public"."channel_session_warmup"'::regclass) THEN
 CREATE POLICY "warmup_tenant_isolation_all" ON "public"."channel_session_warmup" USING ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"())) WITH CHECK ((("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")) OR "public"."fn_is_platform_admin"()));
-END IF; END $baseline_guard$;
 
 
 
 ALTER TABLE "public"."webhook_events_log" ENABLE ROW LEVEL SECURITY;
 
 
-DO $baseline_guard$ BEGIN
-IF NOT EXISTS (SELECT 1 FROM pg_policy
-                WHERE polname = 'webhook_events_log_tenant_read' AND polrelid = '"public"."webhook_events_log"'::regclass) THEN
 CREATE POLICY "webhook_events_log_tenant_read" ON "public"."webhook_events_log" FOR SELECT USING (("public"."fn_is_platform_admin"() OR (("organization_id" IS NOT NULL) AND ("organization_id" IN ( SELECT "public"."fn_user_org_ids"() AS "fn_user_org_ids")))));
-END IF; END $baseline_guard$;
 
 
 
@@ -4944,7 +3998,6 @@ values (
 )
 on conflict (id) do nothing;
 
-drop policy if exists "tenant_read_ai_policy" on storage.objects;
 create policy "tenant_read_ai_policy" on storage.objects for select
   using (
     bucket_id = 'ai-policy'
@@ -4956,7 +4009,6 @@ create policy "tenant_read_ai_policy" on storage.objects for select
     )
   );
 
-drop policy if exists "tenant_write_ai_policy" on storage.objects;
 create policy "tenant_write_ai_policy" on storage.objects for insert
   with check (
     bucket_id = 'ai-policy'
@@ -4968,7 +4020,6 @@ create policy "tenant_write_ai_policy" on storage.objects for insert
     )
   );
 
-drop policy if exists "tenant_delete_ai_policy" on storage.objects;
 create policy "tenant_delete_ai_policy" on storage.objects for delete
   using (
     bucket_id = 'ai-policy'
@@ -4992,7 +4043,6 @@ values (
 )
 on conflict (id) do nothing;
 
-drop policy if exists "tenant_read_lgpd_exports" on storage.objects;
 create policy "tenant_read_lgpd_exports" on storage.objects for select
   using (
     bucket_id = 'lgpd-exports'
@@ -9535,6 +8585,11 @@ create policy tenant_isolation_meta_templates_all on public.meta_templates
 -- podia ser gravado como 'text' porque o tipo e a unica coluna que carrega custo
 -- (template e cobrado por entrega), conformidade de janela, e o que o contato viu.
 -- Backfill: nenhum por construcao — o conjunto antigo e subconjunto do novo.
+--
+-- ÚNICO bloco que reconstrói `messages_type_check` no baseline (doutrina de
+-- `tests/unit/baseline-constraint-reconstruida.test.ts`) — migration que só
+-- AMPLIA o vocabulário edita este array, não abre um novo `drop`/`add`. O
+-- valor `button` (migration 0170) já está incluído aqui por isso mesmo.
 
 do $$ begin
   alter table public.messages drop constraint if exists messages_type_check;
@@ -9542,8 +8597,10 @@ do $$ begin
     check (type = any (array[
       'text', 'image', 'video', 'audio', 'document', 'sticker',
       'location', 'contact', 'reaction', 'system',
-      -- novo: envio de template aprovado (canal oficial, fora da janela de 24h)
-      'template'
+      -- envio de template aprovado (canal oficial, fora da janela de 24h) — 0091
+      'template',
+      -- resposta a botão de resposta rápida de template — 0170
+      'button'
     ]));
 end $$;
 
@@ -10097,20 +9154,32 @@ alter table public.agent_inbox_items
     -- ignorar os avisos que são falha de verdade. Entra NESTA lista pela mesma
     -- razão das de cima (bloco único por constraint, #159).
     'contact_proposal_expired',
-    -- (migration 0159) O gasto passou do aviso que a pessoa definiu e a IA
-    -- CONTINUA respondendo — `warn`, nunca `critical`, e um kind SEPARADO de
-    -- `budget_exceeded`: colapsar os dois faria o alerta de "parou" perder o
-    -- significado. É este kind que torna possível a condição do gate "ninguém é
-    -- bloqueado sem ter sido avisado no mês" — sem ele, o salto de 79% para 101%
-    -- entre duas chamadas calaria a IA sem nenhum sinal anterior.
-    --
-    -- Entra NESTA lista, e AQUI no fim, por duas razões distintas: bloco único
-    -- por constraint (#159), e porque `tests/unit/midia-nao-lida.test.ts` procura
-    -- `'midia_nao_lida'` nos primeiros 2000 caracteres a partir do `add
-    -- constraint` — um valor comentado inserido ACIMA dele empurra-o para fora da
-    -- janela e reprova um teste que não tem nada a ver com o kind novo (medido:
-    -- offset 1532 -> 2275). Kind novo entra no fim da lista.
-    'budget_warning',
+    -- (migration 0175) Agente publicado e ativo sem responder ninguém — versão
+    -- publicada sem credencial vinculada, ou tráfego real recente sem nenhuma
+    -- atividade correspondente (ai_agent_runs/ai_invocations). Achado auditando
+    -- o CHANGELOG do fornecedor (mesma classe de bug que eles corrigiram) e
+    -- confirmado ao vivo em produção. Entra NESTA lista pela mesma razão das de
+    -- cima (bloco único por constraint, #159).
+    'ia_sem_resposta',
+    -- (migration 0180) Meta CAPI esgotou as tentativas de reenvio
+    -- (lib/event-log/drain.ts, MAX_ATTEMPTS) e a venda/sinal de qualificação
+    -- ainda assim não chegou ao Meta Ads — sem este kind, o dado de
+    -- otimização de campanha se perde em silêncio depois de ~31min de
+    -- tentativa. Entra NESTA lista pela mesma razão das de cima (bloco único
+    -- por constraint, #159).
+    'meta_capi_send_exhausted',
+    -- (migration 0181) Uma regra de automação (webhook/WhatsApp/mover-etapa/
+    -- marcar-tag) rodou e pelo menos uma ação falhou — o motor
+    -- (lib/automation/engine.ts) sempre devolvia "ok" ao dispatcher mesmo
+    -- com falha real, e automation_rule_runs (onde o status fica gravado)
+    -- não tem tela nenhuma que leia. Entra NESTA lista pela mesma razão das
+    -- de cima (bloco único por constraint, #159).
+    'automation_rule_failed',
+    -- (migration 0201) O cliente respondeu à confirmação automática que NÃO vem
+    -- (botão do modelo). O horário continua reservado até a recepção remarcar ou
+    -- cancelar — sem este aviso, a vaga ficaria presa sem ninguém saber. Entra
+    -- NESTA lista pela mesma razão das de cima (bloco único por constraint, #159).
+    'appointment_declined',
     'other'
   ));
 
@@ -12488,530 +11557,6488 @@ grant select on public.ai_provider_credentials_safe to authenticated;
 -- próximo reload dele.
 notify pgrst, 'reload schema';
 
+-- ---- Dashboard de Vendas, Fase 1: fn_sales_dashboard (migration 0155) ----
+-- KPIs + gráficos com dado que já existe em crm_leads (value_cents, closed_at,
+-- created_at, status, source) — sem coluna nova. SECURITY INVOKER igual 0037/
+-- 0133: a RLS de crm_leads escopa dentro da função (agent vê só os próprios
+-- leads; manager+ vê a org inteira). Janela semiaberta [p_from,p_to); duas
+-- métricas de data (created_at pra "criados", closed_at pra "vendas") sem
+-- coorte — mesma simplificação do relatório de referência que motivou a
+-- feature. Aditiva e idempotente. Fica ANTES da varredura de anon logo abaixo
+-- (função criada depois dela nasceria exposta — tests/unit/varredura-anon-e-
+-- -o-ultimo-bloco.test.ts reprova isso estaticamente).
+create index if not exists idx_crm_leads_org_created_at
+  on public.crm_leads (organization_id, created_at);
 
-
--- ---- o quadro de clientes montado no onboarding (migration 0156) ----
--- O gatilho `trg_seed_default_pipeline_for_org` semeia um funil de e-commerce em
--- TODA organização, e o passo do onboarding troca esse quadro por um do ramo do
--- negócio. A troca é DELETE + INSERT das etapas, e o cliente JS não tem
--- transação: pelo cliente, um DELETE que passa e um INSERT que falha deixariam o
--- funil sem coluna nenhuma. Aqui os dois vivem na mesma transação da função.
---
--- As duas recusas, e a segunda é a silenciosa: `crm_leads_stage_id_fkey` é
--- RESTRICT (o DELETE falharia), mas `webhook_sources.default_stage_id` é
--- **CASCADE** — trocar as colunas apagaria a fonte de webhook inteira sem erro
--- nenhum. Ver o cabeçalho da 0156 para a medição que motivou o passo.
---
--- ⚠️ ESTE BLOCO FICA ACIMA DA VARREDURA DE `anon`, e não é arbitrário: o
--- `ALTER DEFAULT PRIVILEGES` do corpo do baseline faz toda função nova nascer
--- com EXECUTE para `anon`, e quem cura isso é a varredura — que só alcança o
--- que veio ANTES dela. É o que `tests/unit/varredura-anon-e-o-ultimo-bloco`
--- cobra, e foi ele que pegou este apêndice no lugar errado.
-
-create or replace function public.fn_aplicar_quadro_do_onboarding(
-  p_organization_id uuid,
-  p_pipeline_id uuid,
-  p_nome text,
-  p_slug text,
-  p_etapas jsonb
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz
 ) returns jsonb
-  language plpgsql
-  security definer
-  set search_path to 'public', 'pg_temp'
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select status, value_cents, created_at, closed_at, source
+    from public.crm_leads
+    where organization_id = p_org
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1)
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- Dashboard de Vendas ganha filtro de pipeline e origem (migration 0156) ----
+-- Assinatura muda (2 parâmetros novos, default null = sem filtro): drop
+-- explícito da versão de 3 parâmetros antes do create, senão fica sobrecarga
+-- órfã. Mesmos filtros aplicados às três consultas que já liam crm_leads.
+drop function if exists public.fn_sales_dashboard(uuid, timestamptz, timestamptz);
+
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline_id uuid default null,
+  p_source text default null
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select status, value_cents, created_at, closed_at, source
+    from public.crm_leads
+    where organization_id = p_org
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1)
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- Dashboard de Vendas, Fase 2: Receita por Serviço + Objeções (migration 0157) ----
+-- Assinatura não muda — só o corpo do retorno jsonb ganha dois blocos novos,
+-- create or replace puro. receita_por_servico agrupa a MESMA CTE base por
+-- custom_fields->>'produto_interesse' (select configurável em
+-- crm_pipelines.settings.service_options, sem coluna nova). principais_objecoes
+-- lê crm_lead_activities type='objection' (vocabulário aberto, sem CHECK na
+-- tabela) agrupado por payload->>'code'.
+create index if not exists idx_crm_lead_activities_org_objection
+  on public.crm_lead_activities (organization_id, performed_at)
+  where type = 'objection';
+
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline_id uuid default null,
+  p_source text default null
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select status, value_cents, created_at, closed_at, source, custom_fields
+    from public.crm_leads
+    where organization_id = p_org
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  ),
+  servico as (
+    select
+      custom_fields->>'produto_interesse' as servico,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by 1
+  ),
+  objecoes as (
+    select
+      a.payload->>'code' as motivo,
+      count(*) as quantidade
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type = 'objection'
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by 1
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1)
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb),
+    'receita_por_servico', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'servico', coalesce(s.servico, 'Não informado'),
+          'leads', s.leads,
+          'vendas', s.vendas,
+          'receita_cents', s.receita_cents
+        ) order by s.receita_cents desc, s.servico
+      )
+      from servico s
+    ), '[]'::jsonb),
+    'principais_objecoes', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'motivo', coalesce(o2.motivo, 'other'),
+          'quantidade', o2.quantidade
+        ) order by o2.quantidade desc, o2.motivo
+      )
+      from objecoes o2
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+
+
+-- ---- Dashboard de Vendas, Fase 3: Funil real — Agendamento → Presença → Conversão (migration 0158) ----
+--
+-- Onde won/lost não mostra o vazamento: um lead pode nunca ter sido marcado
+-- como perdido e ainda assim ter sumido no meio do caminho — marcou visita e
+-- não veio. `meeting_scheduled`/`meeting_outcome` são novas entradas em
+-- crm_lead_activities (vocabulário aberto, sem CHECK na tabela — mesma porta
+-- que `objection` abriu na Fase 2, nenhuma migration pro tipo em si).
+create index if not exists idx_crm_lead_activities_org_meeting
+  on public.crm_lead_activities (organization_id, performed_at)
+  where type in ('meeting_scheduled', 'meeting_outcome');
+
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline_id uuid default null,
+  p_source text default null
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select status, value_cents, created_at, closed_at, source, custom_fields
+    from public.crm_leads
+    where organization_id = p_org
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  ),
+  servico as (
+    select
+      custom_fields->>'produto_interesse' as servico,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by 1
+  ),
+  objecoes as (
+    select
+      a.payload->>'code' as motivo,
+      count(*) as quantidade
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type = 'objection'
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by 1
+  ),
+  funil_agendamento as (
+    select
+      count(distinct a.lead_id) filter (where a.type = 'meeting_scheduled') as agendados,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+      ) as compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'no_show'
+      ) as nao_compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+          and l.status = 'won'
+      ) as compareceram_e_fecharam
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1)
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb),
+    'receita_por_servico', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'servico', coalesce(s.servico, 'Não informado'),
+          'leads', s.leads,
+          'vendas', s.vendas,
+          'receita_cents', s.receita_cents
+        ) order by s.receita_cents desc, s.servico
+      )
+      from servico s
+    ), '[]'::jsonb),
+    'principais_objecoes', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'motivo', coalesce(o2.motivo, 'other'),
+          'quantidade', o2.quantidade
+        ) order by o2.quantidade desc, o2.motivo
+      )
+      from objecoes o2
+    ), '[]'::jsonb),
+    'funil_agendamento', (
+      select jsonb_build_object(
+        'agendados', f.agendados,
+        'compareceram', f.compareceram,
+        'nao_compareceram', f.nao_compareceram,
+        'compareceram_e_fecharam', f.compareceram_e_fecharam,
+        'taxa_comparecimento_pct', case when (f.compareceram + f.nao_compareceram) > 0
+          then round((f.compareceram::numeric / (f.compareceram + f.nao_compareceram)) * 100, 1)
+          else null end
+      )
+      from funil_agendamento f
+    )
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+
+
+-- ---- Meta Ads, Fase C1: credenciais por tenant + log do Purchase automático (migration 0159) ----
+--
+-- Duas tabelas novas, sem função SECURITY DEFINER nova (RLS usa os helpers
+-- já existentes fn_user_org_ids/fn_role_at_least/fn_is_platform_admin) —
+-- não se aplica aqui a doutrina de "função nova nasce exposta".
+--
+-- tenant_meta_ads_credentials: NÃO reaproveita tenant_integrations — o
+-- CHECK de provider de lá é fechado em nuvemshop/vtex/shopify, e os campos
+-- obrigatórios (webhook_secret_encrypted NOT NULL, ciclo de refresh OAuth)
+-- modelam integração de e-commerce com webhook inbound. Meta Conversions
+-- API é outbound-only, sem refresh token automático. Token cifrado com
+-- fn_encrypt_oauth (mesmo mecanismo de lib/webhooks/secrets.ts) — não o
+-- AES-GCM de ai_provider_credentials, que é mecanismo separado.
+--
+-- meta_capi_send_log: append-only, só do envio AUTOMÁTICO de Purchase
+-- (lead.won → handler novo, sem passar por automation_rules). A Fase C2
+-- (ação `meta_capi` dentro de regra, pra "lead qualificado") reaproveita
+-- o log que automation_rule_runs JÁ tem — não duplica aqui.
+--
+-- TABELA NOVA NASCE CONCEDIDA A anon, não só função: o `ALTER DEFAULT
+-- PRIVILEGES ... GRANT ALL ON TABLES TO anon` do baseline vale pra toda
+-- tabela (e view) criada depois dele — revogado explicitamente no fim de
+-- cada bloco (mesmo padrão de `org_guardrail_layers`, migration 0143).
+-- RLS sozinha não bastaria pra provar isso num teste: teste de RLS prova
+-- isolamento ENTRE tenants, não que `anon` está de fora.
+create table if not exists public.tenant_meta_ads_credentials (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  access_token_encrypted bytea not null,
+  dataset_id text not null,
+  status text not null default 'connecting',
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint tenant_meta_ads_credentials_status_check
+    check (status in ('connecting', 'healthy', 'invalid', 'error')),
+  constraint tenant_meta_ads_credentials_org_unique unique (organization_id)
+);
+
+create or replace trigger trg_tenant_meta_ads_credentials_updated_at
+  before update on public.tenant_meta_ads_credentials
+  for each row execute function public.fn_set_updated_at();
+
+alter table public.tenant_meta_ads_credentials enable row level security;
+
+-- `create policy` não tem IF NOT EXISTS — drop antes é o que torna o
+-- bloco reaplicável pelo update.sh sem "policy already exists".
+drop policy if exists tenant_meta_ads_credentials_select on public.tenant_meta_ads_credentials;
+drop policy if exists tenant_meta_ads_credentials_write on public.tenant_meta_ads_credentials;
+
+create policy tenant_meta_ads_credentials_select
+  on public.tenant_meta_ads_credentials for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+create policy tenant_meta_ads_credentials_write
+  on public.tenant_meta_ads_credentials
+  using (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+  );
+
+revoke all on public.tenant_meta_ads_credentials from anon;
+
+-- View segura: nunca expõe access_token_encrypted — mesmo padrão de
+-- ai_provider_credentials_safe. É o que a tela de configurações lê.
+create or replace view public.tenant_meta_ads_credentials_safe as
+select id, organization_id, dataset_id, status, last_error, created_at, updated_at
+from public.tenant_meta_ads_credentials;
+
+revoke all on public.tenant_meta_ads_credentials_safe from anon;
+
+create table if not exists public.meta_capi_send_log (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  lead_id uuid not null references public.crm_leads(id) on delete cascade,
+  event_name text not null,
+  status text not null,
+  meta_error text,
+  created_at timestamptz not null default now(),
+  constraint meta_capi_send_log_status_check check (status in ('sent', 'failed', 'skipped'))
+);
+
+create index if not exists idx_meta_capi_send_log_org_created
+  on public.meta_capi_send_log (organization_id, created_at);
+
+alter table public.meta_capi_send_log enable row level security;
+
+drop policy if exists meta_capi_send_log_select on public.meta_capi_send_log;
+
+create policy meta_capi_send_log_select
+  on public.meta_capi_send_log for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+-- Só o service_role escreve (o handler roda com admin client, bypassa RLS
+-- de qualquer forma) — sem policy de INSERT/UPDATE/DELETE pro usuário
+-- autenticado, mesmo padrão de api_audit_log (append-only só de dentro).
+
+revoke all on public.meta_capi_send_log from anon;
+
+
+
+-- ---- Meta Ads, Fase D: receita por anúncio no Dashboard de Vendas (migration 0160) ----
+--
+-- A Fase A já captura source_metadata.ad_id/ad_headline no nascimento do
+-- lead — esta fase só agrupa o que já existe, mesmo padrão de `servico`
+-- (migration 0157): reaproveita a MESMA CTE `base`, sem consulta nova.
+-- Agrupa por ad_id (estável), mostra o headline mais recente visto e cai
+-- pro próprio ad_id sem headline. Lead sem atribuição de anúncio fica de
+-- fora por definição.
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline_id uuid default null,
+  p_source text default null
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select status, value_cents, created_at, closed_at, source, custom_fields, source_metadata
+    from public.crm_leads
+    where organization_id = p_org
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  ),
+  servico as (
+    select
+      custom_fields->>'produto_interesse' as servico,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by 1
+  ),
+  objecoes as (
+    select
+      a.payload->>'code' as motivo,
+      count(*) as quantidade
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type = 'objection'
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by 1
+  ),
+  funil_agendamento as (
+    select
+      count(distinct a.lead_id) filter (where a.type = 'meeting_scheduled') as agendados,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+      ) as compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'no_show'
+      ) as nao_compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+          and l.status = 'won'
+      ) as compareceram_e_fecharam
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+  ),
+  anuncio as (
+    select
+      source_metadata->>'ad_id' as ad_id,
+      max(source_metadata->>'ad_headline') as ad_headline,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    where source_metadata ? 'ad_id'
+    group by 1
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1)
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb),
+    'receita_por_servico', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'servico', coalesce(s.servico, 'Não informado'),
+          'leads', s.leads,
+          'vendas', s.vendas,
+          'receita_cents', s.receita_cents
+        ) order by s.receita_cents desc, s.servico
+      )
+      from servico s
+    ), '[]'::jsonb),
+    'principais_objecoes', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'motivo', coalesce(o2.motivo, 'other'),
+          'quantidade', o2.quantidade
+        ) order by o2.quantidade desc, o2.motivo
+      )
+      from objecoes o2
+    ), '[]'::jsonb),
+    'funil_agendamento', (
+      select jsonb_build_object(
+        'agendados', f.agendados,
+        'compareceram', f.compareceram,
+        'nao_compareceram', f.nao_compareceram,
+        'compareceram_e_fecharam', f.compareceram_e_fecharam,
+        'taxa_comparecimento_pct', case when (f.compareceram + f.nao_compareceram) > 0
+          then round((f.compareceram::numeric / (f.compareceram + f.nao_compareceram)) * 100, 1)
+          else null end
+      )
+      from funil_agendamento f
+    ),
+    'receita_por_anuncio', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'anuncio', coalesce(a.ad_headline, a.ad_id),
+          'ad_id', a.ad_id,
+          'leads', a.leads,
+          'vendas', a.vendas,
+          'receita_cents', a.receita_cents
+        ) order by a.receita_cents desc, a.ad_id
+      )
+      from anuncio a
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+
+
+-- ---- Meta Ads, Fase E1: hierarquia de campanha/conjunto/anúncio (migration 0161) ----
+--
+-- Duas peças novas: `tenant_meta_ads_credentials.ads_read_token_encrypted`
+-- (segundo token, INDEPENDENTE do access_token_encrypted da Fase C1 — o
+-- token gerado pelo Gerenciador de Eventos só tem `read_ads_dataset_quality`,
+-- não `ads_read`/`ads_management`, e reconectar arriscaria quebrar o
+-- Purchase que já funciona; token novo e opcional é estritamente aditivo) e
+-- `meta_ads_ad_metadata` (cache ad_id -> campanha/conjunto, resolvido em
+-- segundo plano pela Fase E2, nunca no caminho do webhook).
+create table if not exists public.meta_ads_ad_metadata (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  ad_id text not null,
+  ad_name text,
+  adset_id text,
+  adset_name text,
+  campaign_id text,
+  campaign_name text,
+  fetched_at timestamptz not null default now(),
+  last_error text,
+  constraint meta_ads_ad_metadata_org_ad_unique unique (organization_id, ad_id)
+);
+
+create index if not exists idx_meta_ads_ad_metadata_org
+  on public.meta_ads_ad_metadata (organization_id);
+
+alter table public.tenant_meta_ads_credentials
+  add column if not exists ads_read_token_encrypted bytea;
+
+alter table public.meta_ads_ad_metadata enable row level security;
+
+drop policy if exists meta_ads_ad_metadata_select on public.meta_ads_ad_metadata;
+
+create policy meta_ads_ad_metadata_select
+  on public.meta_ads_ad_metadata for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+-- Só o service_role escreve (handler roda com admin client, bypassa RLS de
+-- qualquer forma) — sem policy de escrita pro usuário autenticado, mesmo
+-- padrão de meta_capi_send_log (migration 0159).
+
+-- TABELA NOVA NASCE CONCEDIDA A anon, não só função — revogado explicitamente
+-- (mesmo padrão de tenant_meta_ads_credentials, migration 0159).
+revoke all on public.meta_ads_ad_metadata from anon;
+
+-- View segura: mesma lista de colunas + um booleano derivado, nunca o token
+-- em si.
+create or replace view public.tenant_meta_ads_credentials_safe as
+select
+  id,
+  organization_id,
+  dataset_id,
+  status,
+  last_error,
+  created_at,
+  updated_at,
+  (ads_read_token_encrypted is not null) as ads_read_connected
+from public.tenant_meta_ads_credentials;
+
+revoke all on public.tenant_meta_ads_credentials_safe from anon;
+
+notify pgrst, 'reload schema';
+
+
+
+-- ---- Meta Ads: Page ID do anúncio, pro Conversions API (migration 0165) ----
+--
+-- A Meta rejeita (HTTP 400, subcode 2804116) todo Purchase de CTWA
+-- (`action_source: business_messaging`) sem o Facebook Page ID do anúncio —
+-- confirmado ao vivo em produção. `page_id` é atributo do ANÚNCIO (mesmo
+-- criativo, mesma página), por isso entra em `meta_ads_ad_metadata`
+-- (resolvido junto com campanha/conjunto pela Fase E2), não numa tabela
+-- nova nem no lead.
+alter table public.meta_ads_ad_metadata
+  add column if not exists page_id text;
+
+
+
+-- ---- Meta Ads, Fase E3: campanha/conjunto/agendamentos por anúncio (migration 0162) ----
+--
+-- A Fase E1/E2 já resolve e cacheia a hierarquia (meta_ads_ad_metadata) em
+-- segundo plano; esta fase só LÊ o que já está cacheado, via LEFT JOIN —
+-- nenhuma chamada de rede aqui. `receita_por_anuncio` MANTÉM o nome (não
+-- virou `desempenho_por_anuncio`) — aditiva, o front-end já lê essa chave.
+-- `agendamentos` por anúncio usa EXISTS correlacionado (não JOIN direto) pra
+-- não multiplicar linha de `base` quando um lead tem mais de um
+-- `meeting_scheduled` (remarcação, doutrina da 0158).
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline_id uuid default null,
+  p_source text default null
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select id, status, value_cents, created_at, closed_at, source, custom_fields, source_metadata
+    from public.crm_leads
+    where organization_id = p_org
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  ),
+  servico as (
+    select
+      custom_fields->>'produto_interesse' as servico,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by 1
+  ),
+  objecoes as (
+    select
+      a.payload->>'code' as motivo,
+      count(*) as quantidade
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type = 'objection'
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by 1
+  ),
+  funil_agendamento as (
+    select
+      count(distinct a.lead_id) filter (where a.type = 'meeting_scheduled') as agendados,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+      ) as compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'no_show'
+      ) as nao_compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+          and l.status = 'won'
+      ) as compareceram_e_fecharam
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+  ),
+  anuncio as (
+    select
+      b.source_metadata->>'ad_id' as ad_id,
+      max(b.source_metadata->>'ad_headline') as ad_headline,
+      max(m.campaign_id) as campaign_id,
+      max(m.campaign_name) as campaign_name,
+      max(m.adset_id) as adset_id,
+      max(m.adset_name) as adset_name,
+      count(*) filter (where b.created_at >= p_from and b.created_at < p_to) as leads,
+      count(*) filter (
+        where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+      ) as vendas,
+      coalesce(sum(b.value_cents) filter (
+        where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+      ), 0) as receita_cents,
+      count(*) filter (
+        where exists (
+          select 1 from public.crm_lead_activities act
+          where act.lead_id = b.id
+            and act.type = 'meeting_scheduled'
+            and act.performed_at >= p_from and act.performed_at < p_to
+        )
+      ) as agendamentos
+    from base b
+    left join public.meta_ads_ad_metadata m
+      on m.organization_id = p_org and m.ad_id = b.source_metadata->>'ad_id'
+    where b.source_metadata ? 'ad_id'
+    group by 1
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1)
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb),
+    'receita_por_servico', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'servico', coalesce(s.servico, 'Não informado'),
+          'leads', s.leads,
+          'vendas', s.vendas,
+          'receita_cents', s.receita_cents
+        ) order by s.receita_cents desc, s.servico
+      )
+      from servico s
+    ), '[]'::jsonb),
+    'principais_objecoes', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'motivo', coalesce(o2.motivo, 'other'),
+          'quantidade', o2.quantidade
+        ) order by o2.quantidade desc, o2.motivo
+      )
+      from objecoes o2
+    ), '[]'::jsonb),
+    'funil_agendamento', (
+      select jsonb_build_object(
+        'agendados', f.agendados,
+        'compareceram', f.compareceram,
+        'nao_compareceram', f.nao_compareceram,
+        'compareceram_e_fecharam', f.compareceram_e_fecharam,
+        'taxa_comparecimento_pct', case when (f.compareceram + f.nao_compareceram) > 0
+          then round((f.compareceram::numeric / (f.compareceram + f.nao_compareceram)) * 100, 1)
+          else null end
+      )
+      from funil_agendamento f
+    ),
+    'receita_por_anuncio', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'anuncio', coalesce(a.ad_headline, a.ad_id),
+          'ad_id', a.ad_id,
+          'campaign_id', a.campaign_id,
+          'campaign_name', a.campaign_name,
+          'adset_id', a.adset_id,
+          'adset_name', a.adset_name,
+          'leads', a.leads,
+          'vendas', a.vendas,
+          'agendamentos', a.agendamentos,
+          'receita_cents', a.receita_cents
+        ) order by a.receita_cents desc, a.ad_id
+      )
+      from anuncio a
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+
+
+-- ---- "Cliente já existente", Fase 5: leads_total exclui existing_customer + LTV/recompra (migration 0166) ----
+--
+-- Fecha o roteiro (Fase 1 schema, Fase 2 automático, Fase 3 manual, Fase 4
+-- some do board). `leads_total`/`leads_por_dia`/`receita_por_origem`/
+-- `servico`/`anuncio` agora EXCLUEM status='existing_customer' — o problema
+-- original que motivou a feature inteira: reconhecer alguém como cliente de
+-- antes não pode inflar "quantos leads entraram este mês". `status='won'`
+-- nunca coincide com `existing_customer` (desfechos mutuamente exclusivos),
+-- então excluir de `base` não tira nada do lado de vendas/receita.
+--
+-- `ltv_medio_cents`/`taxa_recompra_pct` são LIFETIME de propósito — sem
+-- filtro de `p_from`/`p_to` (recorrência é pergunta sobre a vida inteira do
+-- cliente, não sobre um período; presas à janela do relatório ficariam
+-- idênticas a `valor_medio_cents`). Só contam quem tem `won` de verdade:
+-- cliente reconhecido na mão (Fase 3) sem venda registrada aqui não tem
+-- valor pra somar.
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline_id uuid default null,
+  p_source text default null
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and status <> 'existing_customer'
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select id, status, value_cents, created_at, closed_at, source, custom_fields, source_metadata
+    from public.crm_leads
+    where organization_id = p_org
+      and status <> 'existing_customer'
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  ),
+  servico as (
+    select
+      custom_fields->>'produto_interesse' as servico,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by 1
+  ),
+  objecoes as (
+    select
+      a.payload->>'code' as motivo,
+      count(*) as quantidade
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type = 'objection'
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by 1
+  ),
+  funil_agendamento as (
+    select
+      count(distinct a.lead_id) filter (where a.type = 'meeting_scheduled') as agendados,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+      ) as compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'no_show'
+      ) as nao_compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+          and l.status = 'won'
+      ) as compareceram_e_fecharam
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+  ),
+  anuncio as (
+    select
+      b.source_metadata->>'ad_id' as ad_id,
+      max(b.source_metadata->>'ad_headline') as ad_headline,
+      max(m.campaign_id) as campaign_id,
+      max(m.campaign_name) as campaign_name,
+      max(m.adset_id) as adset_id,
+      max(m.adset_name) as adset_name,
+      count(*) filter (where b.created_at >= p_from and b.created_at < p_to) as leads,
+      count(*) filter (
+        where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+      ) as vendas,
+      coalesce(sum(b.value_cents) filter (
+        where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+      ), 0) as receita_cents,
+      count(*) filter (
+        where exists (
+          select 1 from public.crm_lead_activities act
+          where act.lead_id = b.id
+            and act.type = 'meeting_scheduled'
+            and act.performed_at >= p_from and act.performed_at < p_to
+        )
+      ) as agendamentos
+    from base b
+    left join public.meta_ads_ad_metadata m
+      on m.organization_id = p_org and m.ad_id = b.source_metadata->>'ad_id'
+    where b.source_metadata ? 'ad_id'
+    group by 1
+  ),
+  clientes as (
+    select
+      l.contact_id,
+      count(*) as vendas_do_cliente,
+      sum(l.value_cents) as ltv_cents
+    from public.crm_leads l
+    where l.organization_id = p_org
+      and l.status = 'won'
+      and l.contact_id is not null
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by l.contact_id
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1),
+        'ltv_medio_cents', (select round(avg(c.ltv_cents))::bigint from clientes c),
+        'taxa_recompra_pct', (
+          select case when count(*) > 0
+            then round((count(*) filter (where c.vendas_do_cliente > 1)::numeric / count(*)) * 100, 1)
+            else null end
+          from clientes c
+        )
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb),
+    'receita_por_servico', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'servico', coalesce(s.servico, 'Não informado'),
+          'leads', s.leads,
+          'vendas', s.vendas,
+          'receita_cents', s.receita_cents
+        ) order by s.receita_cents desc, s.servico
+      )
+      from servico s
+    ), '[]'::jsonb),
+    'principais_objecoes', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'motivo', coalesce(o2.motivo, 'other'),
+          'quantidade', o2.quantidade
+        ) order by o2.quantidade desc, o2.motivo
+      )
+      from objecoes o2
+    ), '[]'::jsonb),
+    'funil_agendamento', (
+      select jsonb_build_object(
+        'agendados', f.agendados,
+        'compareceram', f.compareceram,
+        'nao_compareceram', f.nao_compareceram,
+        'compareceram_e_fecharam', f.compareceram_e_fecharam,
+        'taxa_comparecimento_pct', case when (f.compareceram + f.nao_compareceram) > 0
+          then round((f.compareceram::numeric / (f.compareceram + f.nao_compareceram)) * 100, 1)
+          else null end
+      )
+      from funil_agendamento f
+    ),
+    'receita_por_anuncio', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'anuncio', coalesce(a.ad_headline, a.ad_id),
+          'ad_id', a.ad_id,
+          'campaign_id', a.campaign_id,
+          'campaign_name', a.campaign_name,
+          'adset_id', a.adset_id,
+          'adset_name', a.adset_name,
+          'leads', a.leads,
+          'vendas', a.vendas,
+          'agendamentos', a.agendamentos,
+          'receita_cents', a.receita_cents
+        ) order by a.receita_cents desc, a.ad_id
+      )
+      from anuncio a
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- fn_sales_dashboard: nome real do anúncio, não o headline genérico do clique (migration 0171) ----
+-- Ver o cabeçalho da migration 0171: `ad_headline` (source_metadata) é igual
+-- pra vários anúncios que compartilham a mesma copy — o rótulo "Anúncio" do
+-- relatório precisa do nome real (`meta_ads_ad_metadata.ad_name`, já
+-- resolvido pela Fase E), com o headline como fallback só quando a leitura
+-- de campanha não está conectada.
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline_id uuid default null,
+  p_source text default null
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and status <> 'existing_customer'
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select id, status, value_cents, created_at, closed_at, source, custom_fields, source_metadata
+    from public.crm_leads
+    where organization_id = p_org
+      and status <> 'existing_customer'
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  ),
+  servico as (
+    select
+      custom_fields->>'produto_interesse' as servico,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by 1
+  ),
+  objecoes as (
+    select
+      a.payload->>'code' as motivo,
+      count(*) as quantidade
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type = 'objection'
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by 1
+  ),
+  funil_agendamento as (
+    select
+      count(distinct a.lead_id) filter (where a.type = 'meeting_scheduled') as agendados,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+      ) as compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'no_show'
+      ) as nao_compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+          and l.status = 'won'
+      ) as compareceram_e_fecharam
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+  ),
+  anuncio as (
+    select
+      b.source_metadata->>'ad_id' as ad_id,
+      max(b.source_metadata->>'ad_headline') as ad_headline,
+      max(m.ad_name) as ad_name,
+      max(m.campaign_id) as campaign_id,
+      max(m.campaign_name) as campaign_name,
+      max(m.adset_id) as adset_id,
+      max(m.adset_name) as adset_name,
+      count(*) filter (where b.created_at >= p_from and b.created_at < p_to) as leads,
+      count(*) filter (
+        where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+      ) as vendas,
+      coalesce(sum(b.value_cents) filter (
+        where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+      ), 0) as receita_cents,
+      count(*) filter (
+        where exists (
+          select 1 from public.crm_lead_activities act
+          where act.lead_id = b.id
+            and act.type = 'meeting_scheduled'
+            and act.performed_at >= p_from and act.performed_at < p_to
+        )
+      ) as agendamentos
+    from base b
+    left join public.meta_ads_ad_metadata m
+      on m.organization_id = p_org and m.ad_id = b.source_metadata->>'ad_id'
+    where b.source_metadata ? 'ad_id'
+    group by 1
+  ),
+  clientes as (
+    select
+      l.contact_id,
+      count(*) as vendas_do_cliente,
+      sum(l.value_cents) as ltv_cents
+    from public.crm_leads l
+    where l.organization_id = p_org
+      and l.status = 'won'
+      and l.contact_id is not null
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by l.contact_id
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1),
+        'ltv_medio_cents', (select round(avg(c.ltv_cents))::bigint from clientes c),
+        'taxa_recompra_pct', (
+          select case when count(*) > 0
+            then round((count(*) filter (where c.vendas_do_cliente > 1)::numeric / count(*)) * 100, 1)
+            else null end
+          from clientes c
+        )
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb),
+    'receita_por_servico', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'servico', coalesce(s.servico, 'Não informado'),
+          'leads', s.leads,
+          'vendas', s.vendas,
+          'receita_cents', s.receita_cents
+        ) order by s.receita_cents desc, s.servico
+      )
+      from servico s
+    ), '[]'::jsonb),
+    'principais_objecoes', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'motivo', coalesce(o2.motivo, 'other'),
+          'quantidade', o2.quantidade
+        ) order by o2.quantidade desc, o2.motivo
+      )
+      from objecoes o2
+    ), '[]'::jsonb),
+    'funil_agendamento', (
+      select jsonb_build_object(
+        'agendados', f.agendados,
+        'compareceram', f.compareceram,
+        'nao_compareceram', f.nao_compareceram,
+        'compareceram_e_fecharam', f.compareceram_e_fecharam,
+        'taxa_comparecimento_pct', case when (f.compareceram + f.nao_compareceram) > 0
+          then round((f.compareceram::numeric / (f.compareceram + f.nao_compareceram)) * 100, 1)
+          else null end
+      )
+      from funil_agendamento f
+    ),
+    'receita_por_anuncio', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'anuncio', coalesce(a.ad_name, a.ad_headline, a.ad_id),
+          'ad_id', a.ad_id,
+          'campaign_id', a.campaign_id,
+          'campaign_name', a.campaign_name,
+          'adset_id', a.adset_id,
+          'adset_name', a.adset_name,
+          'leads', a.leads,
+          'vendas', a.vendas,
+          'agendamentos', a.agendamentos,
+          'receita_cents', a.receita_cents
+        ) order by a.receita_cents desc, a.ad_id
+      )
+      from anuncio a
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- fn_sales_dashboard: lista de vendas do período, com nome do lead (migration 0173) ----
+-- Ver o cabeçalho da migration 0173: o Dashboard de Vendas só tinha
+-- agregado (KPIs, gráficos) — pedido ao vivo por uma LISTA com o nome de
+-- cada lead vendido no período, respeitando os mesmos filtros do
+-- cabeçalho do relatório. "Valor Orçado" não entra: o schema só guarda um
+-- valor por negócio, não um "orçado" histórico distinto do final.
+create or replace function public.fn_sales_dashboard(
+  p_org uuid,
+  p_from timestamptz,
+  p_to timestamptz,
+  p_pipeline_id uuid default null,
+  p_source text default null
+) returns jsonb
+language sql stable
+set search_path = public
+as $$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and status <> 'existing_customer'
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', closed_at) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and closed_at >= p_from and closed_at < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select id, title, status, value_cents, created_at, closed_at, source, custom_fields, source_metadata
+    from public.crm_leads
+    where organization_id = p_org
+      and status <> 'existing_customer'
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and closed_at >= p_from and closed_at < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  ),
+  servico as (
+    select
+      custom_fields->>'produto_interesse' as servico,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and closed_at >= p_from and closed_at < p_to
+      ), 0) as receita_cents
+    from base
+    group by 1
+  ),
+  objecoes as (
+    select
+      a.payload->>'code' as motivo,
+      count(*) as quantidade
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type = 'objection'
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by 1
+  ),
+  funil_agendamento as (
+    select
+      count(distinct a.lead_id) filter (where a.type = 'meeting_scheduled') as agendados,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+      ) as compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'no_show'
+      ) as nao_compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+          and l.status = 'won'
+      ) as compareceram_e_fecharam
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+  ),
+  anuncio as (
+    select
+      b.source_metadata->>'ad_id' as ad_id,
+      max(b.source_metadata->>'ad_headline') as ad_headline,
+      max(m.ad_name) as ad_name,
+      max(m.campaign_id) as campaign_id,
+      max(m.campaign_name) as campaign_name,
+      max(m.adset_id) as adset_id,
+      max(m.adset_name) as adset_name,
+      count(*) filter (where b.created_at >= p_from and b.created_at < p_to) as leads,
+      count(*) filter (
+        where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+      ) as vendas,
+      coalesce(sum(b.value_cents) filter (
+        where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+      ), 0) as receita_cents,
+      count(*) filter (
+        where exists (
+          select 1 from public.crm_lead_activities act
+          where act.lead_id = b.id
+            and act.type = 'meeting_scheduled'
+            and act.performed_at >= p_from and act.performed_at < p_to
+        )
+      ) as agendamentos
+    from base b
+    left join public.meta_ads_ad_metadata m
+      on m.organization_id = p_org and m.ad_id = b.source_metadata->>'ad_id'
+    where b.source_metadata ? 'ad_id'
+    group by 1
+  ),
+  vendas_lista as (
+    select
+      b.id,
+      b.title,
+      b.value_cents,
+      b.custom_fields->>'produto_interesse' as servico,
+      b.created_at,
+      b.closed_at
+    from base b
+    where b.status = 'won' and b.closed_at >= p_from and b.closed_at < p_to
+  ),
+  clientes as (
+    select
+      l.contact_id,
+      count(*) as vendas_do_cliente,
+      sum(l.value_cents) as ltv_cents
+    from public.crm_leads l
+    where l.organization_id = p_org
+      and l.status = 'won'
+      and l.contact_id is not null
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by l.contact_id
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1),
+        'ltv_medio_cents', (select round(avg(c.ltv_cents))::bigint from clientes c),
+        'taxa_recompra_pct', (
+          select case when count(*) > 0
+            then round((count(*) filter (where c.vendas_do_cliente > 1)::numeric / count(*)) * 100, 1)
+            else null end
+          from clientes c
+        )
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb),
+    'receita_por_servico', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'servico', coalesce(s.servico, 'Não informado'),
+          'leads', s.leads,
+          'vendas', s.vendas,
+          'receita_cents', s.receita_cents
+        ) order by s.receita_cents desc, s.servico
+      )
+      from servico s
+    ), '[]'::jsonb),
+    'principais_objecoes', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'motivo', coalesce(o2.motivo, 'other'),
+          'quantidade', o2.quantidade
+        ) order by o2.quantidade desc, o2.motivo
+      )
+      from objecoes o2
+    ), '[]'::jsonb),
+    'funil_agendamento', (
+      select jsonb_build_object(
+        'agendados', f.agendados,
+        'compareceram', f.compareceram,
+        'nao_compareceram', f.nao_compareceram,
+        'compareceram_e_fecharam', f.compareceram_e_fecharam,
+        'taxa_comparecimento_pct', case when (f.compareceram + f.nao_compareceram) > 0
+          then round((f.compareceram::numeric / (f.compareceram + f.nao_compareceram)) * 100, 1)
+          else null end
+      )
+      from funil_agendamento f
+    ),
+    'receita_por_anuncio', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'anuncio', coalesce(a.ad_name, a.ad_headline, a.ad_id),
+          'ad_id', a.ad_id,
+          'campaign_id', a.campaign_id,
+          'campaign_name', a.campaign_name,
+          'adset_id', a.adset_id,
+          'adset_name', a.adset_name,
+          'leads', a.leads,
+          'vendas', a.vendas,
+          'agendamentos', a.agendamentos,
+          'receita_cents', a.receita_cents
+        ) order by a.receita_cents desc, a.ad_id
+      )
+      from anuncio a
+    ), '[]'::jsonb),
+    'vendas_lista', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'lead_id', v.id,
+          'nome', v.title,
+          'servico', coalesce(v.servico, 'Não informado'),
+          'valor_cents', v.value_cents,
+          'data', to_char(v.created_at, 'YYYY-MM-DD'),
+          'data_conversao', to_char(v.closed_at, 'YYYY-MM-DD'),
+          'tempo_decisao_dias', round(extract(epoch from (v.closed_at - v.created_at)) / 86400)
+        ) order by v.closed_at desc
+      )
+      from vendas_lista v
+    ), '[]'::jsonb)
+  );
+$$;
+
+revoke all on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from public;
+revoke execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text) from anon;
+grant execute on function public.fn_sales_dashboard(uuid, timestamptz, timestamptz, uuid, text)
+  to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+
+
+-- ---- impersonate (S-11.07): bypass faltando em 3 funções + 7 políticas de RLS (migration 0163) ----
+--
+-- Achado ao vivo: admin de plataforma impersonando um tenant tentou trocar o
+-- "Atendente" de um lead e levou "Erro interno". Causa raiz NÃO era RLS (a
+-- política de crm_leads já tem `fn_is_platform_admin()`) — era o TRIGGER
+-- `fn_emit_event_on_lead_change`, que chama `emit_event(...)`, e essa função
+-- tem seu PRÓPRIO gate de autorização, separado da RLS, sem bypass nenhum
+-- pra admin de plataforma (ele nunca é membro real de `user_organizations`
+-- do tenant — impersonate é aditivo, não cria linha lá). Varredura completa
+-- achou o mesmo anti-padrão em mais TRÊS funções `security definer` e em 7
+-- conjuntos de política de RLS que nunca tiveram o bypass (a 0150 só
+-- *preservava* `fn_is_platform_admin()` onde já existia, não adicionava
+-- onde faltava). `fn_member_role_in_org` foi achada TESTANDO o fix de
+-- `fn_conversation_assign`: sem ela, o admin de plataforma atribuindo a um
+-- agent+ ELEGÍVEL DE VERDADE levava 'assignee_not_eligible_member' — mentira
+-- atrás da mentira (só responde o papel do destinatário se o CHAMADOR
+-- também for membro). `fn_conversation_assign` mantém o gate do
+-- DESTINATÁRIO (`assignee_not_eligible_member`) sem bypass de propósito —
+-- é sobre o dado, não sobre quem pede.
+create or replace function public.emit_event(
+  p_event_type text,
+  p_entity_kind text,
+  p_entity_id uuid,
+  p_payload jsonb default '{}'::jsonb,
+  p_metadata jsonb default '{}'::jsonb,
+  p_organization_id uuid default null
+) returns uuid
+  language plpgsql security definer
+  set search_path to 'public'
 as $$
 declare
-  v_negocios bigint;
-  v_fontes bigint;
-  v_criadas bigint;
+  v_org_id uuid;
+  v_event_id uuid;
 begin
-  -- O funil é DESTA organização? A função roda como `postgres` e passa por cima
-  -- da RLS; o filtro de tenant é responsabilidade dela.
-  perform 1 from public.crm_pipelines
-   where id = p_pipeline_id and organization_id = p_organization_id;
+  v_org_id := p_organization_id;
+  if v_org_id is null then
+    select organization_id into v_org_id
+      from public.user_organizations
+      where user_id = auth.uid() and revoked_at is null
+      limit 1;
+  end if;
+  if v_org_id is null then
+    raise exception 'emit_event: organization_id obrigatorio';
+  end if;
+
+  if auth.uid() is not null
+     and not public.fn_is_platform_admin()
+     and not public.fn_role_at_least(v_org_id, 'viewer') then
+    raise exception 'caller_not_authorized_for_org'
+      using hint = 'emit_event: caller must be an active member of the organization';
+  end if;
+
+  insert into public.event_log
+    (organization_id, event_type, entity_kind, entity_id, payload, metadata)
+  values
+    (v_org_id, p_event_type, p_entity_kind, p_entity_id,
+     coalesce(p_payload, '{}'::jsonb),
+     coalesce(p_metadata, '{}'::jsonb)
+       || jsonb_build_object('emitted_at', extract(epoch from now())))
+  returning id into v_event_id;
+
+  return v_event_id;
+end $$;
+
+create or replace function public.fn_member_role_in_org(p_user uuid, p_org uuid)
+returns text
+language sql stable security definer
+set search_path = public
+as $$
+  select uo.role
+    from public.user_organizations uo
+   where uo.user_id = p_user
+     and uo.organization_id = p_org
+     and uo.revoked_at is null
+     and (
+       auth.uid() is null
+       or public.fn_is_platform_admin()
+       or exists (
+         select 1 from public.user_organizations me
+          where me.user_id = auth.uid()
+            and me.organization_id = p_org
+            and me.revoked_at is null
+       )
+     )
+   limit 1;
+$$;
+
+create or replace function public.retrieve_top_k_chunks(
+  p_organization_id uuid,
+  p_kb_version_id uuid,
+  p_embedding public.vector,
+  p_k integer default 5,
+  p_threshold real default 0.40
+) returns table (
+  chunk_id uuid,
+  knowledge_source_id uuid,
+  content text,
+  similarity real,
+  metadata jsonb
+)
+  language plpgsql stable security definer
+  set search_path to 'public'
+as $$
+begin
+  if auth.uid() is not null
+     and not public.fn_is_platform_admin()
+     and not public.fn_role_at_least(p_organization_id, 'viewer') then
+    raise exception 'caller_not_authorized_for_org'
+      using hint = 'retrieve_top_k_chunks: caller must be an active member of the organization';
+  end if;
+
+  return query
+  select
+    c.id as chunk_id,
+    c.knowledge_source_id,
+    c.content,
+    (1 - (c.embedding <=> p_embedding))::real as similarity,
+    c.metadata
+  from public.ai_chunks c
+  where c.organization_id = p_organization_id
+    and c.kb_version_id   = p_kb_version_id
+    and (1 - (c.embedding <=> p_embedding)) >= p_threshold
+  order by c.embedding <=> p_embedding asc
+  limit greatest(p_k, 0);
+end $$;
+
+create or replace function public.fn_conversation_assign(
+  p_organization_id uuid,
+  p_conversation_id uuid,
+  p_to_user_id uuid,
+  p_reason text,
+  p_expected_assignee uuid default null,
+  p_enforce_expected boolean default false
+) returns setof public.conversations
+language plpgsql security definer
+set search_path = public
+as $$
+declare
+  v_from uuid;
+  v_conv public.conversations%rowtype;
+begin
+  if auth.uid() is not null
+     and not public.fn_is_platform_admin()
+     and not public.fn_role_at_least(p_organization_id, 'agent') then
+    raise exception 'caller_not_authorized_for_org'
+      using hint = 'caller must be an active agent+ member of the organization';
+  end if;
+
+  -- Gate do DESTINATÁRIO, sem bypass de propósito: atribuir a alguém que não
+  -- é agent+ de verdade continua errado mesmo em impersonate — é sobre o
+  -- dado, não sobre quem pede.
+  if p_to_user_id is not null then
+    if coalesce(public.fn_member_role_in_org(p_to_user_id, p_organization_id), 'none')
+         not in ('agent','manager','admin') then
+      raise exception 'assignee_not_eligible_member'
+        using hint = 'target must be an active agent+ member of the organization';
+    end if;
+  end if;
+
+  select assigned_to_user_id into v_from
+    from public.conversations
+   where id = p_conversation_id
+     and organization_id = p_organization_id
+   for update;
+
   if not found then
-    return jsonb_build_object('ok', false, 'motivo', 'funil_nao_encontrado');
+    return;
   end if;
 
-  select count(*) into v_negocios
-    from public.crm_leads
-   where pipeline_id = p_pipeline_id
-     and organization_id = p_organization_id;
-
-  if v_negocios > 0 then
-    return jsonb_build_object('ok', false, 'motivo', 'funil_com_negocios', 'quantos', v_negocios);
+  if p_enforce_expected and v_from is distinct from p_expected_assignee then
+    return;
   end if;
 
-  -- ON DELETE CASCADE: sem esta recusa, trocar as colunas apaga a fonte inteira.
-  select count(*) into v_fontes
-    from public.webhook_sources w
-    join public.crm_stages s on s.id = w.default_stage_id
-   where s.pipeline_id = p_pipeline_id;
-
-  if v_fontes > 0 then
-    return jsonb_build_object('ok', false, 'motivo', 'etapa_em_uso_por_webhook', 'quantos', v_fontes);
-  end if;
-
-  delete from public.crm_stages
-   where pipeline_id = p_pipeline_id
-     and organization_id = p_organization_id;
-
-  insert into public.crm_stages
-    (organization_id, pipeline_id, name, slug, position, is_won, is_lost, agent_stage_hint)
-  select p_organization_id,
-         p_pipeline_id,
-         e->>'nome',
-         e->>'slug',
-         (e->>'position')::numeric,
-         coalesce((e->>'is_won')::boolean, false),
-         coalesce((e->>'is_lost')::boolean, false),
-         nullif(e->>'agent_stage_hint', '')
-    from jsonb_array_elements(p_etapas) as e;
-  get diagnostics v_criadas = row_count;
-
-  update public.crm_pipelines
-     set name = p_nome,
-         slug = p_slug,
+  update public.conversations
+     set assigned_to_user_id = p_to_user_id,
+         assigned_at = case when p_to_user_id is null then null else now() end,
+         assignee_kind = case when p_to_user_id is null then null else 'user' end,
+         status = case when p_to_user_id is null then 'open' else 'claimed' end,
+         status_changed_at = now(),
+         unread_count_for_assignee = 0,
          updated_at = now()
-   where id = p_pipeline_id
-     and organization_id = p_organization_id;
+   where id = p_conversation_id
+   returning * into v_conv;
 
-  return jsonb_build_object('ok', true, 'etapas', v_criadas);
+  insert into public.conversation_assignment_events
+    (organization_id, conversation_id, from_user_id, to_user_id, changed_by, reason)
+  values
+    (p_organization_id, p_conversation_id, v_from, p_to_user_id, auth.uid(), p_reason);
+
+  return next v_conv;
+end;
+$$;
+
+-- ---- políticas de RLS sem o bypass (nunca tiveram, não é regressão da 0150) ----
+
+drop policy if exists "message_templates_write" on message_templates;
+create policy "message_templates_write" on message_templates
+  for all using (
+    fn_is_platform_admin()
+    or (
+      organization_id in (select fn_user_org_ids())
+      and (
+        (owner_user_id = auth.uid() and fn_role_at_least(organization_id, 'agent'))
+        or (owner_user_id is null and fn_role_at_least(organization_id, 'manager'))
+      )
+    )
+  )
+  with check (
+    fn_is_platform_admin()
+    or (
+      organization_id in (select fn_user_org_ids())
+      and (
+        (owner_user_id = auth.uid() and fn_role_at_least(organization_id, 'agent'))
+        or (owner_user_id is null and fn_role_at_least(organization_id, 'manager'))
+      )
+    )
+  );
+
+drop policy if exists "conversation_notes_write" on conversation_notes;
+create policy "conversation_notes_write" on conversation_notes
+  for all using (
+    fn_is_platform_admin()
+    or (organization_id in (select fn_user_org_ids()) and fn_role_at_least(organization_id, 'agent'))
+  )
+  with check (
+    fn_is_platform_admin()
+    or (organization_id in (select fn_user_org_ids()) and fn_role_at_least(organization_id, 'agent'))
+  );
+
+drop policy if exists tenant_isolation_ai_agent_versions_select on public.ai_agent_versions;
+create policy tenant_isolation_ai_agent_versions_select on public.ai_agent_versions
+  for select using (
+    organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
+  );
+
+drop policy if exists tenant_isolation_ai_agent_versions_write on public.ai_agent_versions;
+create policy tenant_isolation_ai_agent_versions_write on public.ai_agent_versions
+  for all using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  ) with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  );
+
+drop policy if exists tenant_isolation_ai_routers_select on public.ai_routers;
+create policy tenant_isolation_ai_routers_select on public.ai_routers
+  for select using (
+    organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
+  );
+
+drop policy if exists tenant_isolation_ai_routers_write on public.ai_routers;
+create policy tenant_isolation_ai_routers_write on public.ai_routers
+  for all using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  ) with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  );
+
+drop policy if exists tenant_isolation_ai_router_members_select on public.ai_router_members;
+create policy tenant_isolation_ai_router_members_select on public.ai_router_members
+  for select using (
+    organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
+  );
+
+drop policy if exists tenant_isolation_ai_router_members_write on public.ai_router_members;
+create policy tenant_isolation_ai_router_members_write on public.ai_router_members
+  for all using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  ) with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  );
+
+drop policy if exists tenant_isolation_ai_purpose_bindings_select on public.ai_purpose_bindings;
+create policy tenant_isolation_ai_purpose_bindings_select on public.ai_purpose_bindings
+  for select using (
+    organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin()
+  );
+
+drop policy if exists tenant_isolation_ai_purpose_bindings_write on public.ai_purpose_bindings;
+create policy tenant_isolation_ai_purpose_bindings_write on public.ai_purpose_bindings
+  for all using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  ) with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  );
+
+drop policy if exists tenant_isolation_ai_provider_credentials_write on public.ai_provider_credentials;
+create policy tenant_isolation_ai_provider_credentials_write on public.ai_provider_credentials
+  for all using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  ) with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin'))
+  );
+
+notify pgrst, 'reload schema';
+
+
+
+-- ---- "cliente já existente" — lifecycle stage no contato (migration 0164) ----
+--
+-- Problema real: toda mensagem nova no WhatsApp cria um lead, mesmo quando o
+-- contato já é cliente (de antes do CRM, ou por já ter comprado antes DENTRO
+-- do CRM) — infla "quantos leads foram gerados no mês" com quem já era base,
+-- não aquisição nova. Padrão Lifecycle Stage (HubSpot/Close.com): a marca de
+-- "é cliente" vive no CONTATO, não no card.
+--
+-- `contacts.became_customer_at` (timestamptz, nulo até a 1ª venda/
+-- reconhecimento) — UM campo, não booleano + data separada: o valor já
+-- responde "é cliente?" (`is not null`) e "desde quando?" (LTV e coorte de
+-- recompra precisam disso). Preenchido automático quando um lead fecha
+-- `won` pela primeira vez (Fase 2), ou manual quando a comercial reconhece
+-- alguém que já é cliente de antes do CRM (Fase 3, "Marcar como cliente
+-- existente" no menu do card).
+--
+-- `crm_leads.status` ganha `existing_customer` — MESMO slot conceitual que
+-- `won`/`lost` (desfecho TERMINAL do card, só que o motivo é "já era
+-- cliente", não venda nem perda) — por isso entra nas MESMAS duas
+-- constraints que já modelam esse conceito, não numa coluna nova. Esta é a
+-- PRIMEIRA vez que este vocabulário cresce; a próxima adição edita ESTE
+-- bloco (regra "constraint reconstruída", issue #159), não cria um segundo.
+alter table public.contacts
+  add column if not exists became_customer_at timestamptz;
+
+alter table public.crm_leads
+  drop constraint if exists crm_leads_status_enum;
+alter table public.crm_leads
+  add constraint crm_leads_status_enum
+  check (status = any (array['open', 'won', 'lost', 'existing_customer']));
+
+alter table public.crm_leads
+  drop constraint if exists crm_leads_closed_at_consistency;
+alter table public.crm_leads
+  add constraint crm_leads_closed_at_consistency
+  check (
+    (status = 'open' and closed_at is null)
+    or (status = any (array['won', 'lost', 'existing_customer']) and closed_at is not null)
+  );
+
+
+
+-- ---- automações de template: lembrete de agendamento (migration 0169) ----
+-- POSICIONADO ANTES DA VARREDURA DE ANON (migration 0116, logo abaixo) DE
+-- PROPÓSITO: este apêndice cria `fn_due_appointment_reminders`, função
+-- nova — e função criada DEPOIS da varredura nasceria exposta a `anon`
+-- sem nada pra tirar esse acesso depois (regra vigiada por
+-- `tests/unit/varredura-anon-e-o-ultimo-bloco.test.ts`). 0167/0168, que só
+-- criam tabela e fazem UPDATE (nenhuma função), continuam depois da
+-- varredura sem problema — só quem cria função precisa vir antes.
+--
+-- Ver o cabeçalho da migration 0169 pra contexto completo. Duas tabelas:
+-- `whatsapp_template_automations` (a config — canal, template, gatilho) e
+-- `whatsapp_template_automation_sends` (dedup por OCORRÊNCIA, não por
+-- data — reagendar emite uma linha nova em `crm_lead_activities`, então
+-- `activity_id` novo = ocorrência nova, sem comparar timestamp).
+create table if not exists public.whatsapp_template_automations (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  name text not null,
+  trigger_kind text not null,
+  channel_session_id uuid not null references public.channel_sessions(id),
+  template_name text not null,
+  template_language text not null,
+  variable_mapping jsonb not null default '{}'::jsonb,
+  status text not null default 'draft',
+  created_by uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint whatsapp_template_automations_status_check
+    check (status in ('draft', 'active', 'paused'))
+);
+
+create or replace trigger trg_whatsapp_template_automations_updated_at
+  before update on public.whatsapp_template_automations
+  for each row execute function public.fn_set_updated_at();
+
+create index if not exists whatsapp_template_automations_org_status_idx
+  on public.whatsapp_template_automations (organization_id, status);
+
+alter table public.whatsapp_template_automations enable row level security;
+
+drop policy if exists whatsapp_template_automations_select on public.whatsapp_template_automations;
+drop policy if exists whatsapp_template_automations_write on public.whatsapp_template_automations;
+
+create policy whatsapp_template_automations_select
+  on public.whatsapp_template_automations for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+create policy whatsapp_template_automations_write
+  on public.whatsapp_template_automations
+  using (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+revoke all on public.whatsapp_template_automations from anon;
+
+create table if not exists public.whatsapp_template_automation_sends (
+  id uuid primary key default gen_random_uuid(),
+  automation_id uuid not null references public.whatsapp_template_automations(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  lead_id uuid references public.crm_leads(id),
+  contact_id uuid not null references public.contacts(id),
+  occurrence_key text not null,
+  external_id text,
+  status text not null default 'sent',
+  error_message text,
+  sent_at timestamptz not null default now(),
+  constraint whatsapp_template_automation_sends_status_check
+    check (status in ('sent', 'failed'))
+);
+
+create unique index if not exists whatsapp_template_automation_sends_occurrence_uidx
+  on public.whatsapp_template_automation_sends (automation_id, occurrence_key);
+
+alter table public.whatsapp_template_automation_sends enable row level security;
+
+drop policy if exists whatsapp_template_automation_sends_select on public.whatsapp_template_automation_sends;
+drop policy if exists whatsapp_template_automation_sends_write on public.whatsapp_template_automation_sends;
+
+create policy whatsapp_template_automation_sends_select
+  on public.whatsapp_template_automation_sends for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+create policy whatsapp_template_automation_sends_write
+  on public.whatsapp_template_automation_sends
+  using (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+revoke all on public.whatsapp_template_automation_sends from anon;
+
+-- Um índice funcional pra "data do agendamento" foi tentado aqui e
+-- recusado pelo Postgres: `(payload->>'scheduled_at')::date` não é
+-- IMMUTABLE quando o texto carrega hora e fuso. A travessia principal já
+-- é coberta por `idx_crm_lead_activities_org_meeting` (partial index da
+-- Fase 3, mesmo par de tipos); o filtro de data roda depois da
+-- deduplicação por lead, sobre conjunto já pequeno. Ver o comentário
+-- completo na migration 0169.
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with ultima_por_lead as (
+    select distinct on (a.lead_id)
+      a.lead_id,
+      a.contact_id,
+      a.id as activity_id,
+      a.type,
+      (a.payload->>'scheduled_at')::timestamptz as scheduled_at
+    from public.crm_lead_activities a
+    where a.organization_id = p_organization_id
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+    order by a.lead_id, a.performed_at desc
+  )
+  select
+    u.lead_id,
+    u.contact_id,
+    u.activity_id,
+    u.scheduled_at,
+    coalesce(c.display_name, c.name, c.phone_number, 'Sem nome') as display_name
+  from ultima_por_lead u
+  join public.contacts c on c.id = u.contact_id
+  where u.type = 'meeting_scheduled'
+    and (u.scheduled_at at time zone 'America/Sao_Paulo')::date
+      = (p_now at time zone 'America/Sao_Paulo')::date
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+      where s.automation_id = p_automation_id
+        and s.occurrence_key = u.activity_id::text
+    );
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- fn_ia_organizacoes_silenciosas (migration 0175) ----
+-- Ver o cabeçalho da migration 0175: resolve "quem precisa de alerta agora"
+-- pro watcher de IA silenciosa — agente publicado/ativo sem credencial na
+-- versão publicada, ou com tráfego real recente e nenhuma atividade
+-- correspondente (ai_agent_runs/ai_invocations) na mesma janela.
+--
+-- Entra ANTES da VARREDURA anon (migration 0116, logo abaixo) de propósito:
+-- é `security definer`, e um bloco colado depois dela nasceria exposto pra
+-- `anon` em quem ATUALIZA, sem mais nada no arquivo pra corrigir isso.
+create or replace function public.fn_ia_organizacoes_silenciosas(p_janela_minutos int default 60)
+returns table(organization_id uuid, motivo text, agent_id uuid)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with agentes_publicados as (
+    select a.id as agent_id, a.organization_id, av.credential_id
+    from public.ai_agents a
+    join public.ai_agent_versions av on av.id = a.published_version_id
+    where a.is_active = true
+      and a.published_version_id is not null
+      and a.archived_at is null
+  ),
+  sem_credencial as (
+    select organization_id, 'sem_credencial'::text as motivo, agent_id
+    from agentes_publicados
+    where credential_id is null
+  ),
+  trafego_recente as (
+    select distinct organization_id
+    from public.messages
+    where direction = 'inbound'
+      and created_at >= now() - (p_janela_minutos || ' minutes')::interval
+      and created_at <= now() - interval '5 minutes'
+  ),
+  atividade_recente as (
+    select organization_id from public.ai_agent_runs
+      where created_at >= now() - (p_janela_minutos || ' minutes')::interval
+        and is_dry_run = false
+    union
+    select organization_id from public.ai_invocations
+      where created_at >= now() - (p_janela_minutos || ' minutes')::interval
+  ),
+  sem_atividade as (
+    select ap.organization_id, 'sem_atividade'::text as motivo, ap.agent_id
+    from agentes_publicados ap
+    join trafego_recente t on t.organization_id = ap.organization_id
+    where ap.credential_id is not null
+      and ap.organization_id not in (select organization_id from atividade_recente)
+  )
+  select * from sem_credencial
+  union all
+  select * from sem_atividade;
+$$;
+
+revoke execute on function public.fn_ia_organizacoes_silenciosas(int) from public, anon;
+grant execute on function public.fn_ia_organizacoes_silenciosas(int) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- fn_conversas_para_devolver_ao_agente (migration 0176) ----
+-- Ver o cabeçalho da migration 0176: resolve "quem está devida" pro watcher
+-- de devolução automática — conversa com humano, prazo ligado na org
+-- (settings.routing.human_handoff_timeout_minutes), último sinal da equipe
+-- vencido, e só onde existe agente publicado pro canal daquela conversa.
+-- Mesma razão de entrar ANTES da VARREDURA anon logo abaixo.
+create or replace function public.fn_conversas_para_devolver_ao_agente()
+returns table(conversation_id uuid, organization_id uuid)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with orgs_com_prazo as (
+    select o.id as organization_id,
+           ((o.settings #>> '{routing,human_handoff_timeout_minutes}')::int) as prazo_minutos
+    from public.organizations o
+    where (o.settings #>> '{routing,human_handoff_timeout_minutes}') is not null
+      and ((o.settings #>> '{routing,human_handoff_timeout_minutes}')::int) > 0
+  ),
+  candidatas as (
+    select c.id as conversation_id, c.organization_id, c.channel_session_id,
+           c.assigned_at, p.prazo_minutos
+    from public.conversations c
+    join orgs_com_prazo p on p.organization_id = c.organization_id
+    where c.assignee_kind = 'user'
+      and c.status not in ('closed', 'archived')
+      and c.assigned_at is not null
+  ),
+  ultimo_sinal as (
+    select cd.conversation_id, cd.organization_id, cd.channel_session_id, cd.prazo_minutos,
+           greatest(
+             cd.assigned_at,
+             coalesce(
+               (select max(m.created_at) from public.messages m
+                 where m.organization_id = cd.organization_id
+                   and m.conversation_id = cd.conversation_id
+                   and m.direction = 'outbound'
+                   and m.sent_via in ('user', 'external_device')),
+               cd.assigned_at
+             )
+           ) as sinal_em
+    from candidatas cd
+  )
+  select us.conversation_id, us.organization_id
+  from ultimo_sinal us
+  where us.sinal_em <= now() - (us.prazo_minutos || ' minutes')::interval
+    and exists (
+      select 1
+      from public.ai_agents a
+      join public.ai_agent_versions v on v.id = a.published_version_id
+      where a.organization_id = us.organization_id
+        and a.is_active = true
+        and a.archived_at is null
+        and v.channel_session_id = us.channel_session_id
+    );
+$$;
+
+revoke execute on function public.fn_conversas_para_devolver_ao_agente() from public, anon;
+grant execute on function public.fn_conversas_para_devolver_ao_agente() to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- fn_conversas_ia_ativa (migration 0177) ----
+-- Ver o cabeçalho da migration 0177: a aba "IA" do Inbox filtrava por um
+-- status legado que nada escreve mais, e `assignee_kind='ai'` sozinho
+-- também não basta — o motor que de fato atende hoje
+-- (lib/agent-engine/agent/inbound-turn.ts) nunca toca essa coluna. Resolve
+-- pela ÚLTIMA mensagem outbound de cada conversa (sent_via='ai'), não por
+-- um campo de estado que só um dos dois motores mantém.
+create or replace function public.fn_conversas_ia_ativa(p_organization_id uuid)
+returns table(conversation_id uuid)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select c.id
+  from public.conversations c
+  where c.organization_id = p_organization_id
+    and p_organization_id in (select public.fn_user_org_ids())
+    and c.status not in ('closed', 'archived')
+    and coalesce(c.assignee_kind, '') <> 'user'
+    and (
+      select m.sent_via
+      from public.messages m
+      where m.conversation_id = c.id
+        and m.direction = 'outbound'
+      order by m.sent_at desc
+      limit 1
+    ) = 'ai';
+$$;
+
+revoke execute on function public.fn_conversas_ia_ativa(uuid) from public, anon;
+grant execute on function public.fn_conversas_ia_ativa(uuid) to authenticated, service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- IA visível no Modo Impersonate (migration 0178) ----
+-- Ver o cabeçalho da migration 0178: quem opera via impersonate é PLATFORM
+-- ADMIN, não membro de verdade em `user_organizations` — `fn_conversas_ia_ativa`
+-- (0177) e a RLS de `llm_calls` (preexistente) checavam só `fn_user_org_ids()`,
+-- sem o fallback `fn_is_platform_admin()` que o resto do produto já usa
+-- (ver `fn_can_view_conversation`).
+create or replace function public.fn_conversas_ia_ativa(p_organization_id uuid)
+returns table(conversation_id uuid)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select c.id
+  from public.conversations c
+  where c.organization_id = p_organization_id
+    and (public.fn_is_platform_admin() or p_organization_id in (select public.fn_user_org_ids()))
+    and c.status not in ('closed', 'archived')
+    and coalesce(c.assignee_kind, '') <> 'user'
+    and (
+      select m.sent_via
+      from public.messages m
+      where m.conversation_id = c.id
+        and m.direction = 'outbound'
+      order by m.sent_at desc
+      limit 1
+    ) = 'ai';
+$$;
+
+drop policy if exists "tenant_isolation_llm_calls_all" on "public"."llm_calls";
+
+create policy "tenant_isolation_llm_calls_all" on "public"."llm_calls"
+  for all
+  using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids()))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids()))
+  );
+
+notify pgrst, 'reload schema';
+
+-- ---- crm_tasks (migration 0179) ----
+-- Ver o cabeçalho da migration 0179: lembrete de trabalho INTERNO, distinto de
+-- compromisso agendado com o cliente. Entra ANTES da VARREDURA anon de
+-- propósito, pela mesma razão dos blocos acima.
+create table if not exists public.crm_tasks (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  title text not null,
+  description text,
+  due_date timestamptz,
+  priority text not null default 'medium',
+  status text not null default 'pending',
+  lead_id uuid references public.crm_leads(id) on delete set null,
+  contact_id uuid references public.contacts(id) on delete set null,
+  assigned_to uuid references auth.users(id) on delete set null,
+  created_by uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint crm_tasks_titulo_nao_vazio check (length(btrim(title)) > 0),
+  constraint crm_tasks_priority_check check (priority in ('low','medium','high','urgent')),
+  constraint crm_tasks_status_check check (status in ('pending','in_progress','done','cancelled'))
+);
+
+create index if not exists crm_tasks_org_due_idx on public.crm_tasks (organization_id, due_date);
+create index if not exists crm_tasks_org_status_idx on public.crm_tasks (organization_id, status);
+create index if not exists crm_tasks_lead_idx on public.crm_tasks (lead_id) where lead_id is not null;
+
+alter table public.crm_tasks enable row level security;
+
+drop policy if exists crm_tasks_select on public.crm_tasks;
+create policy crm_tasks_select on public.crm_tasks
+  for select using (
+    (organization_id in (select public.fn_user_org_ids())) or public.fn_is_platform_admin()
+  );
+
+drop policy if exists crm_tasks_write on public.crm_tasks;
+create policy crm_tasks_write on public.crm_tasks
+  using (
+    public.fn_is_platform_admin()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'agent'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or ((organization_id in (select public.fn_user_org_ids()))
+        and public.fn_role_at_least(organization_id, 'agent'))
+  );
+
+revoke all on public.crm_tasks from anon;
+grant select, insert, update, delete on public.crm_tasks to authenticated;
+grant all on public.crm_tasks to service_role;
+
+drop trigger if exists trg_crm_tasks_updated_at on public.crm_tasks;
+create trigger trg_crm_tasks_updated_at
+  before update on public.crm_tasks
+  for each row execute function public.fn_set_updated_at();
+
+create or replace function public.fn_redigir_tarefas_do_contato_anonimizado()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update public.crm_tasks
+     set title       = 'Tarefa anonimizada',
+         description = null
+   where organization_id = new.organization_id
+     and contact_id = new.id;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_redigir_tarefas_do_contato_anonimizado() from public, anon, authenticated;
+grant  execute on function public.fn_redigir_tarefas_do_contato_anonimizado() to service_role;
+
+drop trigger if exists trg_redigir_tarefas_ao_anonimizar on public.contacts;
+create trigger trg_redigir_tarefas_ao_anonimizar
+  after update of is_anonymized on public.contacts
+  for each row
+  when (new.is_anonymized is true and old.is_anonymized is distinct from true)
+  execute function public.fn_redigir_tarefas_do_contato_anonimizado();
+
+notify pgrst, 'reload schema';
+
+-- ---- crm_stages.meta_capi_event_name (migration 0180) ----
+-- Qual evento padrão do Meta CAPI disparar quando um lead ENTRA nesta etapa
+-- (lead.stage_changed → to_stage_id). Vocabulário FECHADO de propósito — ao
+-- contrário de crm_lead_activities.type, são nomes de evento padrão do Meta
+-- (lista pequena e estável); um erro de digitação aqui vira evento que o
+-- Meta rejeita silenciosamente lá na ponta. `null` = etapa não dispara nada
+-- (a maioria). Entra ANTES da VARREDURA anon de propósito, mesma razão do
+-- crm_tasks logo acima.
+alter table public.crm_stages
+  add column if not exists meta_capi_event_name text;
+
+alter table public.crm_stages
+  drop constraint if exists crm_stages_meta_capi_event_name_check;
+
+alter table public.crm_stages
+  add constraint crm_stages_meta_capi_event_name_check check (
+    meta_capi_event_name is null or meta_capi_event_name in (
+      'Schedule', 'Lead', 'CompleteRegistration', 'InitiateCheckout', 'Contact'
+    )
+  );
+
+notify pgrst, 'reload schema';
+
+-- ---- agenda núcleo (migration 0182) ----
+-- Espelho idempotente da migration 0182. Racional completo no arquivo da
+-- migration; aqui fica só o que o install.sh/update.sh precisa executar.
+-- Fase 1, sem Google Calendar — ver o cabeçalho da 0182 pro que ficou de
+-- fora de propósito (cliente pela agenda, toggle de colegas, locais, crons
+-- de confirmação/no-show).
+
+create table if not exists public.calendar_event_types (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  name text not null,
+  slug text not null,
+  duration_minutes integer not null default 30 check (duration_minutes > 0),
+  buffer_before_minutes integer not null default 0 check (buffer_before_minutes >= 0),
+  buffer_after_minutes integer not null default 0 check (buffer_after_minutes >= 0),
+  minimum_notice_minutes integer not null default 60 check (minimum_notice_minutes >= 0),
+  booking_window_days integer not null default 30 check (booking_window_days > 0),
+  slot_interval_minutes integer check (slot_interval_minutes is null or slot_interval_minutes > 0),
+  location_kind text not null default 'in_person'
+    check (location_kind in ('in_person', 'phone', 'video', 'other')),
+  location_detail text,
+  default_owner_user_id uuid references auth.users(id) on delete set null,
+  is_active boolean not null default true,
+  position numeric not null default 1000,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, slug)
+);
+
+create index if not exists calendar_event_types_org_ativos_idx
+  on public.calendar_event_types (organization_id)
+  where is_active;
+
+alter table public.calendar_event_types enable row level security;
+
+drop policy if exists calendar_event_types_select on public.calendar_event_types;
+create policy calendar_event_types_select on public.calendar_event_types
+  for select using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists calendar_event_types_write on public.calendar_event_types;
+create policy calendar_event_types_write on public.calendar_event_types
+  using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+revoke all on public.calendar_event_types from anon;
+grant select, insert, update, delete on public.calendar_event_types to authenticated;
+grant all on public.calendar_event_types to service_role;
+
+drop trigger if exists trg_calendar_event_types_updated_at on public.calendar_event_types;
+create trigger trg_calendar_event_types_updated_at
+  before update on public.calendar_event_types
+  for each row execute function public.fn_set_updated_at();
+
+create table if not exists public.calendar_appointments (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  event_type_id uuid references public.calendar_event_types(id) on delete set null,
+  title text not null,
+  description text,
+  starts_at timestamptz not null,
+  ends_at timestamptz not null,
+  time_zone text not null default 'America/Sao_Paulo',
+  status text not null default 'confirmed'
+    check (status in ('pending', 'confirmed', 'cancelled', 'completed', 'no_show')),
+  owner_user_id uuid references auth.users(id) on delete set null,
+  contact_id uuid not null references public.contacts(id) on delete restrict,
+  conversation_id uuid references public.conversations(id) on delete set null,
+  location_kind text not null default 'in_person'
+    check (location_kind in ('in_person', 'phone', 'video', 'other')),
+  location_detail text,
+  notes text,
+  cancelled_at timestamptz,
+  cancellation_reason text,
+  rescheduled_from_id uuid references public.calendar_appointments(id) on delete set null,
+  created_by_kind text not null default 'user' check (created_by_kind in ('user', 'ai_agent')),
+  created_by_user_id uuid references auth.users(id) on delete set null,
+  created_by_agent_id uuid,
+  source text not null default 'manual',
+  revision integer not null default 1,
+  reminder_sent_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint calendar_appointments_periodo_valido check (ends_at > starts_at),
+  constraint calendar_appointments_cancelamento_consistente check (
+    (status = 'cancelled' and cancelled_at is not null and cancellation_reason is not null)
+    or (status <> 'cancelled' and cancelled_at is null)
+  )
+);
+
+create index if not exists calendar_appointments_org_periodo_idx
+  on public.calendar_appointments (organization_id, starts_at);
+
+create index if not exists calendar_appointments_contato_idx
+  on public.calendar_appointments (contact_id);
+
+create index if not exists calendar_appointments_org_vivos_idx
+  on public.calendar_appointments (organization_id, owner_user_id, starts_at)
+  where status not in ('cancelled', 'no_show');
+
+alter table public.calendar_appointments enable row level security;
+
+drop policy if exists calendar_appointments_select on public.calendar_appointments;
+create policy calendar_appointments_select on public.calendar_appointments
+  for select using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists calendar_appointments_write on public.calendar_appointments;
+create policy calendar_appointments_write on public.calendar_appointments
+  using (
+    public.fn_is_platform_admin()
+    or auth.uid() is null
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'agent')
+        and (owner_user_id = auth.uid()
+             or public.fn_role_at_least(organization_id, 'manager')))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or auth.uid() is null
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'agent')
+        and (owner_user_id = auth.uid()
+             or public.fn_role_at_least(organization_id, 'manager')))
+  );
+
+revoke all on public.calendar_appointments from anon;
+grant select, insert, update, delete on public.calendar_appointments to authenticated;
+grant all on public.calendar_appointments to service_role;
+
+drop trigger if exists trg_calendar_appointments_updated_at on public.calendar_appointments;
+create trigger trg_calendar_appointments_updated_at
+  before update on public.calendar_appointments
+  for each row execute function public.fn_set_updated_at();
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'calendar_appointments'
+  ) then
+    alter publication supabase_realtime add table public.calendar_appointments;
+  end if;
+end $$;
+
+create table if not exists public.calendar_availability_exceptions (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  date date not null,
+  kind text not null check (kind in ('unavailable', 'available')),
+  start_time time,
+  end_time time,
+  reason text,
+  created_at timestamptz not null default now(),
+  constraint calendar_exceptions_horario_consistente check (
+    (start_time is null and end_time is null)
+    or (start_time is not null and end_time is not null and end_time > start_time)
+  )
+);
+
+create index if not exists calendar_exceptions_org_dia_idx
+  on public.calendar_availability_exceptions (organization_id, user_id, date);
+
+alter table public.calendar_availability_exceptions enable row level security;
+
+drop policy if exists calendar_availability_exceptions_select on public.calendar_availability_exceptions;
+create policy calendar_availability_exceptions_select on public.calendar_availability_exceptions
+  for select using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists calendar_availability_exceptions_write on public.calendar_availability_exceptions;
+create policy calendar_availability_exceptions_write on public.calendar_availability_exceptions
+  using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and (user_id = auth.uid()
+             or public.fn_role_at_least(organization_id, 'manager')))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and (user_id = auth.uid()
+             or public.fn_role_at_least(organization_id, 'manager')))
+  );
+
+revoke all on public.calendar_availability_exceptions from anon;
+grant select, insert, update, delete on public.calendar_availability_exceptions to authenticated;
+grant all on public.calendar_availability_exceptions to service_role;
+
+alter table public.user_organizations
+  add column if not exists calendar_color text;
+
+comment on column public.user_organizations.calendar_color is
+  'Cor da pessoa na grade da Agenda (paleta fixa de 8, ver components/agenda/paleta.ts). Nula = derivada por hash do user_id no cliente, nunca da posição na lista — pra não mudar quando alguém entra/sai da equipe.';
+
+create or replace function public.fn_limpar_vinculos_do_agendamento()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  delete from public.crm_lead_links
+   where target_kind = 'appointment'
+     and target_id = old.id;
+  return old;
+end;
+$$;
+
+revoke execute on function public.fn_limpar_vinculos_do_agendamento() from public, anon, authenticated;
+grant  execute on function public.fn_limpar_vinculos_do_agendamento() to service_role;
+
+drop trigger if exists trg_limpar_vinculos_do_agendamento on public.calendar_appointments;
+create trigger trg_limpar_vinculos_do_agendamento
+  after delete on public.calendar_appointments
+  for each row execute function public.fn_limpar_vinculos_do_agendamento();
+
+create or replace function public.fn_redigir_agenda_do_contato_anonimizado()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  update public.calendar_appointments
+     set title       = 'Compromisso anonimizado',
+         description = null,
+         notes       = null,
+         location_detail = null
+   where organization_id = new.organization_id
+     and contact_id = new.id;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_redigir_agenda_do_contato_anonimizado() from public, anon, authenticated;
+grant  execute on function public.fn_redigir_agenda_do_contato_anonimizado() to service_role;
+
+drop trigger if exists trg_redigir_agenda_ao_anonimizar on public.contacts;
+create trigger trg_redigir_agenda_ao_anonimizar
+  after update of is_anonymized on public.contacts
+  for each row
+  when (new.is_anonymized is true and old.is_anonymized is distinct from true)
+  execute function public.fn_redigir_agenda_do_contato_anonimizado();
+
+comment on table public.calendar_event_types is
+  'O "molde" de um tipo de compromisso (duração, buffers, janela de agendamento). Núcleo da Agenda (Fase 1, sem Google Calendar).';
+comment on table public.calendar_appointments is
+  'Compromisso marcado com um contato. Vínculo com negócio em aberto é polimórfico via crm_lead_links (target_kind=''appointment''), nunca lead_id direto — um compromisso pode existir sem negócio aberto.';
+comment on column public.calendar_appointments.revision is
+  'Concorrência otimista resolvida em TypeScript (update ... where revision = $1), não stored procedure — mesmo padrão de trava otimista já usado em lib/leads/stage-operations.ts.';
+comment on table public.calendar_availability_exceptions is
+  'Exceção pontual (feriado, plantão extra) por cima de attendant_availability.schedule — não duplica a jornada semanal, só sobrepõe um dia.';
+
+notify pgrst, 'reload schema';
+
+-- ---- eventos "fato" nascem `done`, não `pending` (migration 0183) ----
+--
+-- Achado investigando lentidão relatada pela RevitaFio Mossoró: `event_log`
+-- tinha 25.155 linhas `pending`, a mais antiga de 48 dias — quase tudo
+-- (20.071 linhas) era `message.sent`/`whatsapp.chat_id_not_recognized`, que
+-- por doutrina (issue #129, `workers/media-derive-worker.handler.ts`) são
+-- "fato" sem consumidor por design (realtime/auditoria, nunca trabalho
+-- assíncrono). `emit_event()` sempre inseria com o default `pending`, e o
+-- drain só reclama `event_type`s com handler registrado — essas linhas
+-- ficavam `pending` PARA SEMPRE, inflando o índice parcial que o drain
+-- escaneia globalmente e causando `statement timeout` nele, atrasando o
+-- processamento real de TODAS as organizações. Fix no chokepoint único de
+-- emissão (cobre TS direto e o trigger `fn_emit_message_event`, que delega
+-- via `fn_log_event`): esses 2 tipos nascem `done` — `event_log_status_check`
+-- já aceita, sem mudança de schema. Idempotente (create or replace +
+-- UPDATE filtrado por `status='pending'`, seguro reaplicar).
+create or replace function public.emit_event(
+  p_event_type text,
+  p_entity_kind text,
+  p_entity_id uuid,
+  p_payload jsonb default '{}'::jsonb,
+  p_metadata jsonb default '{}'::jsonb,
+  p_organization_id uuid default null
+) returns uuid
+  language plpgsql security definer
+  set search_path to 'public'
+as $$
+declare
+  v_org_id uuid;
+  v_event_id uuid;
+  v_status text;
+begin
+  v_org_id := p_organization_id;
+  if v_org_id is null then
+    select organization_id into v_org_id
+      from public.user_organizations
+      where user_id = auth.uid() and revoked_at is null
+      limit 1;
+  end if;
+  if v_org_id is null then
+    raise exception 'emit_event: organization_id obrigatorio';
+  end if;
+
+  if auth.uid() is not null
+     and not public.fn_is_platform_admin()
+     and not public.fn_role_at_least(v_org_id, 'viewer') then
+    raise exception 'caller_not_authorized_for_org'
+      using hint = 'emit_event: caller must be an active member of the organization';
+  end if;
+
+  v_status := case
+    when p_event_type in ('message.sent', 'whatsapp.chat_id_not_recognized') then 'done'
+    else 'pending'
+  end;
+
+  insert into public.event_log
+    (organization_id, event_type, entity_kind, entity_id, payload, metadata, status)
+  values
+    (v_org_id, p_event_type, p_entity_kind, p_entity_id,
+     coalesce(p_payload, '{}'::jsonb),
+     coalesce(p_metadata, '{}'::jsonb)
+       || jsonb_build_object('emitted_at', extract(epoch from now())),
+     v_status)
+  returning id into v_event_id;
+
+  return v_event_id;
+end $$;
+
+revoke execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) from public, anon;
+grant  execute on function public.emit_event(text, text, uuid, jsonb, jsonb, uuid) to authenticated, service_role;
+
+update public.event_log
+  set status = 'done', updated_at = now()
+  where status = 'pending'
+    and event_type in ('message.sent', 'whatsapp.chat_id_not_recognized');
+
+notify pgrst, 'reload schema';
+
+-- ---- índice de suporte pra retenção de event_log (migration 0184) ----
+--
+-- Prepara o terreno pro worker de retenção (`lib/event-log/retention.ts` +
+-- `api/v1/cron/event-log-retention`): sem este índice parcial, o DELETE em
+-- lote varreria a tabela inteira a cada execução — o mesmo tipo de IO
+-- desnecessário que causou o incidente que motivou esta correção (painel do
+-- Supabase em Compute/Disk IO 100%). Parcial (só `done`/`dead`) e por
+-- `updated_at` (idade desde que o status virou terminal, não desde que a
+-- linha nasceu). Idempotente.
+create index if not exists event_log_retention_idx
+  on public.event_log (updated_at)
+  where status in ('done', 'dead');
+
+-- ---- índice de pendentes POR TIPO (migration 0185) ----
+--
+-- Suporte ao rodízio por organização nos dois drenadores de fila: ambos buscam
+-- "pendentes de certos tipos, mais antigo primeiro", SEM filtrar organização —
+-- formato que nenhum índice existente servia (`event_log_pending_idx` e
+-- `event_log_org_type_idx` têm `organization_id` como coluna líder, que estas
+-- consultas não filtram). Com o rodízio lendo uma janela 4× maior, a falta de
+-- apoio viraria IO desperdiçado — o recurso exato que o incidente de Disk IO
+-- em 100% mandou economizar. Parcial em `pending`: a menor fatia da tabela.
+-- Idempotente.
+create index if not exists event_log_pendente_por_tipo_idx
+  on public.event_log (event_type, created_at)
+  where status = 'pending';
+
+-- ---- fn_saude_das_clinicas: saúde de TODAS as organizações (migration 0186) ----
+--
+-- Preparação para 50 clínicas. A rota por tenant (`admin/tenants/[id]/health`)
+-- gasta 4 consultas por organização — descobrir qual das 50 quebrou exigiria 50
+-- telas e 200 consultas, então na prática ninguém descobre: a clínica liga. Esta
+-- função devolve uma linha por organização numa ida só, cada agregado apoiado
+-- num índice parcial que já existe. Devolve FATO, não julgamento: os limiares
+-- moram em `lib/admin/saude-das-clinicas.ts`, testados como função pura (régua
+-- em duas linguagens divergiria no primeiro ajuste). `left join lateral` para
+-- que organização sem canal/agente/mensagem apareça com zero em vez de sumir —
+-- a que some do painel é a que ninguém socorre. Idempotente.
+-- 0187: a assinatura ganhou `p_tipos_acionaveis` — "fila parada" só conta
+-- evento que ALGUÉM consome. Evento de FATO (message.outbound, lead.lost,
+-- channel_session.status_changed…) fica `pending` para sempre por desenho, e
+-- contá-lo abriu alarme falso para 5 de 7 clínicas no primeiro ciclo real.
+-- Quem sabe o que tem consumidor é o registro de handlers em TypeScript, então
+-- a lista VEM de quem chama; cópia aqui divergiria no primeiro handler novo.
+drop function if exists public.fn_saude_das_clinicas();
+
+create or replace function public.fn_saude_das_clinicas(
+  p_tipos_acionaveis text[] default '{}'
+)
+returns table (
+  organization_id uuid,
+  display_name text,
+  slug text,
+  status text,
+  suspended_at timestamptz,
+  canais_total int,
+  canais_working int,
+  agentes_publicados int,
+  credenciais_ia_ativas int,
+  mensagens_falhas_24h int,
+  fila_pendente_desde timestamptz,
+  eventos_mortos_7d int,
+  avisos_abertos int,
+  ultima_mensagem_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    o.id,
+    o.display_name,
+    o.slug::text,
+    o.status,
+    o.suspended_at,
+    coalesce(canais.total, 0)::int,
+    coalesce(canais.working, 0)::int,
+    coalesce(agentes.publicados, 0)::int,
+    coalesce(cred.ativas, 0)::int,
+    coalesce(msgs.falhas, 0)::int,
+    fila.mais_antiga,
+    coalesce(mortos.total, 0)::int,
+    coalesce(avisos.abertos, 0)::int,
+    conv.ultima
+  from public.organizations o
+  left join lateral (
+    select count(*) as total,
+           count(*) filter (where cs.status = 'WORKING') as working
+    from public.channel_sessions cs
+    where cs.organization_id = o.id
+  ) canais on true
+  left join lateral (
+    select count(*) as publicados
+    from public.ai_agents a
+    where a.organization_id = o.id
+      and a.published_version_id is not null
+  ) agentes on true
+  left join lateral (
+    select count(*) as ativas
+    from public.ai_provider_credentials c
+    where c.organization_id = o.id
+      and c.is_active
+      and c.validated_at is not null
+  ) cred on true
+  left join lateral (
+    select count(*) as falhas
+    from public.messages m
+    where m.organization_id = o.id
+      and m.status = 'failed'
+      and m.created_at > now() - interval '24 hours'
+  ) msgs on true
+  left join lateral (
+    -- SÓ tipo com consumidor: fato pendente não é trabalho atrasado (0187).
+    select min(e.created_at) as mais_antiga
+    from public.event_log e
+    where e.organization_id = o.id
+      and e.status = 'pending'
+      and e.event_type = any (p_tipos_acionaveis)
+  ) fila on true
+  left join lateral (
+    select count(*) as total
+    from public.event_log e
+    where e.organization_id = o.id
+      and e.status = 'dead'
+      and e.created_at > now() - interval '7 days'
+  ) mortos on true
+  left join lateral (
+    select count(*) as abertos
+    from public.agent_inbox_items i
+    where i.organization_id = o.id
+      and i.status = 'open'
+  ) avisos on true
+  left join lateral (
+    select max(c.last_message_at) as ultima
+    from public.conversations c
+    where c.organization_id = o.id
+  ) conv on true
+  where o.redacted_at is null
+  order by o.display_name;
+$$;
+
+-- `authenticated` no revoke por necessidade, não por zelo: o próprio baseline
+-- tem `ALTER DEFAULT PRIVILEGES ... GRANT ALL ON FUNCTIONS TO authenticated`,
+-- e sem esta linha qualquer usuário logado de qualquer clínica chamaria esta
+-- RPC pelo PostgREST e enumeraria as outras 49.
+revoke execute on function public.fn_saude_das_clinicas(text[]) from public, anon, authenticated;
+grant  execute on function public.fn_saude_das_clinicas(text[]) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- fn_email_tem_conta: a tela do convite para de fazer adivinhar (migration 0188) ----
+--
+-- Incidente real (B'Laser Gravatá): a tela do convite oferecia "Fazer login" E
+-- "Ainda não tenho conta", e quem escolhia errado ficava preso PARA SEMPRE — o
+-- GoTrue não atualiza `user_metadata` de conta existente, então o convite novo
+-- era descartado e o token velho (expirado) sobrevivia, convite após convite.
+-- O conserto é tirar a escolha: o servidor sabe se o e-mail tem conta, a pessoa
+-- não tem como saber. Só `service_role` executa — exposta a `anon`/`authenticated`
+-- viraria oráculo de enumeração; o único chamador exige token HMAC válido
+-- contendo aquele e-mail, então nada novo é revelado a quem já o tinha.
+-- Idempotente.
+create or replace function public.fn_email_tem_conta(p_email text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from auth.users u
+    where lower(u.email) = lower(trim(p_email))
+  );
+$$;
+
+revoke execute on function public.fn_email_tem_conta(text) from public, anon, authenticated;
+grant  execute on function public.fn_email_tem_conta(text) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- fn_saude_das_clinicas ganha onboarded_at (migration 0189) ----
+--
+-- Fecha a cegueira do vigia pra clínica já ATIVA sem nenhum canal: zero canal
+-- é "atenção" tolerável durante o onboarding, mas é operacionalmente idêntico
+-- a "canal caiu" (hoje crítico) pra quem já terminou de configurar há meses.
+-- `onboarded_at` entra como FATO cru (doutrina da 0186); `classificaCanal`,
+-- em TypeScript, é quem decide. Idempotente.
+drop function if exists public.fn_saude_das_clinicas(text[]);
+
+create or replace function public.fn_saude_das_clinicas(
+  p_tipos_acionaveis text[] default '{}'
+)
+returns table (
+  organization_id uuid,
+  display_name text,
+  slug text,
+  status text,
+  suspended_at timestamptz,
+  onboarded_at timestamptz,
+  canais_total int,
+  canais_working int,
+  agentes_publicados int,
+  credenciais_ia_ativas int,
+  mensagens_falhas_24h int,
+  fila_pendente_desde timestamptz,
+  eventos_mortos_7d int,
+  avisos_abertos int,
+  ultima_mensagem_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    o.id,
+    o.display_name,
+    o.slug::text,
+    o.status,
+    o.suspended_at,
+    o.onboarded_at,
+    coalesce(canais.total, 0)::int,
+    coalesce(canais.working, 0)::int,
+    coalesce(agentes.publicados, 0)::int,
+    coalesce(cred.ativas, 0)::int,
+    coalesce(msgs.falhas, 0)::int,
+    fila.mais_antiga,
+    coalesce(mortos.total, 0)::int,
+    coalesce(avisos.abertos, 0)::int,
+    conv.ultima
+  from public.organizations o
+  left join lateral (
+    select count(*) as total,
+           count(*) filter (where cs.status = 'WORKING') as working
+    from public.channel_sessions cs
+    where cs.organization_id = o.id
+  ) canais on true
+  left join lateral (
+    select count(*) as publicados
+    from public.ai_agents a
+    where a.organization_id = o.id
+      and a.published_version_id is not null
+  ) agentes on true
+  left join lateral (
+    select count(*) as ativas
+    from public.ai_provider_credentials c
+    where c.organization_id = o.id
+      and c.is_active
+      and c.validated_at is not null
+  ) cred on true
+  left join lateral (
+    select count(*) as falhas
+    from public.messages m
+    where m.organization_id = o.id
+      and m.status = 'failed'
+      and m.created_at > now() - interval '24 hours'
+  ) msgs on true
+  left join lateral (
+    select min(e.created_at) as mais_antiga
+    from public.event_log e
+    where e.organization_id = o.id
+      and e.status = 'pending'
+      and e.event_type = any (p_tipos_acionaveis)
+  ) fila on true
+  left join lateral (
+    select count(*) as total
+    from public.event_log e
+    where e.organization_id = o.id
+      and e.status = 'dead'
+      and e.created_at > now() - interval '7 days'
+  ) mortos on true
+  left join lateral (
+    select count(*) as abertos
+    from public.agent_inbox_items i
+    where i.organization_id = o.id
+      and i.status = 'open'
+  ) avisos on true
+  left join lateral (
+    select max(c.last_message_at) as ultima
+    from public.conversations c
+    where c.organization_id = o.id
+  ) conv on true
+  where o.redacted_at is null
+  order by o.display_name;
+$$;
+
+revoke execute on function public.fn_saude_das_clinicas(text[]) from public, anon, authenticated;
+grant  execute on function public.fn_saude_das_clinicas(text[]) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- funil padrão genérico no onboarding (migration 0190) ----
+-- `fn_seed_default_pipeline_for_org` nasceu no pg_dump original (migration
+-- 0003) semeando um funil de e-commerce ("Pedidos") pra TODA organização
+-- nova. Troca pelo funil genérico de vendas (Novo → Contato Realizado →
+-- Avaliação Agendada → Avaliação Realizada → Negociação → Fechou/Ganho →
+-- Perdido, pipeline "Padrão"). Não retroage em organização já existente — só
+-- vale pra quem nasce daqui pra frente. Entra ANTES da VARREDURA anon de
+-- propósito, mesma razão dos blocos acima: a função já existia exposta a
+-- anon/authenticated desde o dump original (gap anterior à doutrina de
+-- hardening), e o `create or replace` abaixo já sai com os dois revokes
+-- corretos — sem a varredura de novo depois, a correção não alcançaria quem
+-- atualiza.
+
+create or replace function "public"."fn_seed_default_pipeline_for_org"() returns "trigger"
+    language "plpgsql"
+    set "search_path" to 'public', 'pg_temp'
+    as $$
+declare
+  v_pipeline_id uuid;
+  v_position numeric := 1000;
+  r record;
+begin
+  insert into public.crm_pipelines (organization_id, name, slug, is_default, position, vocabulary)
+  values (
+    new.id, 'Padrão', 'padrao', true, 1000,
+    jsonb_build_object(
+      'lead', 'Lead', 'lead_plural', 'Leads',
+      'deal', 'Negócio', 'deal_plural', 'Negócios',
+      'won', 'Ganho', 'lost', 'Perdido',
+      'stage', 'Etapa', 'stage_plural', 'Etapas'
+    )
+  )
+  returning id into v_pipeline_id;
+
+  for r in
+    select * from (values
+      ('Novo',                 'novo',                 false, false),
+      ('Contato Realizado',    'contato_realizado',    false, false),
+      ('Avaliação Agendada',   'avaliacao_agendada',   false, false),
+      ('Avaliação Realizada',  'avaliacao_realizada',  false, false),
+      ('Negociação',           'negociacao',           false, false),
+      ('Fechou/Ganho',         'fechou_ganho',         true,  false),
+      ('Perdido',              'perdido',              false, true)
+    ) as t(stage_name, stage_slug, won, lost)
+  loop
+    insert into public.crm_stages (organization_id, pipeline_id, name, slug, position, is_won, is_lost)
+    values (new.id, v_pipeline_id, r.stage_name, r.stage_slug, v_position, r.won, r.lost);
+    v_position := v_position + 1000;
+  end loop;
+
+  return new;
 end$$;
 
--- TRÊS origens de EXECUTE, e medi as três antes de escrever esta lista — com o
--- revoke de `public, anon` apenas, `has_function_privilege` ainda respondia
--- `authenticated, service_role`:
---
---   (A) o grant que o Postgres dá a PUBLIC ao criar qualquer função;
---   (B) `ALTER DEFAULT PRIVILEGES ... GRANT ALL ON FUNCTIONS TO anon` (baseline);
---   (C) a irmã dela, `... TO authenticated` (baseline, linha seguinte).
---
--- Nenhum dos revokes remove os outros dois. E aqui (C) é a perigosa, não (B):
--- esta função é SECURITY DEFINER, roda como `postgres` por cima da RLS e recebe
--- `p_organization_id` como ARGUMENTO. Executável por `authenticated`, qualquer
--- usuário logado de qualquer tenant poderia reescrever o funil de OUTRA
--- organização passando o id dela — exatamente a classe de furo que a 0149
--- fechou. O invariante `hardening-definer-varredura` reprova definer volátil
--- alcançável por `authenticated` fora da allowlist, e esta não entra nela.
-revoke execute on function public.fn_aplicar_quadro_do_onboarding(uuid, uuid, text, text, jsonb)
-  from public, anon, authenticated;
--- Só o service role: o único chamador é a Server Action do onboarding, que já
--- resolveu a organização do cookie de sessão. Quem não precisa não recebe.
-grant execute on function public.fn_aplicar_quadro_do_onboarding(uuid, uuid, text, text, jsonb)
-  to service_role;
+revoke execute on function public.fn_seed_default_pipeline_for_org() from public, anon, authenticated;
+grant execute on function public.fn_seed_default_pipeline_for_org() to service_role;
 
--- ---- marca por organização (migration 0157) ----
---
--- A MARCA DO CLIENTE FINAL SE GRAVA EM UMA INSTRUÇÃO SÓ.
---
--- `organizations.settings` tem três donos com gates diferentes (updateTenant =
--- admin, PATCH de atendimento = manager, régua de atrito = manager) e os três
--- fazem read-modify-write do jsonb INTEIRO, em round-trips HTTP separados. A
--- perda é medida, não deduzida: `visibility_mode` volta de 'own' para 'all' sem
--- erro em lugar nenhum — e essa chave é lida DIRETO pela RLS, dentro de
--- `fn_can_view_conversation`/`fn_can_view_lead`. Um write de COR reverteria, em
--- silêncio, uma decisão de exposição de dado de cliente. Um quarto escritor com
--- o mesmo padrão é inaceitável, então esta escrita passa por função.
---
--- Devolve `integer` (linhas afetadas) porque a única policy de escrita de
--- `organizations` é `orgs_write_platform_admin`: pelo client de sessão o UPDATE
--- de um admin de TENANT casa 0 linhas e o PostgREST responde 204 — a tela diz
--- "salvo" e nada foi gravado (issue #144). O `row_count` é o que permite ao
--- chamador distinguir os dois casos.
---
--- A autorização é REPETIDA aqui (o gate da Server Action usa o snapshot de
--- membership de `loadAuthUser`, não o banco): é o que faz a regra valer para
--- qualquer chamador futuro e o que impede escalação se o EXECUTE escapar um dia.
---
--- Idempotente e auto-curativo: `create or replace function`, revoke/grant
--- declarativos, e nenhuma constraint nova sobre dado existente — não há o que
--- deduplicar antes. Termina com `notify pgrst` próprio, como os blocos
--- vizinhos — o PostgREST guarda o schema em cache e não veria a função nova.
---
--- ⚠️ E entra ANTES do bloco da VARREDURA anon, que é de propósito o último do
--- arquivo: ela mede o privilégio EFETIVO de `authenticated`/`service_role` antes
--- de revogar e o devolve depois, então os revokes acima só sobrevivem porque
--- rodam ANTES dela. Colar no fim do arquivo — o movimento natural de quem
--- adiciona migration — desarmaria a cura para tudo que viesse depois. Vigiado
--- por `tests/unit/varredura-anon-e-o-ultimo-bloco.test.ts`.
-create or replace function public.fn_definir_marca_da_organizacao(
-  p_org   uuid,
-  p_actor uuid,
-  p_marca jsonb
-) returns integer
+notify pgrst, 'reload schema';
+
+-- ---- valor obrigatório no ganho (migration 0191) ----
+-- Espelha `crm_leads_lost_reason_required`, do lado do GANHO: nenhum negócio
+-- marcado `won` pode ficar sem `value_cents` positivo. NOT VALID de
+-- propósito — existem negócios já ganhos sem valor gravado em clones
+-- antigos; inventar um número no update.sh seria pior que não ter. A regra
+-- passa a valer pra toda escrita NOVA a partir de agora; linhas antigas só
+-- precisam do valor quando forem tocadas de novo.
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conname = 'crm_leads_value_cents_required_won'
+      and conrelid = 'public.crm_leads'::regclass
+  ) then
+    alter table public.crm_leads
+      add constraint crm_leads_value_cents_required_won check (
+        (status <> 'won'::text) or (value_cents is not null and value_cents > 0)
+      ) not valid;
+  end if;
+end $$;
+
+-- ---- fechamento previsto vira conversão (migration 0192) ----
+-- "Fechamento previsto" (expected_close_date) era só previsão manual de
+-- negócio aberto, sem ligação com o fechamento real. Ao ganhar, o campo
+-- passa a herdar `closed_at` automaticamente (vira "data de conversão"),
+-- continuando editável pra corrigir erro — `closed_at` em si nunca muda,
+-- continua o registro de auditoria imutável. Os relatórios
+-- (fn_sales_dashboard) passam a filtrar/bucketizar por essa data corrigida;
+-- duração do ciclo de venda continua usando `closed_at` preciso, de
+-- propósito (ver comentário dentro da função).
+update public.crm_leads
+set expected_close_date = closed_at::date
+where status = 'won' and expected_close_date is null;
+
+create or replace function "public"."fn_crm_lead_close_on_stage"() returns "trigger"
+    language "plpgsql"
+    set "search_path" to 'public', 'pg_temp'
+    as $$
+declare
+  v_is_won  boolean;
+  v_is_lost boolean;
+begin
+  if tg_op = 'UPDATE'
+     and new.stage_id is not distinct from old.stage_id
+     and new.status   is not distinct from old.status then
+    return new;
+  end if;
+
+  select is_won, is_lost into v_is_won, v_is_lost
+    from public.crm_stages where id = new.stage_id;
+
+  if v_is_won then
+    new.status := 'won';
+    new.closed_at := coalesce(new.closed_at, now());
+    new.expected_close_date := new.closed_at::date;
+  elsif v_is_lost then
+    new.status := 'lost';
+    new.closed_at := coalesce(new.closed_at, now());
+  else
+    if tg_op = 'UPDATE' and old.status in ('won','lost') then
+      new.status := 'open';
+      new.closed_at := null;
+    end if;
+  end if;
+  return new;
+end$$;
+
+create or replace function "public"."fn_sales_dashboard"("p_org" "uuid", "p_from" timestamp with time zone, "p_to" timestamp with time zone, "p_pipeline_id" "uuid" DEFAULT NULL::"uuid", "p_source" "text" DEFAULT NULL::"text") returns "jsonb"
+    language "sql" stable
+    set "search_path" to 'public'
+    as $_$
+  with
+  leads_criados_por_dia as (
+    select date_trunc('day', created_at) as dia, count(*) as criados
+    from public.crm_leads
+    where organization_id = p_org
+      and created_at >= p_from and created_at < p_to
+      and status <> 'existing_customer'
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  leads_convertidos_por_dia as (
+    select date_trunc('day', coalesce(expected_close_date::timestamptz, closed_at)) as dia, count(*) as convertidos
+    from public.crm_leads
+    where organization_id = p_org
+      and status = 'won'
+      and coalesce(expected_close_date::timestamptz, closed_at) >= p_from
+      and coalesce(expected_close_date::timestamptz, closed_at) < p_to
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+    group by 1
+  ),
+  dias as (
+    select generate_series(
+      date_trunc('day', p_from),
+      date_trunc('day', p_to - interval '1 microsecond'),
+      interval '1 day'
+    ) as dia
+  ),
+  base as (
+    select
+      id, title, status, value_cents, created_at, closed_at, source, custom_fields, source_metadata,
+      case when status = 'won' then coalesce(expected_close_date::timestamptz, closed_at) else null end as data_conversao
+    from public.crm_leads
+    where organization_id = p_org
+      and status <> 'existing_customer'
+      and (p_pipeline_id is null or pipeline_id = p_pipeline_id)
+      and (p_source is null or source = p_source)
+      and (
+        (created_at >= p_from and created_at < p_to)
+        or (status = 'won' and coalesce(expected_close_date::timestamptz, closed_at) >= p_from and coalesce(expected_close_date::timestamptz, closed_at) < p_to)
+      )
+  ),
+  kpis as (
+    select
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads_total,
+      count(*) filter (
+        where status = 'won' and data_conversao >= p_from and data_conversao < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and data_conversao >= p_from and data_conversao < p_to
+      ), 0) as receita_total_cents,
+      round(avg(value_cents) filter (
+        where status = 'won' and data_conversao >= p_from and data_conversao < p_to
+      ))::bigint as valor_medio_cents,
+      avg(extract(epoch from (closed_at - created_at)) / 86400) filter (
+        where status = 'won' and data_conversao >= p_from and data_conversao < p_to
+      ) as tempo_conversao_medio_dias
+    from base
+  ),
+  origem as (
+    select
+      source,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and data_conversao >= p_from and data_conversao < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and data_conversao >= p_from and data_conversao < p_to
+      ), 0) as receita_cents
+    from base
+    group by source
+  ),
+  servico as (
+    select
+      custom_fields->>'produto_interesse' as servico,
+      count(*) filter (where created_at >= p_from and created_at < p_to) as leads,
+      count(*) filter (
+        where status = 'won' and data_conversao >= p_from and data_conversao < p_to
+      ) as vendas,
+      coalesce(sum(value_cents) filter (
+        where status = 'won' and data_conversao >= p_from and data_conversao < p_to
+      ), 0) as receita_cents
+    from base
+    group by 1
+  ),
+  objecoes as (
+    select
+      a.payload->>'code' as motivo,
+      count(*) as quantidade
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type = 'objection'
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by 1
+  ),
+  funil_agendamento as (
+    select
+      count(distinct a.lead_id) filter (where a.type = 'meeting_scheduled') as agendados,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+      ) as compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'no_show'
+      ) as nao_compareceram,
+      count(distinct a.lead_id) filter (
+        where a.type = 'meeting_outcome' and a.payload->>'outcome' = 'attended'
+          and l.status = 'won'
+      ) as compareceram_e_fecharam
+    from public.crm_lead_activities a
+    join public.crm_leads l on l.id = a.lead_id
+    where a.organization_id = p_org
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+      and a.performed_at >= p_from and a.performed_at < p_to
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+  ),
+  anuncio as (
+    select
+      b.source_metadata->>'ad_id' as ad_id,
+      max(b.source_metadata->>'ad_headline') as ad_headline,
+      max(m.ad_name) as ad_name,
+      max(m.campaign_id) as campaign_id,
+      max(m.campaign_name) as campaign_name,
+      max(m.adset_id) as adset_id,
+      max(m.adset_name) as adset_name,
+      count(*) filter (where b.created_at >= p_from and b.created_at < p_to) as leads,
+      count(*) filter (
+        where b.status = 'won' and b.data_conversao >= p_from and b.data_conversao < p_to
+      ) as vendas,
+      coalesce(sum(b.value_cents) filter (
+        where b.status = 'won' and b.data_conversao >= p_from and b.data_conversao < p_to
+      ), 0) as receita_cents,
+      count(*) filter (
+        where exists (
+          select 1 from public.crm_lead_activities act
+          where act.lead_id = b.id
+            and act.type = 'meeting_scheduled'
+            and act.performed_at >= p_from and act.performed_at < p_to
+        )
+      ) as agendamentos
+    from base b
+    left join public.meta_ads_ad_metadata m
+      on m.organization_id = p_org and m.ad_id = b.source_metadata->>'ad_id'
+    where b.source_metadata ? 'ad_id'
+    group by 1
+  ),
+  vendas_lista as (
+    select
+      b.id,
+      b.title,
+      b.value_cents,
+      b.custom_fields->>'produto_interesse' as servico,
+      b.created_at,
+      b.closed_at,
+      b.data_conversao
+    from base b
+    where b.status = 'won' and b.data_conversao >= p_from and b.data_conversao < p_to
+  ),
+  clientes as (
+    select
+      l.contact_id,
+      count(*) as vendas_do_cliente,
+      sum(l.value_cents) as ltv_cents
+    from public.crm_leads l
+    where l.organization_id = p_org
+      and l.status = 'won'
+      and l.contact_id is not null
+      and (p_pipeline_id is null or l.pipeline_id = p_pipeline_id)
+      and (p_source is null or l.source = p_source)
+    group by l.contact_id
+  )
+  select jsonb_build_object(
+    'kpis', (
+      select jsonb_build_object(
+        'leads_total', k.leads_total,
+        'vendas', k.vendas,
+        'receita_total_cents', k.receita_total_cents,
+        'valor_medio_cents', k.valor_medio_cents,
+        'conversao_pct', case when k.leads_total > 0
+          then round((k.vendas::numeric / k.leads_total) * 100, 1)
+          else null end,
+        'tempo_conversao_medio_dias', round(k.tempo_conversao_medio_dias::numeric, 1),
+        'ltv_medio_cents', (select round(avg(c.ltv_cents))::bigint from clientes c),
+        'taxa_recompra_pct', (
+          select case when count(*) > 0
+            then round((count(*) filter (where c.vendas_do_cliente > 1)::numeric / count(*)) * 100, 1)
+            else null end
+          from clientes c
+        )
+      )
+      from kpis k
+    ),
+    'leads_por_dia', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'dia', to_char(d.dia, 'YYYY-MM-DD'),
+          'criados', coalesce(lc.criados, 0),
+          'convertidos', coalesce(lv.convertidos, 0)
+        ) order by d.dia
+      )
+      from dias d
+      left join leads_criados_por_dia lc on lc.dia = d.dia
+      left join leads_convertidos_por_dia lv on lv.dia = d.dia
+    ), '[]'::jsonb),
+    'receita_por_origem', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'origem', o.source,
+          'leads', o.leads,
+          'vendas', o.vendas,
+          'receita_cents', o.receita_cents
+        ) order by o.receita_cents desc, o.source
+      )
+      from origem o
+    ), '[]'::jsonb),
+    'receita_por_servico', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'servico', coalesce(s.servico, 'Não informado'),
+          'leads', s.leads,
+          'vendas', s.vendas,
+          'receita_cents', s.receita_cents
+        ) order by s.receita_cents desc, s.servico
+      )
+      from servico s
+    ), '[]'::jsonb),
+    'principais_objecoes', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'motivo', coalesce(o2.motivo, 'other'),
+          'quantidade', o2.quantidade
+        ) order by o2.quantidade desc, o2.motivo
+      )
+      from objecoes o2
+    ), '[]'::jsonb),
+    'funil_agendamento', (
+      select jsonb_build_object(
+        'agendados', f.agendados,
+        'compareceram', f.compareceram,
+        'nao_compareceram', f.nao_compareceram,
+        'compareceram_e_fecharam', f.compareceram_e_fecharam,
+        'taxa_comparecimento_pct', case when (f.compareceram + f.nao_compareceram) > 0
+          then round((f.compareceram::numeric / (f.compareceram + f.nao_compareceram)) * 100, 1)
+          else null end
+      )
+      from funil_agendamento f
+    ),
+    'receita_por_anuncio', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'anuncio', coalesce(a.ad_name, a.ad_headline, a.ad_id),
+          'ad_id', a.ad_id,
+          'campaign_id', a.campaign_id,
+          'campaign_name', a.campaign_name,
+          'adset_id', a.adset_id,
+          'adset_name', a.adset_name,
+          'leads', a.leads,
+          'vendas', a.vendas,
+          'agendamentos', a.agendamentos,
+          'receita_cents', a.receita_cents
+        ) order by a.receita_cents desc, a.ad_id
+      )
+      from anuncio a
+    ), '[]'::jsonb),
+    'vendas_lista', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'lead_id', v.id,
+          'nome', v.title,
+          'servico', coalesce(v.servico, 'Não informado'),
+          'valor_cents', v.value_cents,
+          'data', to_char(v.created_at, 'YYYY-MM-DD'),
+          'data_conversao', to_char(v.data_conversao, 'YYYY-MM-DD'),
+          'tempo_decisao_dias', round(extract(epoch from (v.closed_at - v.created_at)) / 86400)
+        ) order by v.data_conversao desc
+      )
+      from vendas_lista v
+    ), '[]'::jsonb)
+  );
+$_$;
+
+-- ---- um número da Meta, uma sessão ATIVA (migration 0194) ----
+-- Índice único parcial em `meta_phone_number_id` (só sessões não arquivadas). O
+-- racional completo está na migration. Num clone que já tenha duas sessões ativas
+-- com o mesmo número o índice NÃO é criado — e o aviso abaixo é ALTO de propósito:
+-- escolher qual das duas sessões morre é decisão do operador, não do update.sh,
+-- então não há dedup automático (diferente das outras constraints deste arquivo,
+-- onde o dado a corrigir é inequívoco). O app segue correto sem o índice: a busca
+-- de credencial já filtra `archived_at`.
+do $$
+begin
+  if exists (
+    select 1 from public.channel_sessions
+    where archived_at is null and meta_phone_number_id is not null
+    group by meta_phone_number_id having count(*) > 1
+  ) then
+    raise warning 'channel_sessions_meta_phone_active_uidx NÃO criado: existem sessões ATIVAS com o mesmo meta_phone_number_id. Arquive as duplicadas e reaplique o baseline.';
+  else
+    create unique index if not exists channel_sessions_meta_phone_active_uidx
+      on public.channel_sessions (meta_phone_number_id)
+      where archived_at is null and meta_phone_number_id is not null;
+  end if;
+end $$;
+
+-- ---- modo de conexão da sessão Meta (migration 0195) ----
+-- Fase 1 do Embedded Signup / Coexistência. Aditivo: o default 'byo' preserva toda
+-- linha existente. Racional completo na migration.
+alter table public.channel_sessions
+  add column if not exists meta_connection_mode text not null default 'byo',
+  add column if not exists meta_onboarded_at timestamptz;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid = 'public.channel_sessions'::regclass
+      and conname = 'channel_sessions_meta_connection_mode_check'
+  ) then
+    alter table public.channel_sessions
+      add constraint channel_sessions_meta_connection_mode_check
+      check (meta_connection_mode in ('byo', 'embedded_coexistence'));
+  end if;
+end $$;
+
+-- ---- histórico importado não emite evento de mensagem (migration 0196) ----
+-- Racional na migration. `create or replace` não muda grants nem o gatilho.
+create or replace function public.fn_emit_message_event() returns trigger
     language plpgsql
-    volatile
-    security definer
     set search_path to 'public', 'pg_temp'
+    as $$
+declare
+  v_event text;
+begin
+  -- Linha importada do histórico da coexistência: é PASSADO, não evento. Os
+  -- consumidores de `message.received` (sentimento pago, automações do usuário,
+  -- follow-up, agente) tratariam seis meses de conversa como mensagem nova.
+  if new.metadata ->> 'origem' = 'historico_importado' then
+    return new;
+  end if;
+
+  if new.direction = 'inbound' then
+    v_event := 'message.received';
+  else
+    v_event := case new.status
+                 when 'sending' then 'message.sending'
+                 when 'sent' then 'message.sent'
+                 when 'failed' then 'message.failed'
+                 else 'message.outbound'
+               end;
+  end if;
+
+  perform public.fn_log_event(
+    new.organization_id, v_event,
+    jsonb_build_object(
+      'message_id', new.id, 'conversation_id', new.conversation_id,
+      'contact_id', new.contact_id, 'direction', new.direction,
+      'type', new.type, 'status', new.status, 'external_id', new.external_id,
+      'channel_session_id', new.channel_session_id,
+      'body_preview', left(new.body, 280)
+    )
+  );
+  return new;
+end$$;
+
+-- ---- conversa importada: fechada e reabre ao falar (migration 0197) ----
+-- Racional na migration. Funções novas: as DUAS origens de EXECUTE revogadas no fim.
+create or replace function public.fn_upsert_wa_conversation_historica(
+  p_org uuid, p_contact uuid, p_session uuid
+) returns uuid
+  language plpgsql
+  security definer
+  set search_path = public
 as $$
 declare
-  v_linhas integer;
-  v_hex    text;
-  v_limpar boolean;
+  v_id uuid;
 begin
-  if p_org is null or p_actor is null then
-    raise exception 'marca_da_organizacao_argumento_nulo'
-      using errcode = '22023';
+  -- Já existe conversa (viva ou não): não mexe nela, só devolve o id.
+  select id into v_id
+    from public.conversations
+   where organization_id = p_org and contact_id = p_contact
+     and channel_session_id = p_session and is_group = false
+   limit 1;
+  if v_id is not null then
+    return v_id;
   end if;
 
-  -- "Apague a marca" chega por DUAS formas — SQL NULL e o jsonb `'null'` — e as
-  -- duas significam a mesma coisa. NÃO MEDIDO qual delas o PostgREST produz para
-  -- `{"p_marca": null}`; tratar só uma deixaria a limpeza levantando 22023 num
-  -- dos dois transportes.
-  v_limpar := p_marca is null or jsonb_typeof(p_marca) = 'null';
+  insert into public.conversations
+    (organization_id, contact_id, channel_session_id, channel, status, is_group,
+     unread_count_for_assignee, metadata)
+  values
+    (p_org, p_contact, p_session, 'whatsapp', 'closed', false, 0,
+     jsonb_build_object('origem', 'historico_importado'))
+  on conflict (organization_id, contact_id, channel_session_id) where is_group = false
+  do nothing
+  returning id into v_id;
 
-  if not v_limpar and jsonb_typeof(p_marca) <> 'object' then
-    raise exception 'marca_da_organizacao_forma_invalida: %', jsonb_typeof(p_marca)
-      using errcode = '22023';
+  -- Perdeu a corrida para outra inserção: devolve a que ganhou.
+  if v_id is null then
+    select id into v_id
+      from public.conversations
+     where organization_id = p_org and contact_id = p_contact
+       and channel_session_id = p_session and is_group = false
+     limit 1;
   end if;
-
-  -- MESMA regex do CHECK `platform_branding_accent_hex` — que é a forma que
-  -- `normalizarHex` emite. Aceitar `#FFF` criaria duas grafias da mesma cor e a
-  -- pergunta "mudou?" passaria a mentir. Dentro de jsonb não cabe CHECK de
-  -- coluna, então a regra é da função.
-  v_hex := nullif(p_marca ->> 'accent_hex', '');
-  if v_hex is not null and v_hex !~ '^#[0-9a-f]{6}$' then
-    raise exception 'marca_da_organizacao_accent_hex_invalido'
-      using errcode = '22023';
-  end if;
-
-  -- Papel insuficiente falha ALTO (42501) em vez de devolver 0: 0 já significa
-  -- "a organização não existe", e colapsar os dois deixaria o chamador sem saber
-  -- se o problema é papel ou id.
-  if not exists (
-       select 1 from public.user_organizations uo
-        where uo.user_id = p_actor
-          and uo.organization_id = p_org
-          and uo.role = 'admin'
-          and uo.revoked_at is null
-     )
-     and not exists (
-       select 1 from public.platform_admins pa
-        where pa.user_id = p_actor
-          and pa.revoked_at is null
-     )
-  then
-    raise exception 'marca_da_organizacao_sem_permissao'
-      using errcode = '42501';
-  end if;
-
-  update public.organizations o
-     set settings = case
-           when v_limpar
-             then coalesce(o.settings, '{}'::jsonb) - 'branding'
-           else jsonb_set(coalesce(o.settings, '{}'::jsonb), '{branding}', p_marca, true)
-         end
-   where o.id = p_org;
-
-  get diagnostics v_linhas = row_count;
-  return v_linhas;
+  return v_id;
 end;
 $$;
 
-comment on function public.fn_definir_marca_da_organizacao(uuid, uuid, jsonb) is
-  'Grava organizations.settings.branding com merge ATÔMICO (jsonb_set), sem tocar nas demais chaves do jsonb (llm, routing, visibility_mode, atrito, ai_dispatch_mode, canonical_conversation_tags, lost_reasons_extra, plan). Devolve linhas afetadas: 0 = a organização não existe. Papel insuficiente levanta 42501. Chamador: app/actions/settings/updateMarcaDaOrganizacao.ts.';
+create or replace function public.fn_reabrir_conversa_importada(p_conv uuid)
+returns boolean
+  language plpgsql
+  security definer
+  set search_path = public
+as $$
+declare
+  v_org uuid;
+begin
+  update public.conversations
+     set status = 'open',
+         status_changed_at = now(),
+         updated_at = now(),
+         metadata = metadata - 'origem'
+   where id = p_conv
+     and status = 'closed'
+     and metadata ->> 'origem' = 'historico_importado'
+  returning organization_id into v_org;
 
--- OS DOIS REVOKES (CLAUDE.md, item 9) — origens DISTINTAS de EXECUTE, e tratar
--- só uma deixa a função exposta com o gate verde:
---   (A) `from public`  — o grant que o Postgres dá a PUBLIC ao criar qualquer
---       função; `revoke ... from anon` não o remove.
---   (B) `from anon`    — o grant DIRETO do `ALTER DEFAULT PRIVILEGES ... GRANT
---       ALL ON FUNCTIONS TO anon` (linha ~3972 deste arquivo), que vale para
---       toda função criada DEPOIS dele — isto é, para todo apêndice, que por
---       construção nasce no fim. `revoke ... from public` não o remove.
--- `from authenticated` pelo motivo de (B) e mais um: esta função é VOLÁTIL.
--- Definer volátil alcançável por qualquer usuário logado é escrita cross-tenant.
-revoke execute on function public.fn_definir_marca_da_organizacao(uuid, uuid, jsonb)
+  if v_org is null then
+    return false;
+  end if;
+
+  -- O gatilho de roteamento só vê INSERT; ao reabrir, a conversa volta à fila e
+  -- precisa pedir atribuição como qualquer conversa nova.
+  perform public.emit_event(
+    'conversation.routing_requested',
+    'conversation',
+    p_conv,
+    jsonb_build_object('conversation_id', p_conv, 'organization_id', v_org),
+    '{}'::jsonb,
+    v_org
+  );
+  return true;
+end;
+$$;
+
+revoke execute on function public.fn_upsert_wa_conversation_historica(uuid, uuid, uuid)
   from public, anon, authenticated;
-grant  execute on function public.fn_definir_marca_da_organizacao(uuid, uuid, jsonb)
+grant execute on function public.fn_upsert_wa_conversation_historica(uuid, uuid, uuid)
   to service_role;
+
+revoke execute on function public.fn_reabrir_conversa_importada(uuid)
+  from public, anon, authenticated;
+grant execute on function public.fn_reabrir_conversa_importada(uuid)
+  to service_role;
+
+-- ---- contato identificado só pelo BSUID da Meta (migration 0198) ----
+-- Racional na migration. Mesmo desenho da 0122 (wa_lid); a função nova revoga as DUAS origens de EXECUTE.
+-- 1 · a chave de correlação (gerada, pelo mesmo motivo de `wa_identity`/`wa_lid`)
+alter table public.contacts
+  add column if not exists wa_bsuid text
+  generated always as (nullif(source_metadata->>'wa_bsuid', '')) stored;
+
+-- 2 · único por organização entre contatos vivos. Coluna nova: nenhum dado a deduplicar
+-- antes do índice (todos nascem nulos), então o `update.sh` do clone não quebra.
+create unique index if not exists uniq_contacts_org_wa_bsuid
+  on public.contacts (organization_id, wa_bsuid)
+  where wa_bsuid is not null and is_merged_into is null;
+
+-- 3 · achar ou criar o contato por BSUID, vinculando ao telefone quando ele aparece
+create or replace function public.fn_upsert_wa_contact_bsuid(
+  p_org uuid, p_bsuid text, p_phone text, p_notify text
+) returns uuid
+  language plpgsql
+  security definer
+  set search_path = public
+as $$
+declare
+  v_id uuid;
+  v_por_telefone uuid;
+begin
+  if p_bsuid is null or btrim(p_bsuid) = '' then
+    raise exception 'fn_upsert_wa_contact_bsuid: bsuid obrigatorio';
+  end if;
+
+  -- (a) já conhecemos este BSUID
+  select id into v_id
+    from public.contacts
+   where organization_id = p_org and wa_bsuid = p_bsuid and is_merged_into is null
+   limit 1;
+  if v_id is not null then
+    -- Ganhou telefone? Só preenche se o contato ainda não tem E o número não é de OUTRO
+    -- contato (nesse caso a unicidade da identidade quebraria o upsert).
+    if p_phone is not null then
+      update public.contacts c
+         set phone_number = p_phone, updated_at = now()
+       where c.id = v_id
+         and c.phone_number is null
+         and not exists (
+           select 1 from public.contacts o
+            where o.organization_id = p_org and o.phone_number = p_phone
+              and o.is_merged_into is null and o.id <> v_id
+         );
+    end if;
+    return v_id;
+  end if;
+
+  -- (b) não conhecemos o BSUID, mas conhecemos o telefone: é o mesmo contato — guarda o
+  -- BSUID nele em vez de criar uma segunda pessoa.
+  if p_phone is not null then
+    select id into v_por_telefone
+      from public.contacts
+     where organization_id = p_org and phone_number = p_phone and is_merged_into is null
+     limit 1;
+    if v_por_telefone is not null then
+      update public.contacts
+         set source_metadata = coalesce(source_metadata, '{}'::jsonb)
+                               || jsonb_build_object('wa_bsuid', p_bsuid),
+             updated_at = now()
+       where id = v_por_telefone;
+      return v_por_telefone;
+    end if;
+  end if;
+
+  -- (c) pessoa nova (com ou sem telefone)
+  begin
+    insert into public.contacts
+      (organization_id, phone_number, source, consent, tags, source_metadata, display_name)
+    values
+      (p_org, p_phone, 'whatsapp', '{}'::jsonb, '{}'::text[],
+       jsonb_build_object('wa_bsuid', p_bsuid, 'notify_name', nullif(p_notify, '')),
+       nullif(p_notify, ''))
+    returning id into v_id;
+  exception when unique_violation then
+    -- Perdeu a corrida para outra inserção da mesma pessoa: devolve a que ganhou.
+    select id into v_id
+      from public.contacts
+     where organization_id = p_org and is_merged_into is null
+       and (wa_bsuid = p_bsuid or (p_phone is not null and phone_number = p_phone))
+     limit 1;
+  end;
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.fn_upsert_wa_contact_bsuid(uuid, text, text, text)
+  from public, anon, authenticated;
+grant execute on function public.fn_upsert_wa_contact_bsuid(uuid, text, text, text)
+  to service_role;
+
+-- ---- lembrete de agendamento por serviço (migration 0199) ----
+-- Racional na migration. Auto-curativo: pausa duplicatas ativas ANTES da trava; `create or replace` da função (mesma assinatura da 0169).
+alter table public.whatsapp_template_automations
+  add column if not exists event_type_id uuid
+  references public.calendar_event_types (id) on delete restrict;
+
+-- Auto-curativo ANTES da trava (doutrina de migrations): um clone com duas automações
+-- ativas do mesmo gatilho e serviço manteria a mais antiga e pausaria as outras — que já
+-- mandavam mensagem em dobro. Produção medida antes de escrever: nenhuma duplicata.
+--
+-- Guardado pela 0201: depois dela a trava é por serviço E momento (confirmação 1 dia
+-- antes + lembrete no dia do mesmo serviço é legítimo). Re-aplicar este bloco num banco
+-- que já passou pela 0201 PAUSARIA a segunda automação e recriaria a trava antiga — por
+-- isso ele só roda enquanto `timing_kind` ainda não existe.
+do $$
+begin
+  if not exists (
+    select 1 from information_schema.columns
+     where table_schema = 'public' and table_name = 'whatsapp_template_automations'
+       and column_name = 'timing_kind'
+  ) then
+    with classificadas as (
+      select id,
+             row_number() over (
+               partition by organization_id, trigger_kind,
+                            coalesce(event_type_id, '00000000-0000-0000-0000-000000000000'::uuid)
+               order by created_at asc, id asc
+             ) as posicao
+        from public.whatsapp_template_automations
+       where status = 'active'
+    )
+    update public.whatsapp_template_automations a
+       set status = 'paused'
+      from classificadas c
+     where a.id = c.id and c.posicao > 1;
+
+    create unique index if not exists uniq_automacao_ativa_por_servico
+      on public.whatsapp_template_automations (
+        organization_id, trigger_kind,
+        coalesce(event_type_id, '00000000-0000-0000-0000-000000000000'::uuid)
+      )
+      where status = 'active';
+  end if;
+end $$;
+
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  ultima_por_lead as (
+    select distinct on (a.lead_id)
+      a.lead_id,
+      a.contact_id,
+      a.id as activity_id,
+      a.type,
+      a.source_module,
+      a.source_id,
+      (a.payload->>'scheduled_at')::timestamptz as scheduled_at
+    from public.crm_lead_activities a
+    where a.organization_id = p_organization_id
+      and a.type in ('meeting_scheduled', 'meeting_outcome')
+    order by a.lead_id, a.performed_at desc
+  ),
+  do_dia as (
+    -- O compromisso da Agenda, quando a atividade veio dela: é dele que sai o SERVIÇO e se
+    -- foi cancelado. Atividade do antigo diálogo do Kanban não tem compromisso (LEFT JOIN).
+    select u.*, c.event_type_id as servico_do_agendamento, c.status as status_na_agenda
+      from ultima_por_lead u
+      left join public.calendar_appointments c
+        on u.source_module = 'agenda.agendamentos'
+       and c.id::text = u.source_id::text
+       and c.organization_id = p_organization_id
+     where u.type = 'meeting_scheduled'
+       and (u.scheduled_at at time zone 'America/Sao_Paulo')::date
+         = (p_now at time zone 'America/Sao_Paulo')::date
+  )
+  select
+    d.lead_id,
+    d.contact_id,
+    d.activity_id,
+    d.scheduled_at,
+    coalesce(c.display_name, c.name, c.phone_number, 'Sem nome') as display_name
+  from do_dia d
+  join public.contacts c on c.id = d.contact_id
+  where exists (select 1 from minha)
+    -- cancelado na Agenda não recebe lembrete
+    and d.status_na_agenda is distinct from 'cancelled'
+    and (
+      -- automação de UM serviço: só agendamentos desse serviço
+      (
+        (select m.event_type_id from minha m) is not null
+        and d.servico_do_agendamento = (select m.event_type_id from minha m)
+      )
+      or
+      -- automação de TODOS os serviços: tudo, menos o serviço que tem automação própria
+      -- ativa (o específico vence — senão o cliente receberia as duas mensagens)
+      (
+        (select m.event_type_id from minha m) is null
+        and not exists (
+          select 1 from public.whatsapp_template_automations o
+           where o.organization_id = p_organization_id
+             and o.trigger_kind = 'appointment_reminder'
+             and o.status = 'active'
+             and o.event_type_id is not null
+             and o.event_type_id = d.servico_do_agendamento
+        )
+      )
+    )
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+      where s.automation_id = p_automation_id
+        and s.occurrence_key = d.activity_id::text
+    );
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon, authenticated;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
+
+-- A listagem de automações embute o serviço (relacionamento novo): recarrega o esquema.
+notify pgrst, 'reload schema';
+
+-- ---- agenda por sala (migration 0200) ----
+-- Espelho idempotente da migration 0200; racional completo no arquivo da migration.
+-- Auto-curativo: distribui compromissos existentes em salas sem sobreposição ANTES da constraint de exclusão.
+create schema if not exists extensions;
+create extension if not exists btree_gist with schema extensions;
+
+-- ---------------------------------------------------------------------------
+-- 1. calendar_settings — horário padrão da clínica
+-- ---------------------------------------------------------------------------
+create table if not exists public.calendar_settings (
+  organization_id uuid primary key references public.organizations(id) on delete cascade,
+  -- Mesmo formato de `attendant_availability.schedule` (lib/schemas/routing.ts,
+  -- `availabilityScheduleSchema`): {timezone, windows:[{dow,start,end}]}.
+  default_schedule jsonb not null default
+    '{"timezone":"America/Sao_Paulo","windows":[{"dow":1,"start":"08:00","end":"20:00"},{"dow":2,"start":"08:00","end":"20:00"},{"dow":3,"start":"08:00","end":"20:00"},{"dow":4,"start":"08:00","end":"20:00"},{"dow":5,"start":"08:00","end":"20:00"},{"dow":6,"start":"08:00","end":"14:00"}]}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.calendar_settings enable row level security;
+
+drop policy if exists calendar_settings_select on public.calendar_settings;
+create policy calendar_settings_select on public.calendar_settings
+  for select using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists calendar_settings_write on public.calendar_settings;
+create policy calendar_settings_write on public.calendar_settings
+  using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+revoke all on public.calendar_settings from anon;
+grant select, insert, update, delete on public.calendar_settings to authenticated;
+grant all on public.calendar_settings to service_role;
+
+drop trigger if exists trg_calendar_settings_updated_at on public.calendar_settings;
+create trigger trg_calendar_settings_updated_at
+  before update on public.calendar_settings
+  for each row execute function public.fn_set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- 2. calendar_rooms — as salas da clínica
+-- ---------------------------------------------------------------------------
+create table if not exists public.calendar_rooms (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 60),
+  color text,
+  position numeric not null default 1000,
+  -- NULO = herda `calendar_settings.default_schedule`.
+  schedule jsonb,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create unique index if not exists calendar_rooms_nome_ativo_uniq
+  on public.calendar_rooms (organization_id, lower(name))
+  where is_active;
+
+create index if not exists calendar_rooms_org_idx
+  on public.calendar_rooms (organization_id, position);
+
+alter table public.calendar_rooms enable row level security;
+
+drop policy if exists calendar_rooms_select on public.calendar_rooms;
+create policy calendar_rooms_select on public.calendar_rooms
+  for select using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists calendar_rooms_write on public.calendar_rooms;
+create policy calendar_rooms_write on public.calendar_rooms
+  using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+revoke all on public.calendar_rooms from anon;
+grant select, insert, update, delete on public.calendar_rooms to authenticated;
+grant all on public.calendar_rooms to service_role;
+
+drop trigger if exists trg_calendar_rooms_updated_at on public.calendar_rooms;
+create trigger trg_calendar_rooms_updated_at
+  before update on public.calendar_rooms
+  for each row execute function public.fn_set_updated_at();
+
+-- ---------------------------------------------------------------------------
+-- 3. calendar_event_type_rooms — em quais salas cada serviço pode ser feito
+-- ---------------------------------------------------------------------------
+create table if not exists public.calendar_event_type_rooms (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  event_type_id uuid not null references public.calendar_event_types(id) on delete cascade,
+  room_id uuid not null references public.calendar_rooms(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (event_type_id, room_id)
+);
+
+create index if not exists calendar_event_type_rooms_sala_idx
+  on public.calendar_event_type_rooms (room_id);
+
+alter table public.calendar_event_type_rooms enable row level security;
+
+drop policy if exists calendar_event_type_rooms_select on public.calendar_event_type_rooms;
+create policy calendar_event_type_rooms_select on public.calendar_event_type_rooms
+  for select using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+drop policy if exists calendar_event_type_rooms_write on public.calendar_event_type_rooms;
+create policy calendar_event_type_rooms_write on public.calendar_event_type_rooms
+  using (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'manager'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+revoke all on public.calendar_event_type_rooms from anon;
+grant select, insert, update, delete on public.calendar_event_type_rooms to authenticated;
+grant all on public.calendar_event_type_rooms to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 4. Exceções por sala / clínica inteira
+-- ---------------------------------------------------------------------------
+alter table public.calendar_availability_exceptions
+  add column if not exists room_id uuid references public.calendar_rooms(id) on delete cascade;
+alter table public.calendar_availability_exceptions
+  alter column user_id drop not null;
+
+create index if not exists calendar_exceptions_sala_dia_idx
+  on public.calendar_availability_exceptions (organization_id, room_id, date);
+
+comment on column public.calendar_availability_exceptions.room_id is
+  'Exceção de UMA sala (manutenção, bloqueio). user_id e room_id nulos = vale para a clínica inteira (feriado).';
+
+-- ---------------------------------------------------------------------------
+-- 5. Status `declined` + `pending` volta a significar "aguardando confirmação"
+-- ---------------------------------------------------------------------------
+alter table public.calendar_appointments
+  drop constraint if exists calendar_appointments_status_check;
+alter table public.calendar_appointments
+  add constraint calendar_appointments_status_check
+  check (status in ('pending', 'confirmed', 'declined', 'cancelled', 'completed', 'no_show'));
+
+alter table public.calendar_appointments
+  alter column status set default 'pending';
+
+-- Futuro em `confirmed` foi gravado na CRIAÇÃO, não por resposta do cliente
+-- (ver cabeçalho, item 7). Idempotente: depois da primeira vez, um
+-- `confirmed` futuro só existe porque alguém confirmou — e o critério abaixo
+-- não o distingue. Por isso a migration marca o que já converteu.
+do $$
+begin
+  if not exists (
+    select 1 from pg_attribute
+     where attrelid = 'public.calendar_appointments'::regclass
+       and attname = 'room_id' and not attisdropped
+  ) then
+    update public.calendar_appointments
+       set status = 'pending'
+     where status = 'confirmed'
+       and starts_at >= now();
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 6. calendar_appointments.room_id + backfill guloso
+-- ---------------------------------------------------------------------------
+alter table public.calendar_appointments
+  add column if not exists room_id uuid references public.calendar_rooms(id) on delete restrict;
+
+create index if not exists calendar_appointments_sala_vivos_idx
+  on public.calendar_appointments (organization_id, room_id, starts_at)
+  where status in ('pending', 'confirmed', 'declined', 'completed');
+
+do $$
+declare
+  r record;
+  v_sala uuid;
+  v_n integer;
+  v_nome text;
+begin
+  for r in
+    select a.id, a.organization_id, a.starts_at, a.ends_at, a.status
+      from public.calendar_appointments a
+     where a.room_id is null
+     order by a.organization_id,
+              (a.status in ('pending', 'confirmed', 'declined', 'completed')) desc,
+              a.starts_at, a.created_at, a.id
+  loop
+    v_sala := null;
+
+    if r.status in ('pending', 'confirmed', 'declined', 'completed') then
+      select s.id into v_sala
+        from public.calendar_rooms s
+       where s.organization_id = r.organization_id
+         and s.is_active
+         and not exists (
+           select 1 from public.calendar_appointments o
+            where o.room_id = s.id
+              and o.id <> r.id
+              and o.status in ('pending', 'confirmed', 'declined', 'completed')
+              and o.starts_at < r.ends_at
+              and r.starts_at < o.ends_at
+         )
+       order by s.position, s.created_at, s.id
+       limit 1;
+    else
+      -- cancelado/não compareceu não ocupa: qualquer sala serve.
+      select s.id into v_sala
+        from public.calendar_rooms s
+       where s.organization_id = r.organization_id and s.is_active
+       order by s.position, s.created_at, s.id
+       limit 1;
+    end if;
+
+    if v_sala is null then
+      select count(*) into v_n from public.calendar_rooms where organization_id = r.organization_id;
+      loop
+        v_n := v_n + 1;
+        v_nome := 'Sala ' || v_n;
+        exit when not exists (
+          select 1 from public.calendar_rooms
+           where organization_id = r.organization_id and is_active and lower(name) = lower(v_nome)
+        );
+      end loop;
+      insert into public.calendar_rooms (organization_id, name, position)
+      values (r.organization_id, v_nome, v_n * 1000)
+      returning id into v_sala;
+    end if;
+
+    update public.calendar_appointments set room_id = v_sala where id = r.id;
+  end loop;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 7. Trava no banco: uma sala, um compromisso por vez
+-- ---------------------------------------------------------------------------
+-- VERSÃO FINAL (migration 0205): a trava vale só entre os compromissos marcados
+-- no CRM — o importado de um sistema externo (Belle) entra mesmo com encaixe.
+-- Bloco ÚNICO desta constraint (tests/unit/baseline-constraint-reconstruida.test.ts):
+-- quem atualiza com a versão da 0200 tem a antiga trocada aqui. A coluna usada no
+-- `where` é criada antes, porque o bloco da 0205 vem depois no arquivo.
+alter table public.calendar_appointments add column if not exists external_provider text;
+
+do $$
+begin
+  if exists (
+    select 1 from pg_constraint
+     where conrelid = 'public.calendar_appointments'::regclass
+       and conname = 'calendar_appointments_sala_sem_sobreposicao'
+       and pg_get_constraintdef(oid) not like '%external_provider%'
+  ) then
+    alter table public.calendar_appointments drop constraint calendar_appointments_sala_sem_sobreposicao;
+  end if;
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'public.calendar_appointments'::regclass
+       and conname = 'calendar_appointments_sala_sem_sobreposicao'
+  ) then
+    alter table public.calendar_appointments
+      add constraint calendar_appointments_sala_sem_sobreposicao
+      exclude using gist (
+        room_id with =,
+        tstzrange(starts_at, ends_at, '[)') with &&
+      ) where (status in ('pending', 'confirmed', 'declined', 'completed') and external_provider is null);
+  end if;
+end $$;
+
+-- ---------------------------------------------------------------------------
+-- 8. RLS de escrita: qualquer agent+ da organização (ver cabeçalho, item 9)
+-- ---------------------------------------------------------------------------
+drop policy if exists calendar_appointments_write on public.calendar_appointments;
+create policy calendar_appointments_write on public.calendar_appointments
+  using (
+    public.fn_is_platform_admin()
+    or auth.uid() is null
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'agent'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or auth.uid() is null
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'agent'))
+  );
+
+-- Realtime da grade: a sala nova precisa aparecer em outra aba sem recarregar.
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables
+     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'calendar_rooms'
+  ) and exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    alter publication supabase_realtime add table public.calendar_rooms;
+  end if;
+end $$;
+
+comment on table public.calendar_rooms is
+  'Sala da clínica — o recurso que um compromisso ocupa (migration 0200). schedule nulo = herda calendar_settings.default_schedule.';
+comment on table public.calendar_settings is
+  'Configuração da Agenda por organização (migration 0200): horário de funcionamento padrão que as salas herdam.';
+comment on table public.calendar_event_type_rooms is
+  'Em quais salas cada serviço pode ser feito. Nenhuma linha para o serviço = qualquer sala.';
+comment on column public.calendar_appointments.room_id is
+  'Sala ocupada (migration 0200). Nulável só por compatibilidade com a imagem antiga do app durante o deploy; o app sempre grava.';
+comment on column public.calendar_appointments.owner_user_id is
+  'Profissional que atende — OPCIONAL e informativo desde a 0200 (a sala é quem trava o horário).';
+
+notify pgrst, 'reload schema';
+
+-- ---- confirmação automática de agendamento (migration 0201) ----
+-- Espelho idempotente da migration 0201; racional completo no arquivo da migration.
+-- O kind `appointment_declined` entrou no bloco ÚNICO de agent_inbox_items_kind_check acima (#159), não aqui.
+alter table public.whatsapp_template_automations
+  add column if not exists timing_kind text not null default 'day_of_8am',
+  add column if not exists timing_value integer,
+  add column if not exists confirm_button_text text,
+  add column if not exists decline_button_text text;
+
+alter table public.whatsapp_template_automations
+  drop constraint if exists whatsapp_template_automations_timing_check;
+alter table public.whatsapp_template_automations
+  add constraint whatsapp_template_automations_timing_check check (
+    (timing_kind = 'day_of_8am' and timing_value is null)
+    or (timing_kind = 'days_before' and timing_value between 1 and 7)
+    or (timing_kind = 'hours_before' and timing_value between 1 and 72)
+  );
+
+comment on column public.whatsapp_template_automations.timing_kind is
+  'Quando enviar em relação ao compromisso: day_of_8am (no dia, 8h), days_before (N dias antes, 8h), hours_before (N horas antes). Migration 0201.';
+comment on column public.whatsapp_template_automations.confirm_button_text is
+  'Texto do botão de resposta rápida do modelo que CONFIRMA presença. Preenchido (ou decline) = automação de confirmação.';
+
+-- ---------------------------------------------------------------------------
+-- 3. Uma automação ativa por (gatilho, serviço, momento)
+-- ---------------------------------------------------------------------------
+-- Afrouxa a trava da 0199 (acrescenta colunas à chave): nenhum dado existente
+-- a viola, então não há auto-cura a fazer antes.
+drop index if exists public.uniq_automacao_ativa_por_servico;
+create unique index if not exists uniq_automacao_ativa_por_servico_e_momento
+  on public.whatsapp_template_automations (
+    organization_id, trigger_kind,
+    coalesce(event_type_id, '00000000-0000-0000-0000-000000000000'::uuid),
+    timing_kind, coalesce(timing_value, 0)
+  )
+  where status = 'active';
+
+-- ---------------------------------------------------------------------------
+-- 4. O envio sabe qual compromisso e é achado pela mensagem respondida
+-- ---------------------------------------------------------------------------
+alter table public.whatsapp_template_automation_sends
+  add column if not exists appointment_id uuid references public.calendar_appointments(id) on delete set null;
+
+create index if not exists whatsapp_template_automation_sends_external_idx
+  on public.whatsapp_template_automation_sends (organization_id, external_id)
+  where external_id is not null;
+
+-- ---------------------------------------------------------------------------
+-- 6. Quando o cliente respondeu
+-- ---------------------------------------------------------------------------
+alter table public.calendar_appointments
+  add column if not exists client_responded_at timestamptz;
+
+comment on column public.calendar_appointments.client_responded_at is
+  'Quando o CLIENTE respondeu à confirmação automática (botão do modelo). Nulo = status mudado pela equipe ou ainda sem resposta. Migration 0201.';
+
+-- ---------------------------------------------------------------------------
+-- 5. fn_due_appointment_reminders lê a Agenda (mesma assinatura/saída)
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id,
+           a.timing_kind,
+           coalesce(a.timing_value, 0) as timing_value,
+           (a.confirm_button_text is not null or a.decline_button_text is not null) as pede_confirmacao
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  fuso as (
+    select coalesce(
+      (select s.default_schedule->>'timezone' from public.calendar_settings s where s.organization_id = p_organization_id),
+      'America/Sao_Paulo'
+    ) as tz
+  ),
+  candidatos as (
+    -- Só o que ainda vai acontecer, numa janela que cobre o maior "antes" (7 dias).
+    select c.id, c.contact_id, c.starts_at, c.event_type_id
+      from public.calendar_appointments c
+      cross join minha m
+     where c.organization_id = p_organization_id
+       and c.starts_at > p_now
+       and c.starts_at <= p_now + interval '8 days'
+       and c.status in ('pending', 'confirmed')
+       -- confirmação só faz sentido para quem ainda não confirmou
+       and (not m.pede_confirmacao or c.status = 'pending')
+  ),
+  devidos as (
+    select k.*,
+           case m.timing_kind
+             when 'hours_before' then k.starts_at - make_interval(hours => m.timing_value)
+             when 'days_before' then
+               (((k.starts_at at time zone f.tz)::date - m.timing_value) + time '08:00') at time zone f.tz
+             else
+               ((k.starts_at at time zone f.tz)::date + time '08:00') at time zone f.tz
+           end as enviar_em
+      from candidatos k
+      cross join minha m
+      cross join fuso f
+  )
+  select
+    (select l.id
+       from public.crm_leads l
+      where l.organization_id = p_organization_id
+        and l.contact_id = d.contact_id
+        and l.status = 'open'
+      order by l.last_activity_at desc nulls last, l.created_at desc
+      limit 1) as lead_id,
+    d.contact_id,
+    d.id as activity_id,
+    d.starts_at as scheduled_at,
+    coalesce(ct.display_name, ct.name, ct.phone_number, 'Sem nome') as display_name
+  from devidos d
+  join public.contacts ct on ct.id = d.contact_id
+  where p_now >= d.enviar_em
+    and (
+      -- automação de UM serviço: só compromissos desse serviço
+      (
+        (select m.event_type_id from minha m) is not null
+        and d.event_type_id = (select m.event_type_id from minha m)
+      )
+      or
+      -- automação de TODOS os serviços: tudo, menos o serviço que tem automação
+      -- própria ativa NO MESMO MOMENTO (o específico vence — senão o cliente
+      -- receberia as duas mensagens)
+      (
+        (select m.event_type_id from minha m) is null
+        and not exists (
+          select 1 from public.whatsapp_template_automations o, minha m
+           where o.organization_id = p_organization_id
+             and o.trigger_kind = 'appointment_reminder'
+             and o.status = 'active'
+             and o.event_type_id is not null
+             and o.event_type_id = d.event_type_id
+             and o.timing_kind = m.timing_kind
+             and coalesce(o.timing_value, 0) = m.timing_value
+        )
+      )
+    )
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+       where s.automation_id = p_automation_id
+         and (
+           s.occurrence_key = d.id::text
+           -- chave antiga (0169/0199): id da atividade `meeting_scheduled` deste compromisso
+           or s.occurrence_key in (
+             select act.id::text
+               from public.crm_lead_activities act
+              where act.organization_id = p_organization_id
+                and act.source_module = 'agenda.agendamentos'
+                and act.source_id::text = d.id::text
+           )
+         )
+    );
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon, authenticated;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
+
+
+notify pgrst, 'reload schema';
+
+-- ---- pontos de contato do lead: atribuição estruturada (migration 0202) ----
+-- Espelho idempotente da migration 0202; racional completo no arquivo da migration.
+--
+-- Medido em produção (2026-10-27, 90 dias): 611 de 630 leads de anúncio do WhatsApp
+-- tinham o anúncio identificado; os 19 leads de landing page não tinham NENHUM dado
+-- de origem. E a origem que existia morava em `crm_leads.source_metadata` (JSON solto,
+-- sobrescrito quando um clique novo reabre o lead).
+--
+-- Cada ponto de contato vira uma linha: canal, identificador de clique, UTMs e os IDs
+-- de campanha / conjunto / anúncio. Um lead pode ter vários (primeiro e último toque).
+-- Os NOMES de campanha/conjunto/anúncio da Meta continuam vindo de
+-- `meta_ads_ad_metadata` (resolvidos pela API a partir do ad_id); aqui ficam os nomes
+-- que vieram na própria URL (o caminho do Google e de quem não conectou a leitura).
+--
+-- `canal` e `via` são vocabulário ABERTO (sem CHECK) — vivem em
+-- `lib/atribuicao/ponto-de-contato.ts` (constantes CANAL e VIA).
+--
+-- `crm_leads.source_metadata` continua sendo gravado como antes: o envio ao Meta
+-- Conversions API, o dashboard por anúncio e a resolução de hierarquia o leem hoje.
+
+create table if not exists public.lead_touchpoints (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  lead_id uuid not null references public.crm_leads(id) on delete cascade,
+  contact_id uuid references public.contacts(id) on delete set null,
+  canal text not null,
+  via text not null,
+  click_id_type text,
+  click_id text,
+  fbc text,
+  fbp text,
+  utm_source text,
+  utm_medium text,
+  utm_campaign text,
+  utm_content text,
+  utm_term text,
+  campaign_id text,
+  adset_id text,
+  ad_id text,
+  campaign_name text,
+  adset_name text,
+  ad_name text,
+  keyword text,
+  landing_url text,
+  referrer text,
+  client_user_agent text,
+  extras jsonb not null default '{}'::jsonb,
+  occurred_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_lead_touchpoints_lead
+  on public.lead_touchpoints (organization_id, lead_id, occurred_at);
+create index if not exists idx_lead_touchpoints_campanha
+  on public.lead_touchpoints (organization_id, canal, campaign_id);
+create index if not exists idx_lead_touchpoints_anuncio
+  on public.lead_touchpoints (organization_id, ad_id);
+
+alter table public.lead_touchpoints enable row level security;
+
+-- Leitura: membros da organização (e o admin de plataforma, como nas demais tabelas
+-- de leitura do Meta Ads). Escrita: só o servidor (service_role), sem policy de
+-- escrita para usuário — atribuição não é editada à mão.
+drop policy if exists tenant_isolation_lead_touchpoints_select on public.lead_touchpoints;
+create policy tenant_isolation_lead_touchpoints_select
+  on public.lead_touchpoints for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+-- Tabela nova nasce concedida a anon pelos default privileges do baseline.
+revoke all on public.lead_touchpoints from anon;
+
+-- Histórico: o que já estava em source_metadata vira o primeiro ponto de contato do
+-- lead. Idempotente — só lead que ainda não tem nenhum ponto de contato.
+insert into public.lead_touchpoints (
+  organization_id, lead_id, contact_id, canal, via, click_id_type, click_id,
+  fbc, fbp, utm_source, utm_medium, utm_campaign, utm_content, utm_term,
+  campaign_id, adset_id, ad_id, keyword, landing_url, extras, occurred_at
+)
+select
+  l.organization_id,
+  l.id,
+  l.contact_id,
+  case
+    when m ? 'ad_click_id' or (m ? 'ad_id' and m ? 'ad_headline') then 'meta_ads'
+    when m ? 'gclid' or m ? 'gbraid' or m ? 'wbraid' then 'google_ads'
+    when m ? 'fbclid' or m ? 'fbc' then 'meta_ads'
+    when lower(coalesce(m->>'utm_source', '')) in ('google', 'googleads', 'google_ads', 'adwords', 'gads', 'youtube') then 'google_ads'
+    when lower(coalesce(m->>'utm_source', '')) in ('facebook', 'fb', 'meta', 'instagram', 'ig', 'facebook_ads', 'meta_ads') then 'meta_ads'
+    when lower(coalesce(m->>'utm_source', '')) in ('tiktok', 'tiktok_ads', 'tt') then 'tiktok_ads'
+    else 'outro'
+  end,
+  case when m ? 'ad_click_id' or (m ? 'ad_id' and m ? 'ad_headline') then 'anuncio_whatsapp' else 'historico' end,
+  case
+    when m->>'ad_click_id_type' = 'ctwa_clid' then 'ctwa_clid'
+    when m ? 'gclid' then 'gclid'
+    when m ? 'gbraid' then 'gbraid'
+    when m ? 'wbraid' then 'wbraid'
+    when m ? 'fbclid' then 'fbclid'
+  end,
+  coalesce(m->>'ad_click_id', m->>'gclid', m->>'gbraid', m->>'wbraid', m->>'fbclid'),
+  m->>'fbc',
+  m->>'fbp',
+  m->>'utm_source',
+  m->>'utm_medium',
+  m->>'utm_campaign',
+  m->>'utm_content',
+  m->>'utm_term',
+  m->>'campaign_id',
+  coalesce(m->>'adset_id', m->>'adgroup_id'),
+  coalesce(m->>'ad_id', m->>'creative'),
+  m->>'keyword',
+  coalesce(m->>'ad_source_url', m->>'landing_url', m->>'page_url'),
+  case when m ? 'ad_headline' then jsonb_build_object('ad_headline', m->>'ad_headline') else '{}'::jsonb end,
+  l.created_at
+from public.crm_leads l
+cross join lateral (select l.source_metadata as m) s
+where (
+    m ? 'ad_id' or m ? 'ad_click_id' or m ? 'gclid' or m ? 'gbraid' or m ? 'wbraid'
+    or m ? 'fbclid' or m ? 'fbc' or m ? 'utm_source' or m ? 'campaign_id'
+  )
+  and not exists (select 1 from public.lead_touchpoints t where t.lead_id = l.id);
+
+notify pgrst, 'reload schema';
+
+-- ---- cliques no WhatsApp da landing page (migration 0203) ----
+-- Espelho idempotente da migration 0203; racional completo no arquivo da migration.
+-- Código curto no link do WhatsApp + parâmetros do anúncio, para ligar a conversa ao clique.
+-- Escrita só pelo servidor; leitura por membro da organização. Entra ANTES da VARREDURA anon.
+
+create table if not exists public.rastreio_cliques (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  codigo text not null check (codigo ~ '^[A-HJ-NP-Z2-9]{6}$'),
+  parametros jsonb not null default '{}'::jsonb,
+  landing_url text,
+  client_user_agent text,
+  created_at timestamptz not null default now(),
+  usado_em timestamptz,
+  lead_id uuid references public.crm_leads(id) on delete set null,
+  constraint rastreio_cliques_codigo_unico unique (organization_id, codigo)
+);
+
+create index if not exists idx_rastreio_cliques_org_data
+  on public.rastreio_cliques (organization_id, created_at desc);
+
+alter table public.rastreio_cliques enable row level security;
+
+drop policy if exists tenant_isolation_rastreio_cliques_select on public.rastreio_cliques;
+create policy tenant_isolation_rastreio_cliques_select
+  on public.rastreio_cliques for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+revoke all on public.rastreio_cliques from anon;
+
+notify pgrst, 'reload schema';
+
+-- ---- funil de entrada por número conectado (migration 0204) ----
+-- Espelho idempotente da migration 0204; racional completo no arquivo da migration.
+-- Coluna opcional: NULL = funil padrão da organização. Entra ANTES da VARREDURA anon.
+
+alter table public.channel_sessions
+  add column if not exists entry_pipeline_id uuid
+    references public.crm_pipelines(id) on delete set null;
+
+notify pgrst, 'reload schema';
+
+-- ---- agenda externa: importação do Belle (migration 0205) ----
+-- Espelho idempotente da migration 0205; racional completo no arquivo da migration.
+-- Entra ANTES da VARREDURA anon.
+
+-- ---------------------------------------------------------------------------
+-- 1. A conexão
+-- ---------------------------------------------------------------------------
+create table if not exists public.calendar_integrations (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  provider text not null,
+  credential_encrypted bytea not null,
+  credential_last4 text not null,
+  external_account_id text not null,
+  external_account_name text,
+  default_area_code text,
+  status text not null default 'healthy',
+  last_error text,
+  last_sync_at timestamptz,
+  last_sync_stats jsonb not null default '{}'::jsonb,
+  initial_sync_done_at timestamptz,
+  far_window_index integer not null default 0,
+  created_by_user_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint calendar_integrations_provider_check check (provider in ('belle')),
+  constraint calendar_integrations_status_check check (status in ('healthy', 'invalid', 'error')),
+  constraint calendar_integrations_org_provider_unique unique (organization_id, provider)
+);
+
+comment on table public.calendar_integrations is
+  'Conexão com a agenda de um sistema externo (Belle). Uma por organização e provedor. Migration 0205.';
+comment on column public.calendar_integrations.initial_sync_done_at is
+  'Fim da primeira importação. Antes disso nada vai para a timeline do negócio: o histórico entra em silêncio.';
+comment on column public.calendar_integrations.far_window_index is
+  'Rodízio das janelas distantes (a próxima semana é relida a toda rodada; o resto, uma fatia por vez).';
+
+create or replace trigger trg_calendar_integrations_updated_at
+  before update on public.calendar_integrations
+  for each row execute function public.fn_set_updated_at();
+
+alter table public.calendar_integrations enable row level security;
+
+drop policy if exists calendar_integrations_select on public.calendar_integrations;
+drop policy if exists calendar_integrations_write on public.calendar_integrations;
+
+create policy calendar_integrations_select
+  on public.calendar_integrations for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+create policy calendar_integrations_write
+  on public.calendar_integrations
+  using (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+  );
+
+revoke all on public.calendar_integrations from anon;
+
+create or replace view public.calendar_integrations_safe
+with (security_invoker = true) as
+select id, organization_id, provider, credential_last4, external_account_id, external_account_name,
+       default_area_code, status, last_error, last_sync_at, last_sync_stats, initial_sync_done_at,
+       created_at, updated_at
+  from public.calendar_integrations;
+
+revoke all on public.calendar_integrations_safe from anon;
+
+-- ---------------------------------------------------------------------------
+-- 2. De onde veio o compromisso
+-- ---------------------------------------------------------------------------
+alter table public.calendar_appointments add column if not exists external_provider text;
+alter table public.calendar_appointments add column if not exists external_id text;
+alter table public.calendar_appointments add column if not exists external_status text;
+
+-- Bloco ÚNICO desta constraint (ver tests/unit/baseline-constraint-reconstruida.test.ts),
+-- com o vocabulário final: 'belle' (0205) + 'uno', 'zandu' (0224). Drop + add sempre:
+-- o banco que já tem a versão só-'belle' precisa da nova, e a lista nova contém a velha.
+alter table public.calendar_appointments drop constraint if exists calendar_appointments_external_provider_check;
+alter table public.calendar_appointments
+  add constraint calendar_appointments_external_provider_check
+  check (external_provider is null or external_provider in ('belle', 'uno', 'zandu'));
+
+create unique index if not exists uniq_calendar_appointments_external
+  on public.calendar_appointments (organization_id, external_provider, external_id)
+  where external_id is not null;
+
+comment on column public.calendar_appointments.external_provider is
+  'Sistema de onde o compromisso foi importado (NULL = marcado no CRM). Importado é somente leitura no CRM. Migration 0205.';
+comment on column public.calendar_appointments.external_status is
+  'Status como o sistema de origem o nomeia (ex.: "Em Andamento"), além do `status` normalizado.';
+
+-- ---------------------------------------------------------------------------
+-- 3. A sala do sistema externo
+-- ---------------------------------------------------------------------------
+alter table public.calendar_rooms add column if not exists external_provider text;
+alter table public.calendar_rooms add column if not exists external_id text;
+
+create unique index if not exists uniq_calendar_rooms_external
+  on public.calendar_rooms (organization_id, external_provider, external_id)
+  where external_id is not null;
+
+-- 4. A trava de sala (só entre os marcados no CRM) mora no bloco único da migration 0200,
+--    acima — uma constraint, um bloco.
+
+notify pgrst, 'reload schema';
+
+-- ---- agenda externa: tipo de serviço do Belle → serviço da Agenda (migration 0206) ----
+-- Espelho idempotente da migration 0206; racional completo no arquivo da migration.
+-- Entra ANTES da VARREDURA anon.
+
+create table if not exists public.calendar_integration_service_links (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  integration_id uuid not null references public.calendar_integrations(id) on delete cascade,
+  external_key text not null,
+  external_label text not null,
+  event_type_id uuid references public.calendar_event_types(id) on delete set null,
+  last_seen_at timestamptz not null default now(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint calendar_integration_service_links_unique unique (integration_id, external_key)
+);
+
+comment on table public.calendar_integration_service_links is
+  'Tipo de serviço do sistema externo (Belle) → serviço da Agenda. Linha criada pela sincronização; a ligação, pela tela. Migration 0206.';
+
+create index if not exists idx_calendar_integration_service_links_org
+  on public.calendar_integration_service_links (organization_id);
+
+create or replace trigger trg_calendar_integration_service_links_updated_at
+  before update on public.calendar_integration_service_links
+  for each row execute function public.fn_set_updated_at();
+
+alter table public.calendar_integration_service_links enable row level security;
+
+drop policy if exists calendar_integration_service_links_select on public.calendar_integration_service_links;
+drop policy if exists calendar_integration_service_links_write on public.calendar_integration_service_links;
+
+create policy calendar_integration_service_links_select
+  on public.calendar_integration_service_links for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+create policy calendar_integration_service_links_write
+  on public.calendar_integration_service_links
+  using (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'admin')
+    )
+  );
+
+revoke all on public.calendar_integration_service_links from anon;
+
+alter table public.calendar_appointments add column if not exists external_service_key text;
+
+comment on column public.calendar_appointments.external_service_key is
+  'Chave do tipo de serviço no sistema de origem (ver calendar_integration_service_links). Migration 0206.';
+
+create index if not exists idx_calendar_appointments_external_service_key
+  on public.calendar_appointments (organization_id, external_provider, external_service_key)
+  where external_service_key is not null;
+
+notify pgrst, 'reload schema';
+
+-- ---- inbox: leitura de conversas sem função por linha (migration 0207) ----
+-- Espelho idempotente da migration 0207; racional completo no arquivo da migration.
+-- Entra ANTES da VARREDURA anon.
+
+create or replace function public.fn_user_conv_scopes()
+returns table (organization_id uuid, role text, visibility text)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select uo.organization_id,
+         uo.role,
+         coalesce(o.settings->>'visibility_mode', 'own_and_unassigned')
+    from public.user_organizations uo
+    join public.organizations o on o.id = uo.organization_id
+   where uo.user_id = auth.uid()
+     and uo.revoked_at is null;
+$$;
+
+revoke execute on function public.fn_user_conv_scopes() from public, anon;
+grant  execute on function public.fn_user_conv_scopes() to authenticated, service_role;
+
+drop policy if exists "conversations_select" on public.conversations;
+create policy "conversations_select" on public.conversations
+  for select using (
+    (select public.fn_is_platform_admin())
+    or organization_id in (
+      select s.organization_id from public.fn_user_conv_scopes() s
+       where s.role in ('viewer', 'manager', 'admin') or s.visibility = 'all'
+    )
+    or (
+      assigned_to_user_id = (select auth.uid())
+      and organization_id in (select s.organization_id from public.fn_user_conv_scopes() s)
+    )
+    or (
+      assigned_to_user_id is null
+      and organization_id in (
+        select s.organization_id from public.fn_user_conv_scopes() s
+         where s.visibility = 'own_and_unassigned'
+      )
+    )
+  );
+
+create index if not exists idx_conversations_org_assignee_last_msg
+  on public.conversations (organization_id, assigned_to_user_id, last_message_at desc nulls last)
+  where assigned_to_user_id is not null;
 
 notify pgrst, 'reload schema';
 
 
--- ---- logo da marca: as FUNÇÕES (migration 0158) ----
---
--- O LOGO SAI DA CAIXA DE TEXTO E VIRA ARQUIVO — a metade que cria função.
---
--- ⚠️ POR QUE A 0158 ENTRA NO APÊNDICE EM DOIS PEDAÇOS, E NÃO EM UM.
---
--- `tests/unit/varredura-anon-e-o-ultimo-bloco.test.ts` proíbe `create function` e
--- `grant ... to anon` DEPOIS do bloco da VARREDURA anon (logo abaixo). Mas
--- `platform_branding` — a tabela que ganha a coluna `logo_path` — é criada no
--- bloco da 0155, que vem DEPOIS da varredura, no fim do arquivo. Um bloco único
--- quebraria uma das duas coisas: colado aqui, o `alter table
--- public.platform_branding` rodaria sobre tabela inexistente e o `install.sh`
--- (que usa `ON_ERROR_STOP=1`) abortaria a instalação inteira; colado no fim, as
--- duas funções abaixo nasceriam com EXECUTE para `anon` em todo clone que
--- ATUALIZA, que é o buraco que a varredura existe para fechar.
---
--- Então: FUNÇÕES aqui (antes da varredura), BUCKET e COLUNA no fim do arquivo
--- (depois da 0155). Os dois blocos são idempotentes e independentes na ordem —
--- nenhuma das funções abaixo lê `platform_branding`.
---
--- ─── Por que uma função PRÓPRIA para o logo ─────────────────────────────────
---
--- `fn_definir_marca_da_organizacao` (0157) faz `jsonb_set(settings, '{branding}',
--- p_marca)` — substitui o objeto INTEIRO. Gravar o logo por ela faria "salvar o
--- nome" apagar o logo, em silêncio, com a tela dizendo "salvo". Duas escritas
--- independentes precisam de duas funções que façam merge cada uma no seu campo.
---
--- ─── E por que a 0157 é RECRIADA aqui (forward-fix) ─────────────────────────
---
--- Pelo mesmo motivo, de volta: ela precisa PRESERVAR `logo_path` ao substituir o
--- objeto. Sem isso, a ordem natural de quem configura a marca ("sobe o logo,
--- depois troca o nome") perde o logo.
---
--- Idempotente: `create or replace function`, revokes e grants declarativos.
+-- ---- Kanban e contagens do inbox sem função por linha (migration 0208) ----
+-- Espelho idempotente da migration 0208; racional completo no arquivo da migration.
+-- Depende de fn_user_conv_scopes() (0207), definida no bloco acima. Entra ANTES da VARREDURA anon.
 
-create or replace function public.fn_definir_logo_da_organizacao(
-  p_org   uuid,
-  p_actor uuid,
-  p_path  text
-) returns integer
-    language plpgsql
-    volatile
-    security definer
-    set search_path to 'public', 'pg_temp'
+drop policy if exists "crm_leads_select" on public.crm_leads;
+create policy "crm_leads_select" on public.crm_leads
+  for select using (
+    (select public.fn_is_platform_admin())
+    or organization_id in (
+      select s.organization_id from public.fn_user_conv_scopes() s
+       where s.role in ('viewer', 'manager', 'admin') or s.visibility = 'all'
+    )
+    or (
+      owner_user_id = (select auth.uid())
+      and organization_id in (select s.organization_id from public.fn_user_conv_scopes() s)
+    )
+    or (
+      owner_user_id is null
+      and organization_id in (
+        select s.organization_id from public.fn_user_conv_scopes() s
+         where s.visibility = 'own_and_unassigned'
+      )
+    )
+  );
+
+create or replace function public.fn_conversation_counts(
+  p_org uuid,
+  p_channel_session_id uuid,
+  p_terminal_statuses text[]
+)
+returns table (unassigned bigint, mine bigint, total bigint)
+language sql
+stable
+security invoker
+set search_path to 'public'
 as $$
-declare
-  v_linhas integer;
-  v_path   text;
-begin
-  if p_org is null or p_actor is null then
-    raise exception 'logo_da_organizacao_argumento_nulo'
-      using errcode = '22023';
-  end if;
-
-  v_path := nullif(btrim(coalesce(p_path, '')), '');
-
-  -- O PREFIXO ASSEVERADO DENTRO DO BANCO — o gate que sobrevive ao segundo
-  -- chamador. A rota monta o caminho a partir da organização resolvida do
-  -- cookie, mas "a rota monta certo" é promessa de UM chamador. Sem esta linha,
-  -- um caminho de outro escopo (o `platform/...` que qualquer pessoa lê no HTML
-  -- da tela de login) entraria como logo da organização — e o delete-on-replace
-  -- da rota, rodando como `service_role`, apagaria o logo da instalação inteira
-  -- na troca seguinte.
-  if v_path is not null
-     and v_path !~ ('^' || p_org::text || '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$')
-  then
-    raise exception 'logo_da_organizacao_caminho_fora_do_escopo'
-      using errcode = '22023';
-  end if;
-
-  if not exists (
-       select 1 from public.user_organizations uo
-        where uo.user_id = p_actor
-          and uo.organization_id = p_org
-          and uo.role = 'admin'
-          and uo.revoked_at is null
-     )
-     and not exists (
-       select 1 from public.platform_admins pa
-        where pa.user_id = p_actor
-          and pa.revoked_at is null
-     )
-  then
-    raise exception 'logo_da_organizacao_sem_permissao'
-      using errcode = '42501';
-  end if;
-
-  -- Merge no CAMPO. `jsonb_set` direto em '{branding,logo_path}' NÃO serviria:
-  -- com `branding` ausente, `create_missing` só cria a ÚLTIMA chave e o caminho
-  -- intermediário faltando devolve o jsonb original intocado — silenciosamente.
-  update public.organizations o
-     set settings = case
-           when v_path is null
-             then jsonb_set(
-                    coalesce(o.settings, '{}'::jsonb), '{branding}',
-                    coalesce(o.settings -> 'branding', '{}'::jsonb) - 'logo_path', true)
-           else jsonb_set(
-                    coalesce(o.settings, '{}'::jsonb), '{branding}',
-                    coalesce(o.settings -> 'branding', '{}'::jsonb)
-                      || jsonb_build_object('logo_path', v_path), true)
-         end
-   where o.id = p_org;
-
-  get diagnostics v_linhas = row_count;
-  return v_linhas;
-end;
+  select
+    count(*) filter (where c.assigned_to_user_id is null and c.status = 'open'),
+    count(*) filter (where c.assigned_to_user_id = auth.uid()
+                       and not (c.status = any (p_terminal_statuses))),
+    count(*)
+  from public.conversations c
+  where c.organization_id = p_org
+    and (p_channel_session_id is null or c.channel_session_id = p_channel_session_id);
 $$;
 
-comment on function public.fn_definir_logo_da_organizacao(uuid, uuid, text) is
-  'Grava (ou apaga) organizations.settings.branding.logo_path com merge no CAMPO — não toca em app_name, accent_hex nem nas demais chaves de settings. Assevera que o caminho começa pelo proprio organization_id: caminho de outro escopo levanta 22023. Papel insuficiente levanta 42501. Devolve linhas afetadas: 0 = a organização não existe. Chamador: app/api/v1/marca/logo/route.ts.';
-
--- ── O FORWARD-FIX DA 0157 ───────────────────────────────────────────────────
---
--- As três linhas de `logo_path` no `case` abaixo são a razão de a 0157 aparecer
--- de novo. Sem elas, salvar nome/cor pela tela apaga o logo da organização, em
--- silêncio. Vigiado por `tests/invariants/marca-logo.test.ts`.
-
-create or replace function public.fn_definir_marca_da_organizacao(
-  p_org   uuid,
-  p_actor uuid,
-  p_marca jsonb
-) returns integer
-    language plpgsql
-    volatile
-    security definer
-    set search_path to 'public', 'pg_temp'
-as $$
-declare
-  v_linhas integer;
-  v_hex    text;
-  v_limpar boolean;
-begin
-  if p_org is null or p_actor is null then
-    raise exception 'marca_da_organizacao_argumento_nulo'
-      using errcode = '22023';
-  end if;
-
-  v_limpar := p_marca is null or jsonb_typeof(p_marca) = 'null';
-
-  if not v_limpar and jsonb_typeof(p_marca) <> 'object' then
-    raise exception 'marca_da_organizacao_forma_invalida: %', jsonb_typeof(p_marca)
-      using errcode = '22023';
-  end if;
-
-  v_hex := nullif(p_marca ->> 'accent_hex', '');
-  if v_hex is not null and v_hex !~ '^#[0-9a-f]{6}$' then
-    raise exception 'marca_da_organizacao_accent_hex_invalido'
-      using errcode = '22023';
-  end if;
-
-  if not exists (
-       select 1 from public.user_organizations uo
-        where uo.user_id = p_actor
-          and uo.organization_id = p_org
-          and uo.role = 'admin'
-          and uo.revoked_at is null
-     )
-     and not exists (
-       select 1 from public.platform_admins pa
-        where pa.user_id = p_actor
-          and pa.revoked_at is null
-     )
-  then
-    raise exception 'marca_da_organizacao_sem_permissao'
-      using errcode = '42501';
-  end if;
-
-  update public.organizations o
-     set settings = case
-           -- "Limpar" com logo gravado NÃO apaga o logo: o campo tem controle
-           -- próprio na tela, e limpar nome+cor responde a OUTRA pergunta.
-           when v_limpar and coalesce(o.settings #>> '{branding,logo_path}', '') = ''
-             then coalesce(o.settings, '{}'::jsonb) - 'branding'
-           when v_limpar
-             then jsonb_set(
-                    coalesce(o.settings, '{}'::jsonb), '{branding}',
-                    jsonb_build_object('logo_path', o.settings #> '{branding,logo_path}'), true)
-           -- `p_marca || preservado`: o lado DIREITO vence em `||`, então o
-           -- `logo_path` gravado sobrevive à substituição do objeto.
-           -- `jsonb_strip_nulls` SÓ no fragmento preservado — nunca em `p_marca`,
-           -- cujo `app_name: null` é um valor com significado.
-           else jsonb_set(
-                    coalesce(o.settings, '{}'::jsonb), '{branding}',
-                    p_marca || jsonb_strip_nulls(
-                      jsonb_build_object('logo_path', o.settings #> '{branding,logo_path}')), true)
-         end
-   where o.id = p_org;
-
-  get diagnostics v_linhas = row_count;
-  return v_linhas;
-end;
-$$;
-
-comment on function public.fn_definir_marca_da_organizacao(uuid, uuid, jsonb) is
-  'Grava organizations.settings.branding com merge ATÔMICO (jsonb_set), sem tocar nas demais chaves do jsonb (llm, routing, visibility_mode, atrito, ai_dispatch_mode, canonical_conversation_tags, lost_reasons_extra, plan) e PRESERVANDO branding.logo_path, que tem escritor próprio (fn_definir_logo_da_organizacao, migration 0158). Devolve linhas afetadas: 0 = a organização não existe. Papel insuficiente levanta 42501. Chamador: app/actions/settings/updateMarcaDaOrganizacao.ts.';
-
--- OS DOIS REVOKES EM CADA FUNÇÃO (CLAUDE.md, item 9) — origens DISTINTAS de
--- EXECUTE, e tratar uma só deixa a função exposta com o gate verde:
---   (A) `from public`  — o grant que o Postgres dá a PUBLIC ao criar qualquer
---       função; `revoke ... from anon` não o remove.
---   (B) `from anon`    — o grant DIRETO do `ALTER DEFAULT PRIVILEGES ... GRANT
---       ALL ON FUNCTIONS TO anon` (linha ~3972 deste arquivo), que vale para
---       toda função criada DEPOIS dele — isto é, para todo apêndice.
--- `from authenticated` pelo motivo de (B) e mais um: as duas são VOLÁTEIS.
--- Definer volátil alcançável por qualquer usuário logado é escrita cross-tenant.
-revoke execute on function public.fn_definir_logo_da_organizacao(uuid, uuid, text)
-  from public, anon, authenticated;
-grant  execute on function public.fn_definir_logo_da_organizacao(uuid, uuid, text)
-  to service_role;
-
-revoke execute on function public.fn_definir_marca_da_organizacao(uuid, uuid, jsonb)
-  from public, anon, authenticated;
-grant  execute on function public.fn_definir_marca_da_organizacao(uuid, uuid, jsonb)
-  to service_role;
+revoke execute on function public.fn_conversation_counts(uuid, uuid, text[]) from public, anon;
+grant  execute on function public.fn_conversation_counts(uuid, uuid, text[]) to authenticated, service_role;
 
 notify pgrst, 'reload schema';
 
 
--- ---- gasto de IA do mês: uma régua só (migration 0159) ----
+-- ---- Importação de contatos + tags dos contatos (migration 0210) ----
+-- Espelho idempotente da migration 0210 (create or replace); racional completo no arquivo da migration.
+-- Entra ANTES da VARREDURA anon.
+-- 0210 — Importação de contatos por planilha + lista de tags dos contatos.
 --
--- O NÚMERO EXIBIDO PASSA A SER O NÚMERO QUE DECIDE.
+-- POR QUÊ: campanhas pela API oficial para clientes da base que ainda não estão
+-- no CRM (B'Laser, 2026-11-02). A campanha por tag já lê `contacts.tags`
+-- (`lib/campaigns/audience.ts`), então o que falta é pôr a base no CRM com tag —
+-- SEM criar lead no Kanban: importar contato não é abrir demanda.
 --
--- Antes desta função havia duas contagens de gasto no produto e elas divergiam:
+-- ─── fn_importar_contatos ────────────────────────────────────────────────────
+-- Uma leitura+escrita por lote (até 500 linhas), em vez de 500 idas ao banco.
+-- `security invoker`: roda com o JWT de quem importa, e a RLS de `contacts`
+-- (tenant_isolation_contacts_all) continua barrando outra organização mesmo que
+-- `p_org` viesse errado. O papel mínimo (manager) é conferido na rota.
 --
---   * a query inline de `assertBudget` (`lib/agent-engine/edge/llm/run-model-call.ts`),
---     que soma `llm_calls` do mês corrente — é ela que barrava a chamada;
---   * `ai_budgets.current_month_consumed_cents`, que é o que a TELA mostra — um
---     contador materializado pelo gatilho `fn_update_budget_consumption`, que soma
---     `NEW.cost_cents` SEM olhar a data e nunca zera (o `runBudgetReset` jamais foi
---     agendado). O único recomputo em produção é o apêndice da 0140, que só roda
---     no `install.sh`/`update.sh` — numa instalação que não atualiza há três meses,
---     o card compara três meses de gasto contra um teto MENSAL.
+-- Regras, todas no sentido de NÃO estragar dado existente:
+--   - a pessoa é achada pelo telefone em QUALQUER variante do 9º dígito
+--     (`variantes`, calculadas por `phoneLookupVariants` no TypeScript) — o
+--     WhatsApp grava muito celular sem o 9, e sem isto a base viraria duplicata;
+--   - contato existente: tags SOMADAS (nunca trocadas); nome só preenchido se
+--     vazio (ou igual ao telefone, que é o que o CRM grava sem nome); e-mail só
+--     se vazio e livre; `is_blocked` NUNCA mexido — quem pediu para sair continua
+--     fora de toda campanha (`audience.ts` exclui bloqueado);
+--   - consentimento de marketing só é gravado onde não há registro (nem concedido,
+--     nem revogado) — um "não" anterior nunca vira "sim" por importação;
+--   - contato anonimizado (LGPD) é ignorado: não volta a ter dado;
+--   - e-mail que já pertence a outro contato é descartado da linha (o contato
+--     entra sem ele) em vez de derrubar o lote no índice único.
 --
--- Armar uma proteção contra um número que não é o número que decide é pedir para
--- a pessoa proteger-se de uma mentira. Uma régua só, e ela é esta.
---
--- `security invoker`, NÃO `definer`: a função recebe a organização por argumento
--- e não valida membership. Uma definer alcançável por `authenticated` seria
--- leitura de gasto cross-tenant. Quem a chama já tem o `organization_id` de fonte
--- confiável — o `pg.Pool` do engine (dono do schema) e o admin client via
--- PostgREST (`service_role`).
---
--- ⚠️ E POR SER INVOKER ELA DEPENDE INTEIRAMENTE DOS PRÓPRIOS REVOKES: o bloco
--- `VARREDURA anon` logo abaixo percorre só `p.prosecdef`, então ele NÃO cura
--- função invoker. São duas origens distintas de EXECUTE (CLAUDE.md, item 9):
---   (A) o grant que o Postgres dá a PUBLIC ao criar qualquer função — que
---       `revoke ... from anon` não remove;
---   (B) o grant DIRETO a anon do `ALTER DEFAULT PRIVILEGES ... GRANT ALL ON
---       FUNCTIONS TO anon` do corpo deste arquivo (linha ~3972), que vale para
---       toda função criada depois dele (isto é, para todo apêndice) — que
---       `revoke ... from public` não remove.
--- Tratar só uma deixa a função servida como RPC pela anon key, que vai ao browser.
--- `authenticated` sai pelo motivo de (B) e mais um: é ele que carrega o JWT de
--- qualquer pessoa logada, e a organização vem por argumento.
---
--- ⚠️ E ENTRA ANTES DO BLOCO DA VARREDURA anon, que é de propósito o último do
--- arquivo. `tests/unit/varredura-anon-e-o-ultimo-bloco.test.ts` proíbe QUALQUER
--- `create function` ancorado em início de linha depois dele, e o regex não
--- distingue definer de invoker. É a mesma dança em dois blocos que a 0158 teve de
--- fazer: a função aqui, o resto da migration no fim do arquivo.
-create or replace function public.fn_gasto_de_ia_do_mes(p_org uuid)
-returns numeric
-  language sql
-  stable
-  security invoker
-  set search_path to 'public', 'pg_temp'
+-- Nenhum evento por contato de propósito: `contact.tag_added` alimenta o motor de
+-- automações e os webhooks de saída, e uma importação de 5.000 linhas viraria
+-- 5.000 disparos. O registro é o audit `contacts.imported`, um por lote.
+
+create or replace function public.fn_importar_contatos(
+  p_org uuid,
+  p_linhas jsonb,
+  p_tags text[],
+  p_consentir boolean,
+  p_origem jsonb
+)
+returns table (linha int, resultado text, motivo text, contact_id uuid)
+language plpgsql
+security invoker
+set search_path = public, pg_temp
 as $$
-  select coalesce(sum(cost_cents), 0)::numeric
-    from public.llm_calls
-   where organization_id = p_org
-     and created_at >= date_trunc('month', now());
+declare
+  r jsonb;
+  v_agora timestamptz := now();
+  v_tags text[];
+  v_variantes text[];
+  v_nome text;
+  v_email text;
+  v_existente record;
+  v_consent_marketing jsonb := jsonb_build_object(
+    'granted_at', v_agora, 'source', 'import', 'version', null
+  );
+begin
+  for r in select value from jsonb_array_elements(coalesce(p_linhas, '[]'::jsonb)) loop
+    linha := (r->>'linha')::int;
+    resultado := null;
+    motivo := null;
+    contact_id := null;
+
+    v_variantes := array(select jsonb_array_elements_text(coalesce(r->'variantes', '[]'::jsonb)));
+    v_nome := nullif(btrim(coalesce(r->>'nome', '')), '');
+    v_email := nullif(btrim(coalesce(r->>'email', '')), '');
+    v_tags := array(
+      select distinct t
+        from unnest(
+          coalesce(p_tags, '{}'::text[])
+          || array(select jsonb_array_elements_text(coalesce(r->'tags', '[]'::jsonb)))
+        ) as t
+       where btrim(t) <> ''
+    );
+
+    if r->>'telefone' is null or cardinality(v_variantes) = 0 then
+      resultado := 'ignorado';
+      motivo := 'telefone_invalido';
+      return next;
+      continue;
+    end if;
+
+    -- E-mail de outra pessoa não entra: o índice único derrubaria a linha.
+    if v_email is not null and exists (
+      select 1 from public.contacts c
+       where c.organization_id = p_org
+         and c.is_merged_into is null
+         and c.email_normalized = lower(v_email)
+         and not (c.phone_number = any (v_variantes))
+    ) then
+      v_email := null;
+    end if;
+
+    select c.id, c.is_anonymized, c.is_blocked, c.phone_number, c.name, c.display_name, c.email, c.consent
+      into v_existente
+      from public.contacts c
+     where c.organization_id = p_org
+       and c.is_merged_into is null
+       and c.phone_number = any (v_variantes)
+     order by (c.phone_number = r->>'telefone') desc, c.created_at
+     limit 1;
+
+    if found then
+      contact_id := v_existente.id;
+      if coalesce(v_existente.is_anonymized, false) then
+        resultado := 'ignorado';
+        motivo := 'anonimizado';
+        return next;
+        continue;
+      end if;
+
+      update public.contacts c
+         set tags = array(select distinct t from unnest(coalesce(c.tags, '{}'::text[]) || v_tags) as t),
+             display_name = case
+               when nullif(btrim(coalesce(c.display_name, '')), '') is null then coalesce(v_nome, c.display_name)
+               else c.display_name end,
+             name = case
+               when nullif(btrim(coalesce(c.name, '')), '') is null or c.name = c.phone_number then coalesce(v_nome, c.name)
+               else c.name end,
+             email = case when c.email is null then v_email else c.email end,
+             consent = case
+               when p_consentir
+                and coalesce(c.consent->'marketing'->>'granted_at', '') = ''
+                and coalesce(c.consent->'marketing'->>'revoked_at', '') = ''
+               then coalesce(c.consent, '{}'::jsonb) || jsonb_build_object('marketing', v_consent_marketing)
+               else c.consent end,
+             updated_at = v_agora
+       where c.id = v_existente.id;
+
+      resultado := 'atualizado';
+      -- Avisado à tela: está no CRM com a tag, mas campanha nenhuma chega nele.
+      if coalesce(v_existente.is_blocked, false) then motivo := 'bloqueado'; end if;
+      return next;
+      continue;
+    end if;
+
+    begin
+      insert into public.contacts (
+        organization_id, phone_number, name, display_name, email, tags,
+        source, source_metadata, consent, created_by_user_id
+      ) values (
+        p_org, r->>'telefone', v_nome, v_nome, v_email, v_tags,
+        'import', coalesce(p_origem, '{}'::jsonb),
+        case when p_consentir then jsonb_build_object('marketing', v_consent_marketing) else '{}'::jsonb end,
+        auth.uid()
+      )
+      returning id into contact_id;
+      resultado := 'criado';
+    exception when unique_violation then
+      -- Outra importação (ou o WhatsApp) criou o mesmo telefone no meio deste lote.
+      resultado := 'ignorado';
+      motivo := 'duplicado';
+    end;
+    return next;
+  end loop;
+end;
 $$;
 
-comment on function public.fn_gasto_de_ia_do_mes(uuid) is
-  'Gasto de IA da organização no mês corrente, em centavos de DÓLAR (llm_calls.cost_cents vem de pricing.ts, que calcula em USD). É a ÚNICA definição de gasto do produto: o gate a chama dentro de SQL_ORCAMENTO (lib/agent-engine/edge/llm/orcamento.ts), a tela a chama por RPC e o painel de saúde por tenant a chama. O dashboard de plataforma (app/api/v1/admin/dashboard/kpis) AINDA lê ai_budgets.current_month_consumed_cents, um contador acumulado que nada zera, e por isso pode divergir — a divergência está declarada naquele arquivo e o alerta de lá nunca é critical. Query inline de sum(cost_cents) em outro lugar é uma segunda régua, e a segunda régua sempre diverge — vigiado por tests/unit/orcamento-uma-regua-de-gasto.test.ts. security invoker: recebe a organização por argumento e não valida membership, então definer aqui seria leitura cross-tenant.';
+revoke execute on function public.fn_importar_contatos(uuid, jsonb, text[], boolean, jsonb) from public, anon;
+grant  execute on function public.fn_importar_contatos(uuid, jsonb, text[], boolean, jsonb) to authenticated, service_role;
 
-revoke execute on function public.fn_gasto_de_ia_do_mes(uuid)
-  from public, anon, authenticated;
-grant  execute on function public.fn_gasto_de_ia_do_mes(uuid)
-  to service_role;
+-- ─── fn_tags_dos_contatos ────────────────────────────────────────────────────
+-- Todas as tags da organização com quantos contatos têm cada uma. Antes, o filtro
+-- de Contatos montava a lista só com os 50 contatos carregados na tela — tag de
+-- uma base importada não aparecia — e a campanha pedia a tag digitada à mão,
+-- onde "VIP" e "vip" são públicos diferentes. `security invoker`: RLS do chamador.
+create or replace function public.fn_tags_dos_contatos(p_org uuid)
+returns table (tag text, total bigint)
+language sql
+stable
+security invoker
+set search_path = public, pg_temp
+as $$
+  select t as tag, count(*) as total
+    from public.contacts c
+    cross join lateral unnest(c.tags) as t
+   where c.organization_id = p_org
+     and c.is_merged_into is null
+   group by t
+   order by count(*) desc, t;
+$$;
+
+revoke execute on function public.fn_tags_dos_contatos(uuid) from public, anon;
+grant  execute on function public.fn_tags_dos_contatos(uuid) to authenticated, service_role;
 
 notify pgrst, 'reload schema';
 
+
+-- ---- um aviso por paciente e dia (migration 0211) ----
+-- Espelho idempotente da migration 0211; racional completo no arquivo da migration.
+-- Fica ACIMA do bloco VARREDURA anon (cria funções; a varredura só cura o que vem antes dela).
+create or replace function public.fn_grupo_do_agendamento(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_appointment_id uuid
+)
+returns table (
+  id uuid,
+  starts_at timestamptz,
+  status text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id,
+           a.timing_kind,
+           coalesce(a.timing_value, 0) as timing_value
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  fuso as (
+    select coalesce(
+      (select s.default_schedule->>'timezone' from public.calendar_settings s where s.organization_id = p_organization_id),
+      'America/Sao_Paulo'
+    ) as tz
+  ),
+  base as (
+    select c.contact_id, (c.starts_at at time zone f.tz)::date as dia
+      from public.calendar_appointments c
+      cross join fuso f
+     where c.organization_id = p_organization_id and c.id = p_appointment_id
+  )
+  select c.id, c.starts_at, c.status
+    from public.calendar_appointments c
+    cross join fuso f
+    cross join base b
+    cross join minha m
+   where c.organization_id = p_organization_id
+     and c.contact_id = b.contact_id
+     and (c.starts_at at time zone f.tz)::date = b.dia
+     and c.status <> 'cancelled'
+     and (
+       -- automação de UM serviço: só os desse serviço
+       (m.event_type_id is not null and c.event_type_id = m.event_type_id)
+       or
+       -- automação de TODOS os serviços: tudo, menos o serviço que tem automação
+       -- própria ativa no MESMO momento (o específico vence)
+       (
+         m.event_type_id is null
+         and not exists (
+           select 1 from public.whatsapp_template_automations o
+            where o.organization_id = p_organization_id
+              and o.trigger_kind = 'appointment_reminder'
+              and o.status = 'active'
+              and o.event_type_id is not null
+              and o.event_type_id = c.event_type_id
+              and o.timing_kind = m.timing_kind
+              and coalesce(o.timing_value, 0) = m.timing_value
+         )
+       )
+     )
+   order by c.starts_at, c.id;
+$$;
+
+revoke all on function public.fn_grupo_do_agendamento(uuid, uuid, uuid) from public;
+revoke execute on function public.fn_grupo_do_agendamento(uuid, uuid, uuid) from anon, authenticated;
+grant execute on function public.fn_grupo_do_agendamento(uuid, uuid, uuid) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 2. fn_due_appointment_reminders — só o líder de cada grupo
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id,
+           a.timing_kind,
+           coalesce(a.timing_value, 0) as timing_value,
+           (a.confirm_button_text is not null or a.decline_button_text is not null) as pede_confirmacao
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  fuso as (
+    select coalesce(
+      (select s.default_schedule->>'timezone' from public.calendar_settings s where s.organization_id = p_organization_id),
+      'America/Sao_Paulo'
+    ) as tz
+  ),
+  janela as (
+    -- Os agendamentos NÃO cancelados do escopo desta automação, a partir de 1 dia
+    -- atrás (para enxergar o irmão que já começou) até o maior "antes" (7 dias).
+    select c.id, c.contact_id, c.starts_at, c.event_type_id, c.status,
+           (c.starts_at at time zone f.tz)::date as dia
+      from public.calendar_appointments c
+      cross join fuso f
+      cross join minha m
+     where c.organization_id = p_organization_id
+       and c.status <> 'cancelled'
+       and c.starts_at > p_now - interval '1 day'
+       and c.starts_at <= p_now + interval '8 days'
+       and (
+         (m.event_type_id is not null and c.event_type_id = m.event_type_id)
+         or
+         (
+           m.event_type_id is null
+           and not exists (
+             select 1 from public.whatsapp_template_automations o
+              where o.organization_id = p_organization_id
+                and o.trigger_kind = 'appointment_reminder'
+                and o.status = 'active'
+                and o.event_type_id is not null
+                and o.event_type_id = c.event_type_id
+                and o.timing_kind = m.timing_kind
+                and coalesce(o.timing_value, 0) = m.timing_value
+           )
+         )
+       )
+  ),
+  lideres as (
+    -- O líder é o primeiro do dia do paciente. Os outros nunca geram mensagem.
+    select j.*,
+           row_number() over (partition by j.contact_id, j.dia order by j.starts_at, j.id) as posicao
+      from janela j
+  ),
+  candidatos as (
+    select l.id, l.contact_id, l.starts_at
+      from lideres l
+      cross join minha m
+     where l.posicao = 1
+       and l.starts_at > p_now
+       and l.status in ('pending', 'confirmed')
+       -- confirmação só faz sentido para quem ainda não confirmou
+       and (not m.pede_confirmacao or l.status = 'pending')
+  ),
+  devidos as (
+    select k.*,
+           case m.timing_kind
+             when 'hours_before' then k.starts_at - make_interval(hours => m.timing_value)
+             when 'days_before' then
+               (((k.starts_at at time zone f.tz)::date - m.timing_value) + time '08:00') at time zone f.tz
+             else
+               ((k.starts_at at time zone f.tz)::date + time '08:00') at time zone f.tz
+           end as enviar_em
+      from candidatos k
+      cross join minha m
+      cross join fuso f
+  )
+  select
+    (select l.id
+       from public.crm_leads l
+      where l.organization_id = p_organization_id
+        and l.contact_id = d.contact_id
+        and l.status = 'open'
+      order by l.last_activity_at desc nulls last, l.created_at desc
+      limit 1) as lead_id,
+    d.contact_id,
+    d.id as activity_id,
+    d.starts_at as scheduled_at,
+    coalesce(ct.display_name, ct.name, ct.phone_number, 'Sem nome') as display_name
+  from devidos d
+  join public.contacts ct on ct.id = d.contact_id
+  where p_now >= d.enviar_em
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+       where s.automation_id = p_automation_id
+         and (
+           s.occurrence_key = d.id::text
+           -- chave antiga (0169/0199): id da atividade `meeting_scheduled` deste compromisso
+           or s.occurrence_key in (
+             select act.id::text
+               from public.crm_lead_activities act
+              where act.organization_id = p_organization_id
+                and act.source_module = 'agenda.agendamentos'
+                and act.source_id::text = d.id::text
+           )
+         )
+    );
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon, authenticated;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- fn_due_appointment_reminders sem varredura por envio (migration 0212) ----
+-- Espelho idempotente da migration 0212; racional (timeout de 8 s do PostgREST) no arquivo dela.
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id,
+           a.timing_kind,
+           coalesce(a.timing_value, 0) as timing_value,
+           (a.confirm_button_text is not null or a.decline_button_text is not null) as pede_confirmacao
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  fuso as (
+    select coalesce(
+      (select s.default_schedule->>'timezone' from public.calendar_settings s where s.organization_id = p_organization_id),
+      'America/Sao_Paulo'
+    ) as tz
+  ),
+  janela as (
+    -- Os agendamentos NÃO cancelados do escopo desta automação, a partir de 1 dia
+    -- atrás (para enxergar o irmão que já começou) até o maior "antes" (7 dias).
+    select c.id, c.contact_id, c.starts_at, c.event_type_id, c.status,
+           (c.starts_at at time zone f.tz)::date as dia
+      from public.calendar_appointments c
+      cross join fuso f
+      cross join minha m
+     where c.organization_id = p_organization_id
+       and c.status <> 'cancelled'
+       and c.starts_at > p_now - interval '1 day'
+       and c.starts_at <= p_now + interval '8 days'
+       and (
+         (m.event_type_id is not null and c.event_type_id = m.event_type_id)
+         or
+         (
+           m.event_type_id is null
+           and not exists (
+             select 1 from public.whatsapp_template_automations o
+              where o.organization_id = p_organization_id
+                and o.trigger_kind = 'appointment_reminder'
+                and o.status = 'active'
+                and o.event_type_id is not null
+                and o.event_type_id = c.event_type_id
+                and o.timing_kind = m.timing_kind
+                and coalesce(o.timing_value, 0) = m.timing_value
+           )
+         )
+       )
+  ),
+  lideres as (
+    -- O líder é o primeiro do dia do paciente. Os outros nunca geram mensagem.
+    select j.*,
+           row_number() over (partition by j.contact_id, j.dia order by j.starts_at, j.id) as posicao
+      from janela j
+  ),
+  candidatos as (
+    select l.id, l.contact_id, l.starts_at
+      from lideres l
+      cross join minha m
+     where l.posicao = 1
+       and l.starts_at > p_now
+       and l.status in ('pending', 'confirmed')
+       -- confirmação só faz sentido para quem ainda não confirmou
+       and (not m.pede_confirmacao or l.status = 'pending')
+  ),
+  devidos as (
+    select k.*,
+           case m.timing_kind
+             when 'hours_before' then k.starts_at - make_interval(hours => m.timing_value)
+             when 'days_before' then
+               (((k.starts_at at time zone f.tz)::date - m.timing_value) + time '08:00') at time zone f.tz
+             else
+               ((k.starts_at at time zone f.tz)::date + time '08:00') at time zone f.tz
+           end as enviar_em
+      from candidatos k
+      cross join minha m
+      cross join fuso f
+  ),
+  chaves_enviadas as (
+    -- Tudo o que esta automação já mandou (chave nova: id do compromisso).
+    select s.occurrence_key as chave
+      from public.whatsapp_template_automation_sends s
+     where s.automation_id = p_automation_id
+  ),
+  chaves_antigas as (
+    -- Chave antiga (0169/0199): o envio gravou o id da atividade `meeting_scheduled`;
+    -- o compromisso correspondente é `source_id`. Calculado uma vez, só para os
+    -- envios que existem — não uma vez por candidato.
+    select act.source_id::text as chave
+      from public.crm_lead_activities act
+      join chaves_enviadas e on e.chave = act.id::text
+     where act.organization_id = p_organization_id
+       and act.source_module = 'agenda.agendamentos'
+  )
+  select
+    (select l.id
+       from public.crm_leads l
+      where l.organization_id = p_organization_id
+        and l.contact_id = d.contact_id
+        and l.status = 'open'
+      order by l.last_activity_at desc nulls last, l.created_at desc
+      limit 1) as lead_id,
+    d.contact_id,
+    d.id as activity_id,
+    d.starts_at as scheduled_at,
+    coalesce(ct.display_name, ct.name, ct.phone_number, 'Sem nome') as display_name
+  from devidos d
+  join public.contacts ct on ct.id = d.contact_id
+  where p_now >= d.enviar_em
+    and not exists (select 1 from chaves_enviadas e where e.chave = d.id::text)
+    and not exists (select 1 from chaves_antigas a where a.chave = d.id::text);
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon, authenticated;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- aviso "dias antes" nunca no domingo (migration 0213) ----
+-- Espelho idempotente da migration 0213; racional (agenda de segunda confirmada no sábado) no arquivo dela.
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id,
+           a.timing_kind,
+           coalesce(a.timing_value, 0) as timing_value,
+           (a.confirm_button_text is not null or a.decline_button_text is not null) as pede_confirmacao
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  fuso as (
+    select coalesce(
+      (select s.default_schedule->>'timezone' from public.calendar_settings s where s.organization_id = p_organization_id),
+      'America/Sao_Paulo'
+    ) as tz
+  ),
+  janela as (
+    -- Os agendamentos NÃO cancelados do escopo desta automação, a partir de 1 dia
+    -- atrás (para enxergar o irmão que já começou) até o maior "antes" (7 dias).
+    select c.id, c.contact_id, c.starts_at, c.event_type_id, c.status,
+           (c.starts_at at time zone f.tz)::date as dia
+      from public.calendar_appointments c
+      cross join fuso f
+      cross join minha m
+     where c.organization_id = p_organization_id
+       and c.status <> 'cancelled'
+       and c.starts_at > p_now - interval '1 day'
+       and c.starts_at <= p_now + interval '8 days'
+       and (
+         (m.event_type_id is not null and c.event_type_id = m.event_type_id)
+         or
+         (
+           m.event_type_id is null
+           and not exists (
+             select 1 from public.whatsapp_template_automations o
+              where o.organization_id = p_organization_id
+                and o.trigger_kind = 'appointment_reminder'
+                and o.status = 'active'
+                and o.event_type_id is not null
+                and o.event_type_id = c.event_type_id
+                and o.timing_kind = m.timing_kind
+                and coalesce(o.timing_value, 0) = m.timing_value
+           )
+         )
+       )
+  ),
+  lideres as (
+    -- O líder é o primeiro do dia do paciente. Os outros nunca geram mensagem.
+    select j.*,
+           row_number() over (partition by j.contact_id, j.dia order by j.starts_at, j.id) as posicao
+      from janela j
+  ),
+  candidatos as (
+    select l.id, l.contact_id, l.starts_at
+      from lideres l
+      cross join minha m
+     where l.posicao = 1
+       and l.starts_at > p_now
+       and l.status in ('pending', 'confirmed')
+       -- confirmação só faz sentido para quem ainda não confirmou
+       and (not m.pede_confirmacao or l.status = 'pending')
+  ),
+  devidos as (
+    select k.*,
+           case m.timing_kind
+             when 'hours_before' then k.starts_at - make_interval(hours => m.timing_value)
+             when 'days_before' then
+               -- Nunca no domingo: se o dia do aviso cair num domingo, vai para o sábado
+               -- (agenda de segunda confirmada no sábado). Domingo = dow 0.
+               (((k.starts_at at time zone f.tz)::date - m.timing_value
+                 - case when extract(dow from ((k.starts_at at time zone f.tz)::date - m.timing_value)) = 0
+                        then 1 else 0 end)
+                 + time '08:00') at time zone f.tz
+             else
+               ((k.starts_at at time zone f.tz)::date + time '08:00') at time zone f.tz
+           end as enviar_em
+      from candidatos k
+      cross join minha m
+      cross join fuso f
+  ),
+  chaves_enviadas as (
+    -- Tudo o que esta automação já mandou (chave nova: id do compromisso).
+    select s.occurrence_key as chave
+      from public.whatsapp_template_automation_sends s
+     where s.automation_id = p_automation_id
+  ),
+  chaves_antigas as (
+    -- Chave antiga (0169/0199): o envio gravou o id da atividade `meeting_scheduled`;
+    -- o compromisso correspondente é `source_id`. Calculado uma vez, só para os
+    -- envios que existem — não uma vez por candidato.
+    select act.source_id::text as chave
+      from public.crm_lead_activities act
+      join chaves_enviadas e on e.chave = act.id::text
+     where act.organization_id = p_organization_id
+       and act.source_module = 'agenda.agendamentos'
+  )
+  select
+    (select l.id
+       from public.crm_leads l
+      where l.organization_id = p_organization_id
+        and l.contact_id = d.contact_id
+        and l.status = 'open'
+      order by l.last_activity_at desc nulls last, l.created_at desc
+      limit 1) as lead_id,
+    d.contact_id,
+    d.id as activity_id,
+    d.starts_at as scheduled_at,
+    coalesce(ct.display_name, ct.name, ct.phone_number, 'Sem nome') as display_name
+  from devidos d
+  join public.contacts ct on ct.id = d.contact_id
+  where p_now >= d.enviar_em
+    and not exists (select 1 from chaves_enviadas e where e.chave = d.id::text)
+    and not exists (select 1 from chaves_antigas a where a.chave = d.id::text);
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon, authenticated;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
+
+notify pgrst, 'reload schema';
+
+-- ---- link da campanha: função do clique (migration 0216) ----
+-- Espelho idempotente da migration 0216. Fica ANTES da varredura de anon (é função);
+-- a tabela vem no fim do apêndice, depois de whatsapp_campaigns (0167).
+-- Conta o clique e devolve o destino, numa ida só e sem corrida entre cliques.
+-- `null` = código desconhecido. plpgsql (não sql) porque o corpo só é resolvido na
+-- execução: no baseline a função vem antes da tabela (precisa ficar antes da
+-- varredura de anon, e a tabela depende de whatsapp_campaigns, criada depois dela).
+create or replace function public.fn_registrar_clique_do_link(p_codigo text)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_destino text;
+begin
+  update public.whatsapp_campaign_links
+     set cliques = cliques + 1,
+         ultimo_clique_at = now()
+   where codigo = p_codigo
+  returning destino into v_destino;
+  return v_destino;
+end;
+$$;
+
+revoke execute on function public.fn_registrar_clique_do_link(text) from public, anon;
+revoke execute on function public.fn_registrar_clique_do_link(text) from authenticated;
+grant execute on function public.fn_registrar_clique_do_link(text) to service_role;
+
+-- ---- resultado da campanha: função do painel (migration 0218) ----
+-- Espelho idempotente da migration 0218. Fica ANTES da varredura de anon (é função);
+-- as colunas vêm no fim do apêndice, depois de whatsapp_campaigns (0167). plpgsql: o
+-- corpo só é resolvido na execução, e as tabelas de campanha são criadas depois daqui.
+create or replace function public.fn_resultado_da_campanha(
+  p_org uuid,
+  p_campaign uuid,
+  p_desde timestamptz default null
+)
+returns jsonb
+language plpgsql
+stable
+set search_path = public
+as $$
+declare
+  v_resultado jsonb;
+begin
+  with env as (
+    select r.status as r_status,
+           r.error_message,
+           r.sent_at,
+           r.contact_id,
+           m.status as m_status,
+           m.conversation_id,
+           m.metadata
+      from public.whatsapp_campaign_recipients r
+      left join public.messages m
+        on m.organization_id = r.organization_id
+       and m.external_id = r.external_id
+     where r.campaign_id = p_campaign
+       and r.organization_id = p_org
+       and (p_desde is null or r.sent_at >= p_desde)
+  ),
+  marcado as (
+    select e.*,
+           case
+             when e.r_status = 'failed' then
+               coalesce(
+                 substring(e.error_message from '^meta_([0-9]+)'),
+                 case when e.error_message like 'template_not_approved%' then 'modelo_nao_aprovado' end,
+                 'outro'
+               )
+             when e.r_status = 'sent' and e.m_status = 'failed' then
+               coalesce(e.metadata->>'failure_code', 'outro')
+           end as codigo_falha,
+           (e.r_status = 'sent' and exists (
+              select 1 from public.messages i
+               where i.conversation_id = e.conversation_id
+                 and i.direction = 'inbound'
+                 and i.sent_at >= e.sent_at
+                 and i.sent_at < e.sent_at + interval '72 hours'
+           )) as respondeu,
+           (e.r_status = 'sent' and exists (
+              select 1 from public.contacts c
+               where c.id = e.contact_id
+                 and c.is_blocked
+                 and c.blocked_reason = 'stop_keyword'
+                 and c.blocked_at >= e.sent_at
+                 and c.blocked_at < e.sent_at + interval '72 hours'
+           )) as saiu
+      from env e
+  )
+  select jsonb_build_object(
+           'total', count(*),
+           'pendentes', count(*) filter (where r_status in ('pending', 'sending')),
+           'aceitas', count(*) filter (where r_status = 'sent'),
+           'entregues', count(*) filter (where r_status = 'sent' and m_status in ('delivered', 'read')),
+           'lidas', count(*) filter (where r_status = 'sent' and m_status = 'read'),
+           'respostas', count(*) filter (where respondeu),
+           'saidas', count(*) filter (where saiu),
+           'falhas', count(*) filter (where codigo_falha is not null),
+           'falhas_por_codigo', coalesce(
+             (select jsonb_object_agg(codigo_falha, n)
+                from (select codigo_falha, count(*) as n
+                        from marcado
+                       where codigo_falha is not null
+                       group by codigo_falha) f),
+             '{}'::jsonb)
+         )
+    into v_resultado
+    from marcado;
+  return v_resultado;
+end;
+$$;
+
+revoke execute on function public.fn_resultado_da_campanha(uuid, uuid, timestamptz) from public, anon;
+revoke execute on function public.fn_resultado_da_campanha(uuid, uuid, timestamptz) from authenticated;
+grant execute on function public.fn_resultado_da_campanha(uuid, uuid, timestamptz) to service_role;
+
+-- ---- confirmação de agendamento: dedup só pelo envio (migrations 0219 + 0221) ----
+-- Espelho idempotente. Fica ANTES da varredura de anon (são funções). A 0219 (CTEs
+-- `materialized`, ainda lendo crm_lead_activities) foi substituída pela 0221 no
+-- mesmo dia, então o baseline leva só a versão final: a consulta de devidos olha
+-- SÓ whatsapp_template_automation_sends, e os envios de chave antiga ganham o
+-- appointment_id pelo vínculo abaixo (chamado no fim do apêndice, depois do índice).
+create or replace function public.fn_vincular_envios_antigos_ao_compromisso()
+returns integer
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_a integer;
+  v_b integer;
+begin
+  update public.whatsapp_template_automation_sends s
+     set appointment_id = act.source_id
+    from public.crm_lead_activities act
+   where s.appointment_id is null
+     and s.occurrence_key ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     and act.id = s.occurrence_key::uuid
+     and act.organization_id = s.organization_id
+     and act.source_module = 'agenda.agendamentos'
+     and act.source_id is not null
+     and exists (select 1 from public.calendar_appointments c where c.id = act.source_id);
+  get diagnostics v_a = row_count;
+
+  update public.whatsapp_template_automation_sends s
+     set appointment_id = c.id
+    from public.calendar_appointments c
+   where s.appointment_id is null
+     and s.occurrence_key ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+     and c.id = s.occurrence_key::uuid
+     and c.organization_id = s.organization_id;
+  get diagnostics v_b = row_count;
+
+  return v_a + v_b;
+end;
+$$;
+
+revoke all on function public.fn_vincular_envios_antigos_ao_compromisso() from public;
+revoke execute on function public.fn_vincular_envios_antigos_ao_compromisso() from anon, authenticated;
+grant execute on function public.fn_vincular_envios_antigos_ao_compromisso() to service_role;
+
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id,
+           a.timing_kind,
+           coalesce(a.timing_value, 0) as timing_value,
+           (a.confirm_button_text is not null or a.decline_button_text is not null) as pede_confirmacao
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  fuso as (
+    select coalesce(
+      (select s.default_schedule->>'timezone' from public.calendar_settings s where s.organization_id = p_organization_id),
+      'America/Sao_Paulo'
+    ) as tz
+  ),
+  janela as (
+    -- Os agendamentos NÃO cancelados do escopo desta automação, a partir de 1 dia
+    -- atrás (para enxergar o irmão que já começou) até o maior "antes" (7 dias).
+    select c.id, c.contact_id, c.starts_at, c.event_type_id, c.status,
+           (c.starts_at at time zone f.tz)::date as dia
+      from public.calendar_appointments c
+      cross join fuso f
+      cross join minha m
+     where c.organization_id = p_organization_id
+       and c.status <> 'cancelled'
+       and c.starts_at > p_now - interval '1 day'
+       and c.starts_at <= p_now + interval '8 days'
+       and (
+         (m.event_type_id is not null and c.event_type_id = m.event_type_id)
+         or
+         (
+           m.event_type_id is null
+           and not exists (
+             select 1 from public.whatsapp_template_automations o
+              where o.organization_id = p_organization_id
+                and o.trigger_kind = 'appointment_reminder'
+                and o.status = 'active'
+                and o.event_type_id is not null
+                and o.event_type_id = c.event_type_id
+                and o.timing_kind = m.timing_kind
+                and coalesce(o.timing_value, 0) = m.timing_value
+           )
+         )
+       )
+  ),
+  lideres as (
+    -- O líder é o primeiro do dia do paciente. Os outros nunca geram mensagem.
+    select j.*,
+           row_number() over (partition by j.contact_id, j.dia order by j.starts_at, j.id) as posicao
+      from janela j
+  ),
+  candidatos as (
+    select l.id, l.contact_id, l.starts_at
+      from lideres l
+      cross join minha m
+      cross join fuso f
+     where l.posicao = 1
+       -- "N dias antes" só vale para consulta em dia FUTURO. Agendamento feito (ou remarcado)
+       -- para hoje já é conversa direta com a paciente: "confirme sua consulta" não faz sentido
+       -- e antes saía na hora, porque o horário de envio (08:00 de ontem) já tinha passado.
+       and (m.timing_kind <> 'days_before'
+            or (l.starts_at at time zone f.tz)::date > (p_now at time zone f.tz)::date)
+       and l.starts_at > p_now
+       and l.status in ('pending', 'confirmed')
+       -- confirmação só faz sentido para quem ainda não confirmou
+       and (not m.pede_confirmacao or l.status = 'pending')
+  ),
+  devidos as (
+    select k.*,
+           case m.timing_kind
+             when 'hours_before' then k.starts_at - make_interval(hours => m.timing_value)
+             when 'days_before' then
+               -- Nunca no domingo: se o dia do aviso cair num domingo, vai para o sábado
+               -- (agenda de segunda confirmada no sábado). Domingo = dow 0.
+               (((k.starts_at at time zone f.tz)::date - m.timing_value
+                 - case when extract(dow from ((k.starts_at at time zone f.tz)::date - m.timing_value)) = 0
+                        then 1 else 0 end)
+                 + time '08:00') at time zone f.tz
+             else
+               ((k.starts_at at time zone f.tz)::date + time '08:00') at time zone f.tz
+           end as enviar_em
+      from candidatos k
+      cross join minha m
+      cross join fuso f
+  )
+  select
+    (select l.id
+       from public.crm_leads l
+      where l.organization_id = p_organization_id
+        and l.contact_id = d.contact_id
+        and l.status = 'open'
+      order by l.last_activity_at desc nulls last, l.created_at desc
+      limit 1) as lead_id,
+    d.contact_id,
+    d.id as activity_id,
+    d.starts_at as scheduled_at,
+    coalesce(ct.display_name, ct.name, ct.phone_number, 'Sem nome') as display_name
+  from devidos d
+  join public.contacts ct on ct.id = d.contact_id
+  where p_now >= d.enviar_em
+    -- Qualquer linha desta automação para este compromisso encerra a ocorrência:
+    -- 'sending' (reservada), 'sent', 'failed' (não reenvia), 'skipped' (dispensada).
+    -- Duas buscas, cada uma no seu índice; nenhuma lê `crm_lead_activities`.
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+       where s.automation_id = p_automation_id and s.occurrence_key = d.id::text
+    )
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+       where s.automation_id = p_automation_id and s.appointment_id = d.id
+    );
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon, authenticated;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
@@ -13134,360 +18161,492 @@ alter table public.webhook_events_log
     'waha', 'nuvemshop', 'generic', 'meta_cloud', 'zernio'
   ));
 
--- ---- a marca da instalação sai do .env e vai para o banco (migration 0155) ----
---
--- Nome, logo e cor viviam só em `APP_NAME`/`APP_LOGO_URL`/`APP_ACCENT_HEX`:
--- trocar qualquer um exigia SSH na VPS e reiniciar a stack. Para quem compra
--- hospedagem e instala sozinho, isso é o mesmo que não ser configurável.
---
--- O `.env` CONTINUA sendo escrito, e não é redundância: o `agent.sh` do kit, em
--- falha de update, reverte só o `APP_IMAGE` — não o schema, não o `git
--- checkout`. E o `update.sh` aplica ESTE arquivo ANTES de puxar a imagem. Ou
--- seja, o rollback põe código antigo sobre banco novo por construção, e código
--- antigo não conhece esta tabela. Com o `.env` intacto a marca degrada para o
--- valor da instalação em vez de sumir no meio de um rollback.
---
--- ── RLS LIGADA COM ZERO POLICIES + REVOKE EXPLÍCITO ─────────────────────────
---
--- As duas coisas, e nenhuma substitui a outra:
---
---   (1) `enable row level security` sem NENHUMA policy é a forma explícita de
---       dizer "o PostgREST nunca serve isto". A tabela é lida e escrita só
---       server-side, pelo admin client (`service_role`, que é `bypassrls`).
---
---   (2) O `revoke` abaixo é O ANÁLOGO, PARA TABELA, DA REGRA DE `security
---       definer` DO ITEM 9 DO CLAUDE.md — e isso não está documentado em lugar
---       nenhum hoje, e é o furo que a próxima tabela de apêndice repetiria.
---       Este mesmo arquivo traz `ALTER DEFAULT PRIVILEGES ... GRANT ALL ON
---       TABLES TO anon` (linha ~3972) e `... TO authenticated` (~3973), e eles
---       valem para TODA tabela criada DEPOIS deles — isto é, para todo apêndice
---       novo. TABELA NOVA NASCE CONCEDIDA. Foi exatamente assim que nasceu a
---       vulnerabilidade que a 0143 consertou em `org_guardrail_layers` (medido:
---       um `viewer` desligava a camada anti-jailbreak pelo PostgREST — UPDATE 1
---       + INSERT 1), depois de a 0142 ter escrito "nenhuma função nova, então
---       não há grant a revogar": leitura de uma doutrina que fala de FUNÇÃO.
---
---       Aqui revoga-se de `authenticated` também (a 0143 revogou só de `anon`),
---       porque nenhuma tela lê esta tabela pelo client de sessão — quem lê é o
---       `app/layout.tsx`, no servidor. O privilégio é a camada que sobra no dia
---       em que alguém acrescentar "só uma policy de leitura".
---
--- ⚠️ `accent_hex` tem CHECK de REGEX, não de conjunto: ela NÃO entra na lista
--- `PARES` de `tests/invariants/vocabulario-banco-x-typescript.test.ts`, cujo
--- extrator só reconhece `= ANY (ARRAY[...])`. A doutrina "coluna nova com CHECK
--- → uma linha ali" vale para CHECK de CONJUNTO.
---
--- Sem `event_log`: nenhum dos 12 handlers de `lib/event-log/register-handlers.ts`
--- cobriria um tipo `platform_branding.*`, e o drain deixa evento sem handler
--- intocado — a linha nasceria `pending` para sempre em todo clone (anti-pattern
--- nº 3). O registro é `audit()`, com consumidor real.
---
--- Idempotente e auto-curativo: `create table if not exists` + `drop trigger if
--- exists` antes do `create trigger`; grants e revokes são declarativos e podem
--- ser reaplicados. Nenhuma constraint nova sobre dado existente (a tabela nasce
--- vazia), então não há o que deduplicar antes.
+notify pgrst, 'reload schema';
 
-create table if not exists public.platform_branding (
-  id                  smallint primary key default 1,
-  app_name            text,
-  logo_url            text,
-  accent_hex          text,
-  show_powered_by     boolean     not null default true,
-  seeded_from_env     boolean     not null default false,
-  -- Estado, não configuração: é o que torna a falha OBSERVÁVEL (invariante 6 da
-  -- doutrina Sistema Vivo). Sem estas duas, o degrade ("o produto ficou com a
-  -- cor dele") é indistinguível de "a feature nunca foi instalada".
-  fallback_at         timestamptz,
-  fallback_reason     text,
-  updated_at          timestamptz not null default now(),
-  updated_by          uuid,
-  constraint platform_branding_singleton  check (id = 1),
-  constraint platform_branding_accent_hex check (accent_hex is null or accent_hex ~ '^#[0-9a-f]{6}$')
+-- ---- campanhas: disparo de template aprovado pra uma lista de leads/contatos (migration 0167) ----
+-- Ver o cabeçalho da migration 0167 pra contexto completo. Duas tabelas:
+-- `whatsapp_campaigns` (a intenção) e `whatsapp_campaign_recipients` (o
+-- público MATERIALIZADO na criação, não reavaliado a cada tick do
+-- despachante).
+create table if not exists public.whatsapp_campaigns (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  name text not null,
+  channel_session_id uuid not null references public.channel_sessions(id),
+  template_name text not null,
+  template_language text not null,
+  variable_mapping jsonb not null default '{}'::jsonb,
+  audience_filter jsonb not null,
+  status text not null default 'draft',
+  total_recipients integer not null default 0,
+  sent_count integer not null default 0,
+  failed_count integer not null default 0,
+  created_by uuid references auth.users(id),
+  started_at timestamptz,
+  completed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint whatsapp_campaigns_status_check
+    check (status in ('draft', 'queued', 'running', 'paused', 'completed', 'cancelled'))
 );
 
-comment on table public.platform_branding is
-  'Marca da INSTALAÇÃO (login, e-mail, 500) — linha única id=1. Semeada do .env na primeira leitura; para NOME e LOGO o .env continua sendo a rede de segurança de rollback (o agent.sh reverte a imagem, não o banco). Para COR não há rede: APP_ACCENT_HEX nasceu junto com esta tabela e o install.sh não o grava — nenhuma versão que desconheça platform_branding pinta accent. Lida/escrita só server-side (service_role). Ver lib/branding/instalacao.ts.';
+create or replace trigger trg_whatsapp_campaigns_updated_at
+  before update on public.whatsapp_campaigns
+  for each row execute function public.fn_set_updated_at();
 
-comment on column public.platform_branding.seeded_from_env is
-  'true = os valores vieram do .env e ninguém os editou pela tela. A escrita humana zera isto, e é o que impede a semeadura de reescrever o que uma pessoa apagou de propósito.';
+create index if not exists whatsapp_campaigns_org_status_idx
+  on public.whatsapp_campaigns (organization_id, status);
 
-comment on column public.platform_branding.fallback_at is
-  'Quando a cor configurada foi RECUSADA e o produto caiu na cor dele. NULL = nenhuma recusa em vigor.';
+alter table public.whatsapp_campaigns enable row level security;
 
-comment on column public.platform_branding.fallback_reason is
-  'Códigos de recusa (FORMA, nunca o hex da marca). Escrito e limpo por lib/branding/instalacao.ts.';
+drop policy if exists whatsapp_campaigns_select on public.whatsapp_campaigns;
+drop policy if exists whatsapp_campaigns_write on public.whatsapp_campaigns;
 
-alter table public.platform_branding enable row level security;
-
--- ZERO POLICIES, DE PROPÓSITO — ver o bloco acima.
-
-revoke all on public.platform_branding from anon, authenticated;
-grant select, insert, update on public.platform_branding to service_role;
-
-drop trigger if exists trg_platform_branding_touch on public.platform_branding;
-create trigger trg_platform_branding_touch
-  before update on public.platform_branding
-  for each row execute function public.fn_touch_updated_at();
-
-notify pgrst, 'reload schema';
-
-
--- ---- logo da marca: BUCKET e COLUNA (migration 0158) ----
---
--- A segunda metade da 0158. As funções estão ANTES do bloco da VARREDURA anon,
--- e a razão de a migration entrar em dois pedaços está escrita lá: este pedaço
--- depende de `platform_branding`, criada no bloco da 0155, que é o último do
--- arquivo — e aquele pedaço cria função, o que a varredura proíbe depois dela.
---
--- ─── Por que o bucket é PÚBLICO — o primeiro do repositório ─────────────────
---
--- Os quatro que já existiam (`ai-policy`, `lgpd-exports`, `skill-assets`,
--- `whatsapp-media`) nascem `public = false`. Este não, e a razão é medida: o logo
--- é renderizado num `<img>` da tela de LOGIN (`app/(public)/layout.tsx`), servida
--- a quem NÃO tem sessão. URL assinada exige um segredo por requisição e VENCE — a
--- marca da instalação sumiria da fachada no dia do vencimento, sem ninguém tocar
--- em nada, e "o logo sumiu" não apontaria para a causa.
---
--- O que mantém a exceção contida, e o que `tests/invariants/marca-logo.test.ts`
--- mede:
---   * bucket EXCLUSIVO de logo — nada de conversa, export ou base de conhecimento
---     mora aqui, então "público" não vaza histórico de cliente nenhum;
---   * ZERO policy em `storage.objects` para ele. `public = true` no Supabase abre
---     a LEITURA pelo endpoint `/object/public/...`; não abre INSERT nem DELETE,
---     que continuam só pelo `service_role`, pela rota, depois dos gates;
---   * caminho não-enumerável (`<prefixo>/<uuid v4>.<png|jpg>`);
---   * `allowed_mime_types` é BACKSTOP, não a defesa — o Storage compara com o
---     header que QUEM SOBE escolheu. Quem decide é o farejador de bytes em
---     `lib/branding/logo-arquivo.ts`.
---
--- Registrado em `docs/threat-model.md` ao lado da linha de `whatsapp-media`.
---
--- ─── Por que 512 KB ────────────────────────────────────────────────────────
---
--- `next.config.ts` roda com `images.unoptimized` e os dois renders do logo usam
--- `<img>` cru (a URL é de quem hospeda; `next/image` exige allowlist fechada em
--- BUILD e a imagem é pré-buildada). O arquivo vai INTEIRO para o navegador em
--- toda página. E a cota do Supabase é do CLIENTE — 1 GB no plano gratuito,
--- compartilhado com `whatsapp-media`, que não tem poda.
---
--- Idempotente e auto-curativo: `on conflict do update` no bucket (o `update.sh`
--- de um clone precisa CONVERGIR, não só criar), `add column if not exists`, e o
--- BACKFILL vem antes da constraint — o `update.sh` roda SEM `ON_ERROR_STOP`, e
--- uma constraint que estourasse deixaria a coluna sem validação em silêncio.
-
-insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('brand-logos', 'brand-logos', true, 524288, array['image/png', 'image/jpeg'])
-on conflict (id) do update
-  set public             = excluded.public,
-      file_size_limit    = excluded.file_size_limit,
-      allowed_mime_types = excluded.allowed_mime_types;
-
-alter table public.platform_branding
-  add column if not exists logo_path text;
-
-comment on column public.platform_branding.logo_path is
-  'Caminho do arquivo de logo em storage/brand-logos, sempre platform/<uuid>.<png|jpg>. Caminho e NÃO url: a url é função determinística do caminho + host do projeto (DIRC-C), e gravá-la amarraria a marca ao host de hoje. Vence logo_url, que continua como rede de rollback do .env. Escrito por app/api/v1/marca/logo/route.ts.';
-
-update public.platform_branding
-   set logo_path = null
- where logo_path is not null
-   and logo_path !~ '^platform/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$';
-
--- `drop if exists` + `add`, e não `add ... if not exists` (que o Postgres não tem
--- para constraint): é o que torna a REGRA idempotente, e não só a criação.
-alter table public.platform_branding
-  drop constraint if exists platform_branding_logo_path;
-alter table public.platform_branding
-  add constraint platform_branding_logo_path check (
-    logo_path is null
-    or logo_path ~ '^platform/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(png|jpg)$'
+create policy whatsapp_campaigns_select
+  on public.whatsapp_campaigns for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
   );
 
--- ⚠️ CHECK de REGEX, não de conjunto: fica FORA da lista `PARES` de
--- `tests/invariants/vocabulario-banco-x-typescript.test.ts`, cujo extrator só
--- reconhece `= ANY (ARRAY[...])` e estoura sobre regex. Mesma razão de
--- `platform_branding_accent_hex`.
+create policy whatsapp_campaigns_write
+  on public.whatsapp_campaigns
+  using (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+revoke all on public.whatsapp_campaigns from anon;
+
+create table if not exists public.whatsapp_campaign_recipients (
+  id uuid primary key default gen_random_uuid(),
+  campaign_id uuid not null references public.whatsapp_campaigns(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  contact_id uuid not null references public.contacts(id),
+  lead_id uuid references public.crm_leads(id),
+  resolved_values jsonb not null default '{}'::jsonb,
+  status text not null default 'pending',
+  external_id text,
+  error_message text,
+  sent_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint whatsapp_campaign_recipients_status_check
+    check (status in ('pending', 'sending', 'sent', 'failed', 'skipped'))
+);
+
+create index if not exists whatsapp_campaign_recipients_campaign_status_idx
+  on public.whatsapp_campaign_recipients (campaign_id, status);
+
+alter table public.whatsapp_campaign_recipients enable row level security;
+
+drop policy if exists whatsapp_campaign_recipients_select on public.whatsapp_campaign_recipients;
+drop policy if exists whatsapp_campaign_recipients_write on public.whatsapp_campaign_recipients;
+
+create policy whatsapp_campaign_recipients_select
+  on public.whatsapp_campaign_recipients for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+create policy whatsapp_campaign_recipients_write
+  on public.whatsapp_campaign_recipients
+  using (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+revoke all on public.whatsapp_campaign_recipients from anon;
+
+-- ---- meta_templates.channel_session_id backfill (migration 0168) ----
+-- Ver o cabeçalho da migration 0168: coluna existe desde 0154, mas o sync
+-- nunca a preenchia. Idempotente — só toca linha órfã.
+update public.meta_templates mt
+set channel_session_id = cs.id
+from public.channel_sessions cs
+where mt.channel_session_id is null
+  and cs.organization_id = mt.organization_id
+  and cs.meta_waba_id = mt.waba_id;
 
 notify pgrst, 'reload schema';
 
-
--- ---- o teto de IA que vincula (migration 0159) ----
---
--- ⚠️ ESTE BLOCO EXISTE EM DOIS ARQUIVOS, PALAVRA POR PALAVRA:
--- `supabase/migrations/20260814210000_0159_o_teto_que_vincula.sql` (o que o
--- Supabase CLI aplica) e o FIM de `supabase/baseline.sql` (o que o kit self-host
--- aplica, no `install.sh` e no `update.sh`).
--- `tests/unit/migracao-nao-arma-ninguem.test.ts` compara os dois textos: divergir
--- significa que o self-hoster recebe um SQL diferente do que a migration afirma,
--- e é justamente o par que ninguém confere lendo só um dos dois.
-
--- (1) DDL. Idempotente; re-aplicar é no-op. A linha que já existe recebe 'off'
---     pelo próprio ALTER — não há UPDATE nenhum aqui, e é essa ausência que
---     torna impossível esta migration armar alguém.
-alter table public.ai_budgets
-  add column if not exists enforcement_mode text not null default 'off';
-alter table public.ai_budgets
-  add column if not exists enforcement_effective_at timestamptz;
-
-comment on column public.ai_budgets.enforcement_mode is
-  'A INTENÇÃO, declarada por um admin — nunca inferida do valor do teto. off = só acompanhar (a IA nunca para por gasto); avisar = abre budget_warning ao passar do limiar e SEGUE; bloquear = recusa a chamada quando o gasto atinge o teto. Nasce off por DEFAULT do ALTER, e é por isso que ligar o teto no gate não estrangula quem herdou o DEFAULT 5000 de monthly_limit_cents. Escrito só por PATCH /api/v1/ai/budget (admin, auditado); lido por lib/agent-engine/edge/llm/credentials.ts.';
-
-comment on column public.ai_budgets.enforcement_effective_at is
-  'Carência: a partir de quando bloquear passa a valer de fato (now()+72h ao armar pela tela). Nasce NULL, e null <= now() é null — nunca verdadeiro —, então modo bloquear sem esta data ainda não bloqueia. Existe para que armar a proteção não seja um interruptor que corta o WhatsApp do negócio no mesmo instante, sem ninguém ver o aviso antes.';
-
--- (2) DADOS — RESGATE B->A.
---
--- >>> RESGATE B->A: INICIO <<<
---
--- O ÚNICO bloco desta migration que escreve 'bloquear', e o único que escreve
--- `monthly_limit_cents`. Ele preserva o comportamento de HOJE para a única
--- população que hoje PODE ser bloqueada: quem tem
--- `organizations.settings.llm.monthly_budget_cents` com um número vigente.
---
--- Sem carência (`now()`, não `now()+72h`): essa organização JÁ está capada nesse
--- número, e dar 72h de folga AFROUXARIA o que ela apertou de propósito.
---
--- Garante a linha ANTES do update, porque nenhum gatilho de `organizations`
--- semeia `ai_budgets` — os produtores são o gatilho de `llm_calls`, os dois
--- backfills do baseline e o PATCH. Sem o insert, uma organização com teto vigente
--- e sem linha perderia o bloqueio no instante em que a chave jsonb saísse em (3).
-insert into public.ai_budgets (organization_id)
-select o.id from public.organizations o
- where jsonb_typeof(o.settings->'llm'->'monthly_budget_cents') = 'number'
-   and (o.settings->'llm'->>'monthly_budget_cents')::numeric >= 100
-   and (o.settings->'llm'->>'monthly_budget_cents')::numeric <= 2147483647
-on conflict (organization_id) do nothing;
-
-update public.ai_budgets b
-   set monthly_limit_cents      = (o.settings->'llm'->>'monthly_budget_cents')::numeric::integer,
-       enforcement_mode         = 'bloquear',
-       enforcement_effective_at = now(),
-       updated_at               = now()
-  from public.organizations o
- where o.id = b.organization_id
-   and jsonb_typeof(o.settings->'llm'->'monthly_budget_cents') = 'number'
-   and (o.settings->'llm'->>'monthly_budget_cents')::numeric >= 100
-   and (o.settings->'llm'->>'monthly_budget_cents')::numeric <= 2147483647;
---
--- As três condições, e cada uma existe para não derrubar o `update.sh` de um
--- clone ou para não apertar quem ninguém apertou:
---
---   * `jsonb_typeof = 'number'` e NÃO `is not null`: o jsonb `'null'` e um valor
---     com forma errada (string) caem fora. `('"700"'::jsonb->>...)::numeric`
---     funcionaria, mas `'abc'` levantaria 22P02 dentro do `update.sh` de um clone,
---     e a doutrina proíbe migration que quebra. Espelha exatamente o `.catch(null)`
---     do Zod em `credentials.ts`: valor com forma errada JÁ é `null` (ilimitado)
---     hoje, então não resgatar é PRESERVAR.
---   * `>= 100` deixa fora o `0` (artefato de `scripts/smoke-llm.ts`, que grava '0'
---     e NÃO restaura) e o implausível. Um `0` ali bloqueia 100% das chamadas com
---     gasto zero — a inversão perfeita —, e trazê-lo DESARMADO conserta. É a única
---     vez que esta migration muda comportamento, e é na direção que AFROUXA.
---   * `<= 2147483647` porque `monthly_limit_cents` é `integer`. Medido em pg17:
---     `('{"a":1e20}'::jsonb->>'a')::numeric::integer` levanta `22003 integer out of
---     range`, e `jsonb_typeof` daquilo é 'number'. É jsonb LIVRE, editável por
---     qualquer acesso privilegiado ao banco; sem este corte, uma linha assim
---     abortaria o statement dentro de um `update.sh` sem `ON_ERROR_STOP` — erro
---     engolido, resgate não feito, exit 0. Fora do intervalo não é orçamento, é
---     erro de unidade, e erro de unidade não pode calar a IA nem quebrar o kit.
---
--- >>> RESGATE B->A: FIM <<<
-
--- (3) A duplicata some, para não haver duas verdades. Uma instrução, sem
---     read-modify-write de aplicação — o padrão que a 0157 curou depois de medir
---     perda real de chave irmã em `organizations.settings` (`visibility_mode`
---     voltando de 'own' para 'all' em silêncio, e ele é lido DIRETO pela RLS).
-update public.organizations
-   set settings = jsonb_set(settings, '{llm}', (settings->'llm') - 'monthly_budget_cents')
- where jsonb_typeof(settings->'llm') = 'object'
-   and settings->'llm' ? 'monthly_budget_cents';
--- Idempotência: a segunda passada casa 0 linhas (a chave já saiu), o que também
--- torna (2) idempotente sem precisar de guarda de catálogo.
-
--- (4) SANEAMENTO. `is_throttled` só teve escritor no cron morto
---     (`workers/ai-budget-checker.cron.ts`, sem rota e sem linha no
---     `docker/scheduler/entrypoint.sh`), então qualquer `true` é estado preso.
---     `is_disabled` NÃO é tocado: significaria "um admin desligou", e limpá-lo
---     religaria IA que alguém desligou de propósito.
-update public.ai_budgets set is_throttled = false where is_throttled;
-
--- (5) CONSTRAINT — depois dos dados, sempre (doutrina de migrations, item 8). O
---     `update.sh` roda SEM `ON_ERROR_STOP` e engoliria um 23514, deixando a
---     coluna sem validação em silêncio. `drop if exists` + `add`, e não
---     `add ... if not exists` (que o Postgres não tem para constraint): é o que
---     torna a REGRA idempotente, e não só a criação.
-alter table public.ai_budgets
-  drop constraint if exists ai_budgets_enforcement_mode_check;
-alter table public.ai_budgets
-  add constraint ai_budgets_enforcement_mode_check
-  check (enforcement_mode in ('off', 'avisar', 'bloquear'));
-
-alter table public.ai_budgets
-  drop constraint if exists ai_budgets_bloquear_precisa_de_teto;
-alter table public.ai_budgets
-  add constraint ai_budgets_bloquear_precisa_de_teto
-  check (enforcement_mode <> 'bloquear' or monthly_limit_cents >= 100);
--- Os dados já satisfazem: 'bloquear' só foi escrito em (2), onde o jsonb era
--- >= 100. O CHECK é o backstop de "armado sem valor útil" tentando renascer pela
--- porta da frente — a régua da vez é o 422 da rota, não ele.
---
--- ⚠️ SÓ `ai_budgets_bloquear_precisa_de_teto` é CHECK cross-coluna / de domínio,
--- e por isso fica FORA da lista `PARES` de
--- `tests/invariants/vocabulario-banco-x-typescript.test.ts` — mesma classificação
--- que os CHECKs de regex da 0155/0157/0158.
---
--- `ai_budgets_enforcement_mode_check` É de vocabulário: um conjunto fechado com
--- par em TypeScript (`ModoDeOrcamento`, em
--- `lib/agent-engine/edge/llm/orcamento.ts`), lido no caminho quente. Ele ESTÁ em
--- `PARES`. Classificá-lo como domínio — o que este comentário e o MANIFEST
--- fizeram — deixava a coluna fora do único gate que pega a classe: um valor novo
--- entra num lado só, passa em typecheck/lint/unit, e aparece como 23514 em
--- produção.
-
--- (6) INFORMAÇÃO, nunca alarme. Item `info` para as organizações cujo
---     `is_disabled` foi posto à mão (HIPÓTESE: conjunto vazio — nenhum escritor
---     vivo jamais rodou): a flag para de agir quando o guard legado de
---     `workers/ai-response-worker.ts` é repontado para a regra canônica. Mudança
---     real, declarada, não escondida — e `info` porque nada quebrou.
-insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
-select b.organization_id, 'budget_warning', 'info',
-       'A pausa antiga de IA por gasto foi desligada',
-       'Esta organização estava marcada como desabilitada por gasto num mecanismo '
-       'que nunca teve como ser reativado. Para voltar a parar a IA no limite, use '
-       'Uso de IA › Orçamento e escolha "Parar a IA ao chegar no limite".',
-       'ai_budget', b.organization_id
-  from public.ai_budgets b
- where b.is_disabled
-   and not exists (
-     select 1 from public.agent_inbox_items i
-      where i.organization_id = b.organization_id
-        and i.kind = 'budget_warning' and i.status = 'open'
-   );
+-- ---- message type: button (migration 0170) ----
+-- Ver o cabeçalho da migration 0170: resposta de botão de template
+-- ("Confirmo presença"/"Preciso remarcar") reprovava no CHECK e se perdia
+-- pra sempre — não é payload malformado, a Meta não re-entrega. O valor
+-- `button` já está no ÚNICO bloco que reconstrói `messages_type_check`
+-- (marcado "migration 0091", no início deste arquivo) — doutrina de
+-- `tests/unit/baseline-constraint-reconstruida.test.ts`: uma constraint, um
+-- bloco, editado no lugar em vez de reconstruído em série.
 
 notify pgrst, 'reload schema';
 
+-- ---- channel_sessions.meta_app_id (migration 0172) ----
+-- Ver o cabeçalho da migration 0172: template com imagem no cabeçalho
+-- sempre falhava porque faltava o App ID da Meta pra chamar a Resumable
+-- Upload API. Nullable — canal conectado antes desta coluna continua
+-- funcionando pra template de texto/botão.
+alter table public.channel_sessions
+  add column if not exists meta_app_id text;
 
--- ---- ai_budgets só se escreve pela rota (migration 0160) ----
---
--- A 0159 pôs em `ai_budgets` os dois campos que decidem se (e quando) a IA para
--- de responder. Toda a regra que os protege — escada `off → avisar → bloquear`,
--- carência de 72h, piso de US$ 1,00 e linha em `api_audit_log` — mora na rota
--- `PATCH /api/v1/ai/budget`, que usa service role. Mas o corpo deste dump traz
--- `GRANT ALL ON TABLE public.ai_budgets TO anon` e `TO authenticated`, e a 0159
--- termina com `notify pgrst, 'reload schema'`: as colunas novas passaram a ser
--- SERVIDAS pelo PostgREST para a chave anon, que vai ao browser. Um PATCH direto
--- na REST do Supabase, com o JWT de um admin do tenant, armava a parada sem
--- escada, sem carência, sem piso e sem auditoria — o comentário da coluna dizia
--- "escrito só por PATCH /api/v1/ai/budget" e era verdade sobre o CÓDIGO, falso
--- sobre o SCHEMA.
---
--- Medido antes de revogar: TODO escritor de `ai_budgets` no repositório usa
--- service role (a rota, `lib/ai/budget/check.ts`, os painéis de admin, os
--- workers e `scripts/qa-wave-11.ts`). Nenhum caminho de produto escreve esta
--- tabela com o JWT do usuário.
---
--- SELECT fica: ler o próprio orçamento pelo PostgREST continua escopado pela
--- policy de SELECT da 0150. `revoke` é idempotente por natureza — este bloco
--- pode ser re-aplicado à vontade pelo `update.sh`.
-revoke insert, update, delete on table public.ai_budgets from authenticated, anon;
+comment on column public.channel_sessions.meta_app_id is
+  'App ID da Meta dono da WABA — necessário pra Resumable Upload API (imagem de cabeçalho de template). Nullable: canais conectados antes desta coluna continuam funcionando pra template sem imagem.';
+
+notify pgrst, 'reload schema';
+
+-- ---- RBAC na base de conhecimento da IA (migration 0174) ----
+-- Ver o cabeçalho da migration 0174: ai_knowledge_sources e
+-- ai_knowledge_versions só isolavam por organização na escrita, sem checar
+-- papel — qualquer membro, inclusive "viewer", podia alterar ou apagar o
+-- material que o agente de IA usa pra responder cliente. Alinha ao mesmo
+-- piso que toda rota de mutação já exige ("manager"), no mesmo padrão que
+-- ai_agents/ai_agent_versions já usa.
+
+drop policy if exists "tenant_isolation_ai_knowledge_sources_all" on "public"."ai_knowledge_sources";
+
+create policy "tenant_isolation_ai_knowledge_sources_select" on "public"."ai_knowledge_sources"
+  for select
+  using (
+    (organization_id in (select public.fn_user_org_ids()))
+    or public.fn_is_platform_admin()
+  );
+
+create policy "tenant_isolation_ai_knowledge_sources_write" on "public"."ai_knowledge_sources"
+  for all
+  using (
+    (
+      (organization_id in (select public.fn_user_org_ids()))
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+    or public.fn_is_platform_admin()
+  )
+  with check (
+    (
+      (organization_id in (select public.fn_user_org_ids()))
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+    or public.fn_is_platform_admin()
+  );
+
+drop policy if exists "tenant_isolation_ai_kbv_all" on "public"."ai_knowledge_versions";
+
+create policy "tenant_isolation_ai_kbv_select" on "public"."ai_knowledge_versions"
+  for select
+  using (
+    (organization_id in (select public.fn_user_org_ids()))
+    or public.fn_is_platform_admin()
+  );
+
+create policy "tenant_isolation_ai_kbv_write" on "public"."ai_knowledge_versions"
+  for all
+  using (
+    (
+      (organization_id in (select public.fn_user_org_ids()))
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+    or public.fn_is_platform_admin()
+  )
+  with check (
+    (
+      (organization_id in (select public.fn_user_org_ids()))
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+    or public.fn_is_platform_admin()
+  );
+
+notify pgrst, 'reload schema';
+
+-- ---- Botões das mensagens de modelo já enviadas (migration 0209) ----
+-- Espelho idempotente da migration 0209 (só dados); racional completo no arquivo da
+-- migration. Só preenche quem ainda não tem `metadata.template` — reaplicar no
+-- update.sh não muda nada; banco novo não tem mensagem e passa direto.
+-- Fica no FIM do arquivo de propósito: lê `meta_templates.channel_session_id`,
+-- que só nasce no bloco da migration 0154, abaixo da VARREDURA anon. Não cria
+-- função, então não precisa ficar antes da varredura.
+with alvo as (
+  select m.id, d.components
+    from public.messages m
+    cross join lateral (
+      select t.components
+        from public.meta_templates t
+       where t.organization_id = m.organization_id
+         and t.name = m.template_name
+         and t.language = m.template_language
+         and (t.channel_session_id = m.channel_session_id or t.channel_session_id is null)
+         and jsonb_typeof(t.components) = 'array'
+       order by (t.channel_session_id is not null) desc
+       limit 1
+    ) d
+   where m.type = 'template'
+     and m.direction = 'outbound'
+     and not (coalesce(m.metadata, '{}'::jsonb) ? 'template')
+),
+retrato as (
+  select a.id,
+    (select c->>'text'
+       from jsonb_array_elements(a.components) c
+      where upper(c->>'type') = 'HEADER'
+        and upper(coalesce(c->>'format', 'TEXT')) = 'TEXT'
+        and coalesce(c->>'text', '') <> ''
+        and strpos(c->>'text', '{{') = 0
+      limit 1) as header,
+    (select c->>'text'
+       from jsonb_array_elements(a.components) c
+      where upper(c->>'type') = 'FOOTER'
+        and coalesce(c->>'text', '') <> ''
+      limit 1) as footer,
+    coalesce((
+      select jsonb_agg(
+               jsonb_strip_nulls(jsonb_build_object(
+                 'type', upper(coalesce(b->>'type', '')),
+                 'text', b->>'text',
+                 'url', case when strpos(coalesce(b->>'url', ''), '{{') = 0 then nullif(b->>'url', '') end,
+                 'phone', nullif(b->>'phone_number', '')
+               ))
+               order by c_ord, b_ord)
+        from jsonb_array_elements(a.components) with ordinality as cs(c, c_ord)
+        cross join lateral jsonb_array_elements(
+          case when jsonb_typeof(c->'buttons') = 'array' then c->'buttons' else '[]'::jsonb end
+        ) with ordinality as bs(b, b_ord)
+       where upper(c->>'type') = 'BUTTONS'
+         and coalesce(b->>'text', '') <> ''
+    ), '[]'::jsonb) as buttons
+  from alvo a
+)
+update public.messages m
+   set metadata = coalesce(m.metadata, '{}'::jsonb) || jsonb_build_object(
+         'template',
+         jsonb_strip_nulls(jsonb_build_object(
+           'header', r.header,
+           'footer', r.footer,
+           'buttons', r.buttons,
+           'retroativo', true
+         ))
+       )
+  from retrato r
+ where r.id = m.id
+   and (r.header is not null or r.footer is not null or jsonb_array_length(r.buttons) > 0);
+
+-- ---- não lidas que a equipe já respondeu (migration 0214) ----
+-- Espelho idempotente da migration 0214; racional (contador que nunca zerava ao abrir) no arquivo dela.
+update public.conversations
+   set unread_count_for_assignee = 0
+ where unread_count_for_assignee > 0
+   and last_outbound_at is not null
+   and (last_inbound_at is null or last_outbound_at >= last_inbound_at);
+
+-- ---- índice de quem recebeu campanha (migration 0215) ----
+-- Espelho idempotente da migration 0215; racional (regra "não enviar para quem recebeu") no arquivo dela.
+create index if not exists whatsapp_campaign_recipients_org_sent_idx
+  on public.whatsapp_campaign_recipients (organization_id, sent_at)
+  where status = 'sent';
+
+-- ---- link da campanha: tabela (migration 0216) ----
+-- Espelho idempotente da migration 0216; racional (Meta fixa o link na aprovação e recusa link do WhatsApp) no arquivo dela.
+create table if not exists public.whatsapp_campaign_links (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  campaign_id uuid references public.whatsapp_campaigns(id) on delete cascade,
+  codigo text not null check (codigo ~ '^[A-Za-z0-9]{8,32}$'),
+  destino text not null check (destino ~* '^https?://' and length(destino) <= 2048),
+  cliques integer not null default 0,
+  ultimo_clique_at timestamptz,
+  created_at timestamptz not null default now(),
+  constraint whatsapp_campaign_links_codigo_unico unique (codigo)
+);
+
+create index if not exists idx_whatsapp_campaign_links_campanha
+  on public.whatsapp_campaign_links (campaign_id);
+
+alter table public.whatsapp_campaign_links enable row level security;
+
+drop policy if exists tenant_isolation_whatsapp_campaign_links_select on public.whatsapp_campaign_links;
+create policy tenant_isolation_whatsapp_campaign_links_select
+  on public.whatsapp_campaign_links for select
+  using (
+    organization_id in (select public.fn_user_org_ids())
+    or public.fn_is_platform_admin()
+  );
+
+revoke all on public.whatsapp_campaign_links from anon;
+
+-- ---- velocidade da campanha (migration 0217) ----
+-- Espelho idempotente da migration 0217. Aditiva: linhas existentes ficam 'cuidadosa' (o ritmo de sempre).
+alter table public.whatsapp_campaigns
+  add column if not exists velocidade text not null default 'cuidadosa'
+    check (velocidade in ('cuidadosa', 'normal', 'rapida'));
+
+-- ---- freios, painel e espera programada das campanhas (migration 0218) ----
+-- Espelho idempotente da migration 0218 (a função do painel fica antes da varredura de anon).
+-- Aditiva: campanhas existentes ficam sem motivo de pausa e sem blocos.
+alter table public.whatsapp_campaigns
+  add column if not exists pausa_motivo text
+    check (pausa_motivo in (
+      'manual',
+      'cobranca_recusada',
+      'modelo_nota_amarela',
+      'modelo_nota_vermelha',
+      'modelo_pausado',
+      'modelo_desativado',
+      'alerta_da_conta',
+      'violacao_da_conta',
+      'numero_qualidade_baixa',
+      'saidas_acima_do_limite'
+    )),
+  add column if not exists pausa_detalhe text,
+  add column if not exists pausada_em timestamptz,
+  add column if not exists retomada_em timestamptz,
+  add column if not exists freios_dispensados text[] not null default '{}',
+  add column if not exists bloco_tamanho integer check (bloco_tamanho between 10 and 100000),
+  add column if not exists bloco_espera_minutos integer check (bloco_espera_minutos between 1 and 1440),
+  add column if not exists bloco_enviados integer not null default 0,
+  add column if not exists proximo_bloco_em timestamptz;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conrelid = 'public.whatsapp_campaigns'::regclass
+       and conname = 'whatsapp_campaigns_bloco_completo'
+  ) then
+    alter table public.whatsapp_campaigns
+      add constraint whatsapp_campaigns_bloco_completo
+      check ((bloco_tamanho is null) = (bloco_espera_minutos is null));
+  end if;
+end $$;
+
+alter table public.channel_sessions
+  add column if not exists meta_quality_rating text,
+  add column if not exists meta_messaging_limit text,
+  add column if not exists meta_quality_event text,
+  add column if not exists meta_quality_updated_at timestamptz;
+
+-- ---- envio de automação: 'skipped' e reserva 'sending' (migrations 0220 + 0221) ----
+-- Espelho idempotente. O despachante reserva a ocorrência ('sending') antes de chamar
+-- a Meta, e 'skipped' marca a ocorrência dispensada por decisão humana. Aditivo: as
+-- linhas existentes só têm 'sent'/'failed', que continuam válidos.
+alter table public.whatsapp_template_automation_sends
+  drop constraint if exists whatsapp_template_automation_sends_status_check;
+alter table public.whatsapp_template_automation_sends
+  add constraint whatsapp_template_automation_sends_status_check
+  check (status in ('sending', 'sent', 'failed', 'skipped'));
+
+create index if not exists whatsapp_template_automation_sends_compromisso_idx
+  on public.whatsapp_template_automation_sends (automation_id, appointment_id)
+  where appointment_id is not null;
+
+-- Envios de chave antiga ganham o compromisso (idempotente: só toca appointment_id nulo).
+select public.fn_vincular_envios_antigos_ao_compromisso();
+
+-- ---- automação excluída: archived_at (migration 0222) ----
+-- Espelho idempotente. "Excluir" não apaga a linha (o histórico de envios e o elo das respostas
+-- dos pacientes dependem dela): preenche `archived_at`. Aditiva — as existentes ficam nulas.
+alter table public.whatsapp_template_automations
+  add column if not exists archived_at timestamptz;
+
+-- ---- confirmação sem consulta de hoje (migration 0223) ----
+-- A definição de fn_due_appointment_reminders acima já leva o filtro (versão final); sem schema novo.
+
+-- ---- integrações de agenda Uno e Zandu (migration 0224) ----
+-- 1 + 2. A conexão
+alter table public.calendar_integrations drop constraint if exists calendar_integrations_provider_check;
+alter table public.calendar_integrations
+  add constraint calendar_integrations_provider_check check (provider in ('belle', 'uno', 'zandu'));
+
+alter table public.calendar_integrations alter column credential_encrypted drop not null;
+alter table public.calendar_integrations alter column credential_last4 drop not null;
+alter table public.calendar_integrations alter column external_account_id drop not null;
+
+alter table public.calendar_integrations add column if not exists inbound_path_token text;
+alter table public.calendar_integrations add column if not exists inbound_secret_hash text;
+
+create unique index if not exists uniq_calendar_integrations_inbound_path_token
+  on public.calendar_integrations (inbound_path_token)
+  where inbound_path_token is not null;
+
+comment on column public.calendar_integrations.inbound_path_token is
+  'Uno/Zandu: segredo do endereço que recebe os avisos (/api/v1/webhooks/agenda/<token>). Resolve a organização. Migration 0224.';
+comment on column public.calendar_integrations.inbound_secret_hash is
+  'Uno: SHA-256 (hex) do token que o Uno manda em X-UNO-Webhook-Token. O texto puro é mostrado uma vez só. Migration 0224.';
+
+-- 3. De onde veio o compromisso: 'uno'/'zandu' já estão no bloco único de
+--    calendar_appointments_external_provider_check (seção da migration 0205, acima).
+
+-- 4. Avisos recebidos
+create table if not exists public.calendar_integration_events (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  integration_id uuid not null references public.calendar_integrations(id) on delete cascade,
+  event_type text,
+  external_id text,
+  payload jsonb not null,
+  received_at timestamptz not null default now(),
+  processed_at timestamptz,
+  attempts integer not null default 0,
+  last_error text
+);
+
+comment on table public.calendar_integration_events is
+  'Avisos (webhooks) de agendamento recebidos do Uno/Zandu. Gravados antes de processar; o cron reprocessa os pendentes. Migration 0224.';
+
+create index if not exists idx_calendar_integration_events_pendentes
+  on public.calendar_integration_events (received_at)
+  where processed_at is null;
+
+create index if not exists idx_calendar_integration_events_integracao
+  on public.calendar_integration_events (integration_id, received_at desc);
+
+alter table public.calendar_integration_events enable row level security;
+
+drop policy if exists calendar_integration_events_select on public.calendar_integration_events;
+create policy calendar_integration_events_select
+  on public.calendar_integration_events for select
+  using (
+    public.fn_is_platform_admin()
+    or (
+      organization_id in (select public.fn_user_org_ids())
+      and public.fn_role_at_least(organization_id, 'manager')
+    )
+  );
+
+-- Escrita só pelo servidor (service role, que ignora RLS).
+revoke all on public.calendar_integration_events from anon;
+revoke insert, update, delete on public.calendar_integration_events from authenticated;
+
+-- ---- índices das consultas de fundo (migration 0225) ----
+-- Reaper do drain, redriveQueued e fn_ia_organizacoes_silenciosas liam event_log e
+-- messages inteiras a cada execução; em 2026-11-25 isso esgotou o Disk IO do banco
+-- e o CRM parou de abrir. Parciais: só a fatia que essas consultas pedem.
+create index if not exists idx_event_log_reaper_processing
+  on public.event_log (event_type, updated_at)
+  where status = 'processing';
+
+create index if not exists idx_messages_ai_queued
+  on public.messages (created_at)
+  where sent_via = 'ai' and status = 'queued';
+
+create index if not exists idx_messages_inbound_created
+  on public.messages (created_at)
+  where direction = 'inbound';
 
 notify pgrst, 'reload schema';

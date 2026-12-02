@@ -296,7 +296,7 @@ describe("UM lead por DEMANDA, não um por mensagem", () => {
     if (!primeira.criado) return;
 
     await pool.query(
-      "update crm_leads set status = 'won', closed_at = now() where id = $1",
+      "update crm_leads set status = 'won', closed_at = now(), value_cents = 10000 where id = $1",
       [primeira.leadId],
     );
 
@@ -310,6 +310,333 @@ describe("UM lead por DEMANDA, não um por mensagem", () => {
       [contato],
     );
     expect(rows[0]!.n).toBe("2");
+  });
+
+  it("⭐ QUEM JÁ É CLIENTE (became_customer_at) não abre demanda nova sozinho", async () => {
+    // Achado ao vivo (B'Laser Caruaru): um lead fecha `won` com um atendimento
+    // agendado pra dias depois, a cliente escreve de novo só pra CONFIRMAR
+    // aquele mesmo atendimento — e virava card novo de "lead", igual a quem
+    // nunca comprou nada. `became_customer_at` é o MESMO sinal que
+    // `cliente-existente-won-handler.ts` grava automaticamente em todo `won`
+    // — não é um campo novo pra este teste simular à parte.
+    const contato = await criarContato(ORG_VIVA, "Cliente Fiel");
+    const dados = {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Cliente Fiel",
+    };
+
+    const primeira = await garantirLeadDaConversa(db, dados);
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+
+    await pool.query(
+      "update crm_leads set status = 'won', closed_at = now(), value_cents = 10000 where id = $1",
+      [primeira.leadId],
+    );
+    await pool.query("update contacts set became_customer_at = now() where id = $1", [contato]);
+
+    const segunda = await garantirLeadDaConversa(db, dados);
+    expect(segunda.criado, "cliente reconhecido não gera card sozinho").toBe(false);
+    if (segunda.criado) return;
+    expect(segunda.motivo).toBe("cliente_existente");
+
+    // A conversa não fica travada por isto — só o card automático não nasce.
+    // Abrir negociação nova continua um clique de distância (botão "Lead" do
+    // painel do Inbox), decisão de quem atende, não do sistema.
+    const { rows } = await pool.query<{ n: string }>(
+      "select count(*) as n from crm_leads where contact_id = $1",
+      [contato],
+    );
+    expect(rows[0]!.n, "continua só o lead original, fechado").toBe("1");
+  });
+});
+
+describe("⭐ reativação SEM PRAZO — reabre a MESMA demanda em vez de duplicar", () => {
+  // Achado ao vivo (Ads Pro Company): "é comum um lead falar agora no
+  // WhatsApp, não dar continuidade, e 3-5 dias depois chamar de novo — e
+  // isso gera um lead novo, poluindo relatório". Decisão de produto
+  // (2026-09-12, revista no mesmo dia): permanente, sem prazo — "nunca
+  // vamos criar lead novo, não vamos duplicar leads no CRM".
+  it("perdido há 5 dias: REABRE o mesmo lead, não cria outro", async () => {
+    const contato = await criarContato(ORG_VIVA, "Retomou Cardoso");
+    const dados = {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Retomou Cardoso",
+    };
+
+    const primeira = await garantirLeadDaConversa(db, dados);
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+
+    await pool.query(
+      "update crm_leads set status = 'lost', lost_reason = 'price', closed_at = now() - interval '5 days' where id = $1",
+      [primeira.leadId],
+    );
+
+    const segunda = await garantirLeadDaConversa(db, dados);
+    expect(segunda.criado, "reabre, não recusa").toBe(true);
+    if (!segunda.criado) return;
+    expect(segunda.leadId, "é o MESMO lead — não um segundo").toBe(primeira.leadId);
+    expect(segunda.reaberto).toBe(true);
+
+    const { rows } = await pool.query<{ n: string }>(
+      "select count(*) as n from crm_leads where contact_id = $1",
+      [contato],
+    );
+    expect(rows[0]!.n, "um contato, um card — mesmo depois de perdido e retomado").toBe("1");
+
+    const { rows: lead } = await pool.query<{
+      status: string;
+      closed_at: string | null;
+      lost_reason: string | null;
+      stage_is_lost: boolean;
+    }>(
+      `select l.status, l.closed_at, l.lost_reason, s.is_lost as stage_is_lost
+         from crm_leads l join crm_stages s on s.id = l.stage_id
+        where l.id = $1`,
+      [primeira.leadId],
+    );
+    expect(lead[0]!.status).toBe("open");
+    expect(lead[0]!.closed_at).toBeNull();
+    expect(lead[0]!.lost_reason).toBeNull();
+    expect(lead[0]!.stage_is_lost, "volta pra coluna de ENTRADA, não fica na de perdido").toBe(false);
+  });
+
+  it("⭐ volta pra ETAPA DE ENTRADA, não pra onde tinha parado antes de perder", async () => {
+    const contato = await criarContato(ORG_VIVA, "Progresso Teixeira");
+    const dados = {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Progresso Teixeira",
+    };
+    const primeira = await garantirLeadDaConversa(db, dados);
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+
+    // Simula progresso no funil ANTES de perder: uma etapa aberta qualquer,
+    // diferente da de entrada.
+    const { rows: outraEtapa } = await pool.query<{ id: string }>(
+      `select id from crm_stages where pipeline_id = $1 and is_won = false and is_lost = false
+         and id <> $2 limit 1`,
+      [primeira.pipelineId, primeira.stageId],
+    );
+    if (outraEtapa[0]) {
+      await pool.query("update crm_leads set stage_id = $1 where id = $2", [
+        outraEtapa[0].id,
+        primeira.leadId,
+      ]);
+    }
+    await pool.query(
+      "update crm_leads set status = 'lost', lost_reason = 'other', closed_at = now() - interval '2 days' where id = $1",
+      [primeira.leadId],
+    );
+
+    const segunda = await garantirLeadDaConversa(db, dados);
+    expect(segunda.criado).toBe(true);
+    if (!segunda.criado) return;
+    expect(segunda.stageId, "reabre na entrada, não na etapa onde tinha avançado").toBe(
+      primeira.stageId,
+    );
+  });
+
+  it("⭐ perdido há 400 dias: REABRE do mesmo jeito — sem prazo, nunca nasce lead novo pra quem já teve um", async () => {
+    // Decisão revista no mesmo dia da primeira versão: a janela de 30 dias
+    // virou permanente por pedido explícito do dono do produto ("nunca
+    // vamos criar lead novo, não vamos duplicar leads no CRM"). Este caso
+    // prova que não sobrou nenhum corte de tempo escondido no código.
+    const contato = await criarContato(ORG_VIVA, "Retorno Tardio Farias");
+    const dados = {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Retorno Tardio Farias",
+    };
+    const primeira = await garantirLeadDaConversa(db, dados);
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+
+    await pool.query(
+      "update crm_leads set status = 'lost', lost_reason = 'other', closed_at = now() - interval '400 days' where id = $1",
+      [primeira.leadId],
+    );
+
+    const segunda = await garantirLeadDaConversa(db, dados);
+    expect(segunda.criado, "reabre, não recusa").toBe(true);
+    if (!segunda.criado) return;
+    expect(segunda.leadId, "é o MESMO lead, mesmo depois de mais de um ano").toBe(primeira.leadId);
+    expect(segunda.reaberto).toBe(true);
+
+    const { rows } = await pool.query<{ n: string }>(
+      "select count(*) as n from crm_leads where contact_id = $1",
+      [contato],
+    );
+    expect(rows[0]!.n, "um contato, um card — não importa há quanto tempo perdeu").toBe("1");
+  });
+
+  it("cliente reconhecido (became_customer_at) NUNCA reabre sozinho — única exceção à regra permanente", async () => {
+    // Ordem que importa: um contato pode ter um lead PERDIDO antigo (uma
+    // consulta que não foi adiante) e DEPOIS ter comprado outra coisa
+    // (became_customer_at). O sinal de "já é cliente" vence — reabrir o
+    // lead perdido sozinho seria reviver uma negociação morta em vez de
+    // simplesmente reconhecer quem já é cliente.
+    const contato = await criarContato(ORG_VIVA, "Cliente Com Historico");
+    const dados = {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Cliente Com Historico",
+    };
+    const primeira = await garantirLeadDaConversa(db, dados);
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+
+    await pool.query(
+      "update crm_leads set status = 'lost', lost_reason = 'other', closed_at = now() - interval '5 days' where id = $1",
+      [primeira.leadId],
+    );
+    await pool.query("update contacts set became_customer_at = now() where id = $1", [contato]);
+
+    const segunda = await garantirLeadDaConversa(db, dados);
+    expect(segunda.criado).toBe(false);
+    if (segunda.criado) return;
+    expect(segunda.motivo).toBe("cliente_existente");
+
+    const { rows } = await pool.query<{ n: string }>(
+      "select count(*) as n from crm_leads where contact_id = $1",
+      [contato],
+    );
+    expect(rows[0]!.n, "não reabriu, não criou — só o lead perdido original").toBe("1");
+  });
+
+  it("⭐ `created_at` do lead não muda ao reabrir — continua contando desde o primeiro contato", async () => {
+    const contato = await criarContato(ORG_VIVA, "Data Preservada Rocha");
+    const dados = {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Data Preservada Rocha",
+    };
+    const primeira = await garantirLeadDaConversa(db, dados);
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+
+    const { rows: antes } = await pool.query<{ created_at: string }>(
+      "select created_at from crm_leads where id = $1",
+      [primeira.leadId],
+    );
+    await pool.query(
+      "update crm_leads set status = 'lost', lost_reason = 'other', closed_at = now() - interval '3 days' where id = $1",
+      [primeira.leadId],
+    );
+
+    await garantirLeadDaConversa(db, dados);
+
+    const { rows: depois } = await pool.query<{ created_at: string }>(
+      "select created_at from crm_leads where id = $1",
+      [primeira.leadId],
+    );
+    expect(depois[0]!.created_at).toEqual(antes[0]!.created_at);
+  });
+
+  it("⭐ atividade e evento de reabertura ficam registrados, com o motivo da perda anterior", async () => {
+    const contato = await criarContato(ORG_VIVA, "Historico Nogueira");
+    const dados = {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Historico Nogueira",
+    };
+    const primeira = await garantirLeadDaConversa(db, dados);
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+
+    await pool.query(
+      "update crm_leads set status = 'lost', lost_reason = 'no_response', closed_at = now() - interval '4 days' where id = $1",
+      [primeira.leadId],
+    );
+
+    const segunda = await garantirLeadDaConversa(db, dados);
+    expect(segunda.criado).toBe(true);
+    if (!segunda.criado) return;
+
+    const { rows: atividade } = await pool.query<{ type: string; reason: string }>(
+      `select type, reason from crm_lead_activities
+        where lead_id = $1 and type = 'lead_reactivated'`,
+      [primeira.leadId],
+    );
+    expect(atividade, "exatamente uma atividade de reabertura").toHaveLength(1);
+    expect(atividade[0]!.reason).toMatch(/Sem resposta do cliente/);
+
+    const { rows: evento } = await pool.query<{ event_type: string }>(
+      "select event_type from event_log where entity_id = $1 and event_type = 'lead.reactivated'",
+      [primeira.leadId],
+    );
+    expect(evento).toHaveLength(1);
+  });
+
+  it("clique de anúncio NOVO ao reabrir atualiza a atribuição — sem clique novo, preserva a antiga", async () => {
+    const semNovoClique = await criarContato(ORG_VIVA, "Sem Clique Novo Assis");
+    const dadosSemClique = {
+      organizationId: ORG_VIVA,
+      contactId: semNovoClique,
+      conversationId: CONVERSA,
+      nomeDoContato: "Sem Clique Novo Assis",
+      adReferral: { clickId: "clique-original", sourceId: "ad-original" },
+    };
+    const primeira1 = await garantirLeadDaConversa(db, dadosSemClique);
+    expect(primeira1.criado).toBe(true);
+    if (!primeira1.criado) return;
+    await pool.query(
+      "update crm_leads set status = 'lost', lost_reason = 'other', closed_at = now() - interval '1 days' where id = $1",
+      [primeira1.leadId],
+    );
+    // Reabre SEM clique novo (mensagem de texto direta, não veio de anúncio).
+    await garantirLeadDaConversa(db, {
+      organizationId: ORG_VIVA,
+      contactId: semNovoClique,
+      conversationId: CONVERSA,
+      nomeDoContato: "Sem Clique Novo Assis",
+    });
+    const { rows: preservado } = await pool.query<{ source_metadata: Record<string, unknown> }>(
+      "select source_metadata from crm_leads where id = $1",
+      [primeira1.leadId],
+    );
+    expect(preservado[0]!.source_metadata).toMatchObject({ ad_id: "ad-original" });
+
+    const comNovoClique = await criarContato(ORG_VIVA, "Clique Novo Barreto");
+    const dadosComClique = {
+      organizationId: ORG_VIVA,
+      contactId: comNovoClique,
+      conversationId: CONVERSA,
+      nomeDoContato: "Clique Novo Barreto",
+      adReferral: { clickId: "clique-manha", sourceId: "ad-manha" },
+    };
+    const primeira2 = await garantirLeadDaConversa(db, dadosComClique);
+    expect(primeira2.criado).toBe(true);
+    if (!primeira2.criado) return;
+    await pool.query(
+      "update crm_leads set status = 'lost', lost_reason = 'other', closed_at = now() where id = $1",
+      [primeira2.leadId],
+    );
+    // Reabre COM clique novo — mesmo dia, ad diferente (o caso real: manhã
+    // fechou, tarde clicou de novo).
+    await garantirLeadDaConversa(db, {
+      organizationId: ORG_VIVA,
+      contactId: comNovoClique,
+      conversationId: CONVERSA,
+      nomeDoContato: "Clique Novo Barreto",
+      adReferral: { clickId: "clique-tarde", sourceId: "ad-tarde" },
+    });
+    const { rows: atualizado } = await pool.query<{ source_metadata: Record<string, unknown> }>(
+      "select source_metadata from crm_leads where id = $1",
+      [primeira2.leadId],
+    );
+    expect(atualizado[0]!.source_metadata).toMatchObject({ ad_id: "ad-tarde" });
   });
 });
 
@@ -404,5 +731,246 @@ describe("a etapa de entrada nunca é uma etapa de fechamento", () => {
     expect(rows[0]!.name).toBe("Entrada");
     expect(rows[0]!.is_won).toBe(false);
     expect(rows[0]!.is_lost).toBe(false);
+  });
+});
+
+describe("adReferral — atribuição de anúncio (Fase A do Meta Ads)", () => {
+  it("⭐ ctwa_clid vira source_metadata no lead recém-nascido", async () => {
+    const contato = await criarContato(ORG_VIVA, "Anúncio Ferreira");
+    const r = await garantirLeadDaConversa(db, {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Anúncio Ferreira",
+      adReferral: {
+        clickId: "AbCdEf123",
+        sourceId: "120210000000000",
+        headline: "Promoção de Botox",
+        sourceUrl: "https://fb.me/xyz",
+      },
+    });
+    expect(r.criado).toBe(true);
+    if (!r.criado) return;
+
+    const { rows } = await pool.query<{ source_metadata: Record<string, unknown> }>(
+      "select source_metadata from crm_leads where id = $1",
+      [r.leadId],
+    );
+    expect(rows[0]!.source_metadata).toEqual({
+      ad_click_id: "AbCdEf123",
+      ad_click_id_type: "ctwa_clid",
+      ad_id: "120210000000000",
+      ad_headline: "Promoção de Botox",
+      ad_source_url: "https://fb.me/xyz",
+    });
+  });
+
+  it("⭐ lead com clique de anúncio nasce com source='meta_ads', não 'whatsapp' — senão some do relatório de tráfego pago", async () => {
+    const contato = await criarContato(ORG_VIVA, "Anúncio Pago Nunes");
+    const r = await garantirLeadDaConversa(db, {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Anúncio Pago Nunes",
+      adReferral: { clickId: "clique-1", sourceId: "111" },
+    });
+    expect(r.criado).toBe(true);
+    if (!r.criado) return;
+
+    const { rows } = await pool.query<{ source: string }>(
+      "select source from crm_leads where id = $1",
+      [r.leadId],
+    );
+    expect(rows[0]!.source).toBe("meta_ads");
+  });
+
+  it("sem adReferral, source_metadata continua vazio — zero mudança pra quem não anuncia", async () => {
+    const contato = await criarContato(ORG_VIVA, "Sem Anúncio Rocha");
+    const r = await garantirLeadDaConversa(db, {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Sem Anúncio Rocha",
+    });
+    expect(r.criado).toBe(true);
+    if (!r.criado) return;
+
+    const { rows } = await pool.query<{ source_metadata: Record<string, unknown>; source: string }>(
+      "select source_metadata, source from crm_leads where id = $1",
+      [r.leadId],
+    );
+    expect(rows[0]!.source_metadata).toEqual({});
+    expect(rows[0]!.source).toBe("whatsapp");
+  });
+
+  it("⭐ emite lead.created em event_log — sem isso, resolução de campanha e automações nunca disparam para lead orgânico", async () => {
+    // Achado ao vivo: 3 leads de um cliente real tinham `ad_id` capturado mas
+    // campanha jamais resolvida, porque este caminho (o que cria a imensa
+    // maioria dos leads) nunca emitia `lead.created` — só a rota de criação
+    // MANUAL emitia. O handler de hierarquia do Meta Ads e as regras de
+    // automação escutam este evento; sem ele, rodam só para o punhado de
+    // leads criados à mão no Kanban.
+    const contato = await criarContato(ORG_VIVA, "Evento Barros");
+    const r = await garantirLeadDaConversa(db, {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Evento Barros",
+      adReferral: { clickId: "clique-evento", sourceId: "222" },
+    });
+    expect(r.criado).toBe(true);
+    if (!r.criado) return;
+
+    const { rows } = await pool.query<{
+      event_type: string;
+      entity_kind: string;
+      entity_id: string;
+      organization_id: string;
+    }>(
+      `select event_type, entity_kind, entity_id, organization_id
+         from event_log where entity_id = $1 and event_type = 'lead.created'`,
+      [r.leadId],
+    );
+    expect(rows, "exatamente um lead.created para este lead").toHaveLength(1);
+    expect(rows[0]!.entity_kind, "mesmo entity_kind da rota manual — senão o motor de automação ignora por entity_kind_mismatch").toBe(
+      "crm_lead",
+    );
+    expect(rows[0]!.organization_id).toBe(ORG_VIVA);
+  });
+
+  it("adReferral com só sourceId (sem clickId) grava o que houver, sem inventar o click_id", async () => {
+    const contato = await criarContato(ORG_VIVA, "Post Orgânico Melo");
+    const r = await garantirLeadDaConversa(db, {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Post Orgânico Melo",
+      adReferral: { clickId: null, sourceId: "999" },
+    });
+    expect(r.criado).toBe(true);
+    if (!r.criado) return;
+
+    const { rows } = await pool.query<{ source_metadata: Record<string, unknown> }>(
+      "select source_metadata from crm_leads where id = $1",
+      [r.leadId],
+    );
+    expect(rows[0]!.source_metadata).toEqual({ ad_id: "999" });
+  });
+});
+
+describe("funil de entrada por número (migration 0204)", () => {
+  const ORG_OUTRA = "1ead7e00-0000-4000-8000-000000000005";
+  const CANAL_COM_FUNIL = "1ead7e00-0000-4000-8000-00000000ca01";
+  const CANAL_SEM_FUNIL = "1ead7e00-0000-4000-8000-00000000ca02";
+  const CANAL_FUNIL_ARQUIVADO = "1ead7e00-0000-4000-8000-00000000ca03";
+  const CANAL_FUNIL_ALHEIO = "1ead7e00-0000-4000-8000-00000000ca04";
+  let funilDoNumero: string;
+  let primeiraEtapaDoNumero: string;
+  let funilArquivado: string;
+  let funilAlheio: string;
+
+  async function criarFunil(org: string, slug: string, arquivado = false): Promise<string> {
+    const { rows } = await pool.query<{ id: string }>(
+      `insert into crm_pipelines (organization_id, name, slug, is_default, is_archived, position)
+       values ($1, $2, $2, false, $3, 5000) returning id`,
+      [org, slug, arquivado],
+    );
+    await pool.query(
+      `insert into crm_stages (organization_id, pipeline_id, name, slug, position, is_won, is_lost)
+       values ($1, $2, 'Primeiro contato', $3, 10, false, false),
+              ($1, $2, 'Ganho', $4, 20, true, false)`,
+      [org, rows[0]!.id, `pc-${slug}`, `g-${slug}`],
+    );
+    return rows[0]!.id;
+  }
+
+  async function criarCanal(id: string, org: string, funil: string | null): Promise<void> {
+    await pool.query(
+      `insert into channel_sessions (id, organization_id, waha_session_name, status, webhook_secret_encrypted, entry_pipeline_id)
+       values ($1, $2, $3, 'WORKING', '\\x00'::bytea, $4) on conflict (id) do nothing`,
+      [id, org, `fe-${id.slice(-4)}`, funil],
+    );
+  }
+
+  beforeAll(async () => {
+    await criarOrg(ORG_OUTRA, "org-nascimento-outra");
+    funilDoNumero = await criarFunil(ORG_VIVA, "funil-do-numero");
+    funilArquivado = await criarFunil(ORG_VIVA, "funil-arquivado", true);
+    funilAlheio = await criarFunil(ORG_OUTRA, "funil-alheio");
+    const { rows } = await pool.query<{ id: string }>(
+      "select id from crm_stages where pipeline_id = $1 and name = 'Primeiro contato'",
+      [funilDoNumero],
+    );
+    primeiraEtapaDoNumero = rows[0]!.id;
+
+    await criarCanal(CANAL_COM_FUNIL, ORG_VIVA, funilDoNumero);
+    await criarCanal(CANAL_SEM_FUNIL, ORG_VIVA, null);
+    await criarCanal(CANAL_FUNIL_ARQUIVADO, ORG_VIVA, funilArquivado);
+    // A FK aceita o funil de outra organização — só a regra de entrada barra.
+    await criarCanal(CANAL_FUNIL_ALHEIO, ORG_VIVA, funilAlheio);
+  });
+
+  afterAll(async () => {
+    await pool.query("delete from channel_sessions where id = any($1)", [
+      [CANAL_COM_FUNIL, CANAL_SEM_FUNIL, CANAL_FUNIL_ARQUIVADO, CANAL_FUNIL_ALHEIO],
+    ]);
+    await pool.query("delete from organizations where id = $1", [ORG_OUTRA]);
+  });
+
+  async function padrao() {
+    const d = await funilDeEntrada(db, ORG_VIVA);
+    if ("erro" in d) throw new Error(`org viva sem funil padrão: ${d.erro}`);
+    return d;
+  }
+
+  it("⭐ número com funil próprio: o lead nasce na primeira etapa DELE, não do padrão", async () => {
+    const d = await funilDeEntrada(db, ORG_VIVA, CANAL_COM_FUNIL);
+    expect(d).toEqual({ pipelineId: funilDoNumero, stageId: primeiraEtapaDoNumero });
+    expect(d).not.toEqual(await padrao());
+  });
+
+  it("⭐ ponta a ponta: garantirLeadDaConversa grava o lead no funil do número", async () => {
+    const contato = await criarContato(ORG_VIVA, "Contato do Segundo Número");
+    const r = await garantirLeadDaConversa(db, {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Contato do Segundo Número",
+      channelSessionId: CANAL_COM_FUNIL,
+    });
+    expect(r.criado, JSON.stringify(r)).toBe(true);
+    if (!r.criado) return;
+    expect(r.pipelineId).toBe(funilDoNumero);
+    const { rows } = await pool.query<{ pipeline_id: string; stage_id: string }>(
+      "select pipeline_id, stage_id from crm_leads where id = $1",
+      [r.leadId],
+    );
+    expect(rows[0]).toEqual({ pipeline_id: funilDoNumero, stage_id: primeiraEtapaDoNumero });
+  });
+
+  it("número SEM funil próprio segue o padrão — quem não configura não muda", async () => {
+    expect(await funilDeEntrada(db, ORG_VIVA, CANAL_SEM_FUNIL)).toEqual(await padrao());
+  });
+
+  it("sem informar o número, segue o padrão (chamadas antigas continuam valendo)", async () => {
+    expect(await funilDeEntrada(db, ORG_VIVA)).toEqual(await padrao());
+    expect(await funilDeEntrada(db, ORG_VIVA, null)).toEqual(await padrao());
+  });
+
+  it("funil escolhido que foi ARQUIVADO cai no padrão — o contato não fica sem card", async () => {
+    expect(await funilDeEntrada(db, ORG_VIVA, CANAL_FUNIL_ARQUIVADO)).toEqual(await padrao());
+  });
+
+  it("⭐ funil de OUTRA organização nunca recebe lead: cai no padrão", async () => {
+    const d = await funilDeEntrada(db, ORG_VIVA, CANAL_FUNIL_ALHEIO);
+    expect(d).toEqual(await padrao());
+    expect(d).not.toHaveProperty("pipelineId", funilAlheio);
+  });
+
+  it("canal de OUTRA organização não é lido: o id vem da conversa, mas o filtro é da org", async () => {
+    expect(await funilDeEntrada(db, ORG_OUTRA, CANAL_COM_FUNIL)).not.toEqual({
+      pipelineId: funilDoNumero,
+      stageId: primeiraEtapaDoNumero,
+    });
   });
 });

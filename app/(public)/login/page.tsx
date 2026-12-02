@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import { LoginForm } from "@/components/auth/LoginForm";
 import { branding } from "@/lib/branding";
+import { inviteTokenFromNext } from "@/lib/auth/invite-next";
 
 export const metadata = { title: "Entrar" };
 
@@ -11,6 +12,11 @@ export default async function LoginPage({
   searchParams: Promise<{ next?: string; reset?: string; error?: string }>;
 }) {
   const { next, reset, error } = await searchParams;
+  // Quem chega aqui com next=/team/accept-invite/<token> e ainda não tem conta
+  // precisa continuar levando o convite pro signup — senão "Criar conta" abre
+  // uma organização nova em vez de aceitar o convite que já existe.
+  const inviteToken = inviteTokenFromNext(next);
+  const signupHref = inviteToken ? `/signup?invite=${encodeURIComponent(inviteToken)}` : "/signup";
   return (
     <div className="space-y-6">
       <div className="space-y-1.5 text-center">
@@ -34,11 +40,6 @@ export default async function LoginPage({
           cadastro.
         </div>
       )}
-      {/*
-        Os dois avisos abaixo chegaram por frentes diferentes e falam de erros
-        diferentes — o merge os pôs no mesmo lugar, e ficar com um só apagaria um
-        diagnóstico inteiro da tela de login.
-      */}
       {error === "convite_invalido" && (
         <div
           className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
@@ -48,17 +49,6 @@ export default async function LoginPage({
           foi emitido para outro e-mail. Peça um novo a quem te convidou. Não
           criamos uma empresa nova para você, porque não era isso que você
           estava fazendo.
-        </div>
-      )}
-      {error === "template_padrao" && (
-        <div
-          className="rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-          role="alert"
-        >
-          Este link veio do modelo de e-mail padrão do Supabase, que não fecha o
-          acesso nesta instalação — pedir outro link não resolve. Quem administra
-          o sistema precisa configurar os e-mails de acesso (
-          <code>marca-emails.sh</code>, no kit de instalação).
         </div>
       )}
       {error === "provisionamento" && (
@@ -83,7 +73,7 @@ export default async function LoginPage({
         <p className="text-muted-foreground">
           Não tem conta?{" "}
           <Link
-            href="/signup"
+            href={signupHref}
             className="font-medium text-foreground underline underline-offset-4"
           >
             Criar conta

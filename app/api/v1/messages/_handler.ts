@@ -20,7 +20,9 @@ import {
 } from "@/lib/channels";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { conferirDefinicao } from "@/lib/channels/conferir-definicao";
+import { retratoDoModelo, type RetratoDoModelo } from "@/lib/messaging/retrato-do-modelo";
 import { isMediaPathOwnedBy } from "@/lib/messaging/media/upload-validation";
+import { resolveHeaderMediaStorage } from "@/lib/messaging/header-media-storage";
 import type { ListMessagesQuery, SendMessageInput } from "@/lib/schemas";
 import { sendTemplateForSession } from "@/lib/channels/meta/send-template-for-session";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -263,7 +265,7 @@ export async function sendMessageHandler(
   // envio com 42703. Sem a coluna, nada está arquivado — e a consulta sem ela é a
   // consulta certa (ver lib/channels/archived).
   const convSelect = (comArchived: boolean) =>
-    `id, organization_id, contact_id, channel_session_id, is_group, group_chat_id, bot_silenced_until, provider_conversation_id, contacts:contact_id(phone_number, wa_identity, wa_lid, is_blocked), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status${comArchived ? `, ${ARCHIVED_AT}` : ""})`;
+    `id, organization_id, contact_id, channel_session_id, is_group, group_chat_id, bot_silenced_until, provider_conversation_id, contacts:contact_id(phone_number, wa_identity, wa_lid, wa_bsuid, is_blocked), channel_sessions:channel_session_id(${CHANNEL_SESSION_REF_COLUMNS}, status${comArchived ? `, ${ARCHIVED_AT}` : ""})`;
   const { data: conv, error: convErr } = await queryTolerantToMissingArchived(
     () => supabase.from("conversations").select(convSelect(true)).eq("id", input.conversation_id).maybeSingle(),
     () => supabase.from("conversations").select(convSelect(false)).eq("id", input.conversation_id).maybeSingle(),
@@ -290,6 +292,7 @@ export async function sendMessageHandler(
       phone_number: string | null;
       wa_identity: string | null;
       wa_lid: string | null;
+      wa_bsuid: string | null;
       is_blocked: boolean;
     } | null;
     channel_sessions: (ChannelSessionRef & { status: string; archived_at?: string | null }) | null;
@@ -361,12 +364,17 @@ export async function sendMessageHandler(
   // (`conversations.channel_session_id` é NOT NULL com FK ON DELETE RESTRICT),
   // e ainda assim mantido para não trocar o desfecho desse ramo defensivo.
   const adapter = getAdapter(c.channel_sessions?.provider ?? DEFAULT_CHANNEL_PROVIDER);
-  const chatId = adapter.resolveRecipient({
+  const chatId = await adapter.resolveRecipient({
     isGroup: c.is_group,
     groupChatId: c.group_chat_id,
     phoneNumber: c.contacts?.phone_number,
     waIdentity: c.contacts?.wa_identity,
     waLid: c.contacts?.wa_lid,
+    waBsuid: c.contacts?.wa_bsuid,
+    // Sem sessão ainda (ramo abaixo cobre isso) é o único caso de `null` — o
+    // adapter já trata como "não dá para confirmar o endereço de verdade",
+    // mesmo comportamento de antes desta checagem existir.
+    sessionRef: c.channel_sessions ? resolveSessionRef(c.channel_sessions) : null,
   });
 
   if (c.channel_sessions?.archived_at) {
@@ -432,6 +440,15 @@ export async function sendMessageHandler(
       // adapter preserva o mesmo branch (e a mesma mensagem de erro de cada
       // método) do outro lado do seam.
       let externalId: string | null;
+      // Só preenchido quando o template mandado tem cabeçalho de mídia — é o
+      // que falta pra linha de `messages` guardar o que foi realmente
+      // enviado (achado ao vivo: campanha com imagem "enviava certo" e a
+      // conversa nunca mostrava nada de volta, só o texto).
+      let headerMedia: { kind: "image" | "video" | "document"; url: string } | null = null;
+      // Cabeçalho de texto, rodapé e botões como o cliente viu — sem isto o
+      // inbox mostrava só o corpo e a equipe recebia "Confirmar" sem saber que
+      // opções tinham sido oferecidas. Ver `lib/messaging/retrato-do-modelo.ts`.
+      let retrato: RetratoDoModelo | null = null;
       if (input.type === "template") {
         // Template é caminho próprio: não passa pelo `adapter.send` (que fala em
         // texto/mídia) porque o payload da plataforma é outro — e porque o envio
@@ -451,7 +468,7 @@ export async function sendMessageHandler(
         // característica do transporte. O caminho de baixo já conferia; o
         // adapter postava direto, e um parâmetro a mais virava `400` cru em vez
         // de "falta o valor {{2}}".
-        await conferirDefinicao(supabase, {
+        const definicao = await conferirDefinicao(supabase, {
           organizationId: ctx.organization_id,
           // A conexão dona da definição: dois números têm modelos diferentes, e
           // conferir a do número errado aprovaria um envio que a plataforma
@@ -461,25 +478,31 @@ export async function sendMessageHandler(
           language: input.template_language ?? "",
           values: input.template_values ?? {},
         });
+        retrato = retratoDoModelo(definicao, input.template_values ?? {});
 
-        externalId = adapter.sendTemplate
-          ? (
-              await adapter.sendTemplate({
-                sessionRef: resolveSessionRef(c.channel_sessions),
-                to: chatId,
-                providerConversationId: c.provider_conversation_id,
-                name: input.template_name ?? "",
-                language: input.template_language ?? "",
-                values: input.template_values ?? {},
-              })
-            ).externalId
-          : await sendTemplateForSession(supabase, {
-              organizationId: ctx.organization_id,
-              to: chatId,
-              name: input.template_name ?? "",
-              language: input.template_language ?? "",
-              values: input.template_values ?? {},
-            });
+        if (adapter.sendTemplate) {
+          const resultado = await adapter.sendTemplate({
+            sessionRef: resolveSessionRef(c.channel_sessions),
+            to: chatId,
+            providerConversationId: c.provider_conversation_id,
+            name: input.template_name ?? "",
+            language: input.template_language ?? "",
+            values: input.template_values ?? {},
+          });
+          externalId = resultado.externalId;
+          headerMedia = resultado.headerMedia ?? null;
+        } else {
+          const resultado = await sendTemplateForSession(supabase, {
+            organizationId: ctx.organization_id,
+            phoneNumberId: resolveSessionRef(c.channel_sessions),
+            to: chatId,
+            name: input.template_name ?? "",
+            language: input.template_language ?? "",
+            values: input.template_values ?? {},
+          });
+          externalId = resultado.externalId;
+          headerMedia = resultado.headerMedia;
+        }
       } else if (input.media_storage_path) {
         // Storage-first: signed URL curta só pro canal baixar (nunca base64).
         const admin = createAdminClient();
@@ -519,6 +542,11 @@ export async function sendMessageHandler(
         externalId,
         externalId ? (adapter.echoExternalIds?.({ externalId, recipient: chatId }) ?? [externalId]) : [],
       );
+      // `message.type` continua "template" (não vira "image"/"video"/"document")
+      // — outras leituras (custo, janela de conformidade) contam com isso. O
+      // que muda é só o par media_storage_path/media_mime, pra
+      // MediaRenderer.tsx saber o que mostrar sem depender do `type`.
+      const mediaDoTemplate = headerMedia ? resolveHeaderMediaStorage(headerMedia) : null;
       const { data: updated } = await supabase
         .from("messages")
         .update({
@@ -530,6 +558,10 @@ export async function sendMessageHandler(
           ...(input.type === "template"
             ? { template_name: input.template_name, template_language: input.template_language }
             : {}),
+          ...(mediaDoTemplate
+            ? { media_storage_path: mediaDoTemplate.storagePath, media_mime: mediaDoTemplate.mime }
+            : {}),
+          ...(retrato ? { metadata: { ...(message.metadata ?? {}), template: retrato } } : {}),
         })
         .eq("id", message.id)
         .select(MSG_COLS)

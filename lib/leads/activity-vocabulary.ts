@@ -50,7 +50,28 @@ export type ActivityType =
   | "followup_snoozed"
   | "followup_step_skipped"
   | "demand_closed"
-  | "promise_unowned";
+  | "promise_unowned"
+  /** O cliente levantou uma objeção (preço, "vou pensar"...) enquanto o negócio
+   *  ainda está ABERTO — diferente de `lost_reason`, que só existe no fim. Sem
+   *  isto na timeline, "por que este lead não avança?" só tinha resposta depois
+   *  que ele já morreu. */
+  | "objection"
+  /**
+   * Fase 3 do dashboard: o funil real vaza entre "marcou" e "veio". Sem estes
+   * dois tipos, o único jeito de saber "quantos agendaram e sumiram" era ler
+   * conversa por conversa — a mesma razão de `objection` existir. Cada
+   * remarcação é um NOVO `meeting_scheduled`: o histórico de reagendamentos é
+   * de graça por ser timeline, e não uma coluna mutável que perde o passado.
+   */
+  | "meeting_scheduled"
+  /** Sempre associado ao `meeting_scheduled` mais recente — ver payload.outcome. */
+  | "meeting_outcome"
+  /**
+   * Tarefa combinada/concluída vinculada a este negócio (`lib/tarefas/`). Sem
+   * negócio vinculado a tarefa não gera timeline — vive só na tela de Tarefas.
+   */
+  | "task_created"
+  | "task_completed";
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   lead_created: "Entrou pelo WhatsApp",
@@ -117,6 +138,11 @@ export const ACTIVITY_LABELS: Record<ActivityType, string> = {
   // invisível na timeline — só existia em audit e event_log, que ninguém lê na
   // tela — e o dossiê de um negócio fechado terminava sem dizer que fechou.
   demand_closed: "Demanda encerrada",
+  objection: "Objeção registrada",
+  meeting_scheduled: "Visita/reunião agendada",
+  meeting_outcome: "Presença registrada",
+  task_created: "Tarefa combinada",
+  task_completed: "Tarefa concluída",
 };
 
 /** Quando o tipo é legado/desconhecido, a linha ainda é honesta — sem jargão. */
@@ -205,6 +231,7 @@ const NOME_DO_CAMPO: Record<string, string> = {
   owner_agent_id: "o agente responsável",
   expected_close_date: "a data prevista de fechamento",
   tags: "as tags",
+  source: "a origem",
   custom_fields: "os campos personalizados",
   lost_reason: "o motivo da perda",
 };

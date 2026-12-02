@@ -26,7 +26,10 @@ export const moveLeadSchema = z.object({
 });
 export type MoveLeadInput = z.infer<typeof moveLeadSchema>;
 
-export const winLeadSchema = z.object({}).passthrough();
+/** `value_cents` OBRIGATÓRIO (migration 0191) — ganhar sem valor não serve de faturamento a ninguém. */
+export const winLeadSchema = z.object({
+  value_cents: z.coerce.number().int().positive(),
+});
 export type WinLeadInput = z.infer<typeof winLeadSchema>;
 
 /**
@@ -45,6 +48,58 @@ export const CANONICAL_LOST_REASONS = [
 ] as const;
 export type CanonicalLostReason = (typeof CANONICAL_LOST_REASONS)[number];
 
+/** Rótulo PT-BR de cada código canônico — fonte única (dialog, card do Kanban). */
+export const LOST_REASON_LABELS: Record<CanonicalLostReason, string> = {
+  requested_by_customer: "Cliente solicitou cancelamento",
+  price: "Preço",
+  no_response: "Sem resposta do cliente",
+  product_unavailable: "Produto indisponível",
+  cancelled_by_store: "Cancelado pela loja",
+  cancelled_by_customer: "Cancelado pelo cliente",
+  payment_failed: "Falha no pagamento",
+  other: "Outro motivo",
+};
+
+/**
+ * `lost_reason` guarda ou um código canônico ou texto livre (extensão do
+ * pipeline, já em PT-BR) — motivo de `loseLeadSchema` aceitar qualquer string.
+ * Sem entrada no mapa, o valor já É o rótulo.
+ */
+export function formatLostReason(raw: string): string {
+  return (LOST_REASON_LABELS as Record<string, string>)[raw] ?? raw;
+}
+
+/**
+ * A lista pra render do diálogo "Marcar como perdido".
+ *
+ * Achado ao vivo (B'Laser Caruaru), em duas partes:
+ *
+ * 1. O operador cadastrava os motivos em Configurações › Funis
+ *    (`crm_pipelines.settings.lost_reasons`) e eles nunca apareciam no
+ *    Kanban — o diálogo só renderizava `CANONICAL_LOST_REASONS`, sem saber
+ *    que a extensão existia. O backend (`fn_validate_lost_reason_required`,
+ *    `encerraDemanda`) já aceitava a extensão desde a correção do fallback
+ *    "Outros"; só a TELA nunca foi ligada a ela.
+ * 2. Depois de ligar as duas listas, o pipeline QUE JÁ CURA os próprios
+ *    motivos passou a ver as duas juntas — 7 canônicos que ele não escolheu
+ *    mais os dele, poluído, e com "Preço" (canônico) duplicado ao lado do
+ *    "Preço" que ele mesmo digitou. Curou a lista pra ISTO ser a lista, não
+ *    um adendo. Pipeline sem curadoria continua vendo só os 8 canônicos —
+ *    comportamento de sempre, ninguém perde nada.
+ *
+ * `extraReasons` já em PT-BR (é o que o operador digitou na config) — não
+ * passa por `formatLostReason`, que só traduz CÓDIGO canônico. Deduplicado
+ * contra si mesmo: o cadastro pode repetir um valor (foi o que aconteceu),
+ * e a lista exibida não pode.
+ */
+export function motivosParaExibir(extraReasons: string[]): string[] {
+  const extras = Array.from(
+    new Set(extraReasons.map((r) => r.trim()).filter((r) => r.length > 0)),
+  );
+  if (extras.length > 0) return [...extras, "other"];
+  return [...CANONICAL_LOST_REASONS];
+}
+
 /**
  * loseLeadSchema accepts canonical reasons OR any string (pipeline-extended).
  * The server-side DB trigger is the source of truth; we keep the Zod schema
@@ -56,8 +111,57 @@ export const loseLeadSchema = z.object({
 export type LoseLeadInput = z.infer<typeof loseLeadSchema>;
 
 /**
+ * Objeção levantada com o negócio ainda ABERTO — vocabulário próprio, não
+ * reaproveita CANONICAL_LOST_REASONS: aqueles são desfechos TERMINAIS
+ * ("cancelado pela loja", "falha no pagamento") que não fazem sentido pra
+ * uma objeção em andamento.
+ */
+export const CANONICAL_OBJECTIONS = [
+  "price",
+  "no_budget",
+  "need_to_think",
+  "comparing_competitors",
+  "no_authority",
+  "timing",
+  "other",
+] as const;
+export type CanonicalObjection = (typeof CANONICAL_OBJECTIONS)[number];
+
+/** Rótulo PT-BR de cada código — fonte única (dialog, rota, dashboard). */
+export const OBJECTION_LABELS: Record<CanonicalObjection, string> = {
+  price: "Preço",
+  no_budget: "Sem orçamento agora",
+  need_to_think: "Precisa pensar",
+  comparing_competitors: "Comparando outras opções",
+  no_authority: "Não decide sozinho",
+  timing: "Não é o momento",
+  other: "Outro motivo",
+};
+
+export const objectionSchema = z.object({
+  reason: z.enum(CANONICAL_OBJECTIONS),
+  note: z.string().max(500).optional(),
+});
+export type ObjectionInput = z.infer<typeof objectionSchema>;
+
+export const MEETING_OUTCOMES = ["attended", "no_show"] as const;
+export type MeetingOutcome = (typeof MEETING_OUTCOMES)[number];
+export const MEETING_OUTCOME_LABELS: Record<MeetingOutcome, string> = {
+  attended: "Compareceu",
+  no_show: "Não compareceu",
+};
+
+export const meetingOutcomeSchema = z.object({
+  outcome: z.enum(MEETING_OUTCOMES),
+});
+export type MeetingOutcomeInput = z.infer<typeof meetingOutcomeSchema>;
+
+/**
  * createLeadSchema → POST /api/v1/leads
- * Status, source_metadata, custom_fields, position_in_stage are server-managed.
+ * Status, source_metadata, position_in_stage are server-managed.
+ * custom_fields aceita valor inicial do cliente (ex.: produto de interesse
+ * digitado na criação manual) — o handler já suportava isso para chamadores
+ * internos (webhook/MCP); aqui é só a mesma porta liberada pro schema público.
  */
 export const createLeadSchema = z.object({
   pipeline_id: z.string().uuid(),
@@ -77,6 +181,16 @@ export const createLeadSchema = z.object({
     .optional(),
   tags: z.array(z.string()).default([]),
   source: z.string().min(1).default("manual"),
+  custom_fields: z.record(z.string(), z.unknown()).optional(),
+  /**
+   * Criação manual não passa pelo mesmo dedup do caminho automático
+   * (`garantirLeadDaConversa`, "um lead por contato") — é ação humana
+   * deliberada, e um contato pode ter negócios legítimos em paralelo. O
+   * handler recusa com `duplicate_open_lead` quando o contato já tem lead
+   * aberto NESTE pipeline; este flag é o "sim, mesmo assim" explícito de
+   * quem confirmou o aviso na tela.
+   */
+  confirm_duplicate: z.boolean().optional(),
 });
 export type CreateLeadInput = z.infer<typeof createLeadSchema>;
 
@@ -104,6 +218,10 @@ export const updateLeadSchema = z.object({
     .nullable()
     .optional(),
   tags: z.array(z.string()).optional(),
+  /** Origem do lead (spec canal manual/meta_ads/etc.) — mesma coluna do create. */
+  source: z.string().min(1).optional(),
+  /** Ver comentário equivalente em createLeadSchema. */
+  custom_fields: z.record(z.string(), z.unknown()).optional(),
 });
 export type UpdateLeadInput = z.infer<typeof updateLeadSchema>;
 

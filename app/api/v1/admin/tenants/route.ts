@@ -5,6 +5,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { randomUUID } from "node:crypto";
+import { env } from "@/lib/env";
+import { signInviteToken, INVITE_TTL_SECONDS } from "@/lib/auth/invite-token";
+import { buildInviteEmail } from "@/lib/email/templates/invite";
+import { sendEmail } from "@/lib/email/resend";
+import { tenantPlanSchema } from "@/lib/schemas/tenant-plan";
 
 // ---------------------------------------------------------------------------
 // Schemas
@@ -26,7 +31,7 @@ const createSchema = z.object({
     .regex(/^[a-z0-9-]+$/, "Slug must be lowercase alphanumeric with hyphens"),
   legal_name: z.string().min(2).max(255).optional(),
   cnpj: z.string().optional(),
-  plan: z.enum(["standard", "pro", "enterprise"]).default("standard"),
+  plan: tenantPlanSchema.default("standard"),
   owner_email: z.string().email(),
 });
 
@@ -108,8 +113,22 @@ export async function GET(req: NextRequest) {
   }
 
   if (q) {
+    // Achado ao vivo: busca por "Viagem" não encontrava "RevitaFio Boa
+    // Viagem", mesmo a linha existindo — a causa era `slug::text` (o cast
+    // explícito). PostgREST aceita `coluna::cast` na sintaxe de filtro
+    // SIMPLES (um filtro por query param), mas a gramática da lista do
+    // `.or()`/`.and()` NÃO entende `::` — toda busca com `q` setado quebrava
+    // com "failed to parse logic tree" (confirmado direto contra o
+    // PostgREST), e o erro 500 resultante virava lista vazia silenciosa na
+    // tela (ver o fix em TenantsClient.tsx pra essa segunda parte). O cast
+    // nunca foi necessário: `slug` é `citext` (case-insensitive por
+    // natureza), que já aceita `ilike` sem conversão nenhuma.
+    //
+    // `,`/`(`/`)` são delimitadores reservados da gramática do `.or()` —
+    // removidos pra um termo de busca não injetar uma condição extra.
+    const termo = q.replace(/[,()]/g, " ");
     query = query.or(
-      `display_name.ilike.%${q}%,slug::text.ilike.%${q}%,cnpj.ilike.%${q}%`,
+      `display_name.ilike.%${termo}%,slug.ilike.%${termo}%,cnpj.ilike.%${termo}%`,
     );
   }
 
@@ -196,7 +215,10 @@ export async function POST(req: NextRequest) {
     .insert({
       display_name,
       slug,
-      legal_name: legal_name ?? null,
+      // organizations.legal_name é NOT NULL; quando o admin não informa razão
+      // social separada, cai pro mesmo nome de exibição — mesma convenção do
+      // signup próprio (lib/auth/provision.ts), nunca null.
+      legal_name: legal_name ?? display_name,
       cnpj: cnpj ?? null,
       // A check constraint de organizations.status não tem 'onboarding' — o
       // marcador de onboarding é onboarded_at null (mesmo modelo do signup).
@@ -217,6 +239,42 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Convida o responsável para o tenant recém-criado — mesma peça (token HMAC
+  // assinado + e-mail via Resend) que /api/v1/team/invite já usa para convidar
+  // gente pra uma org EXISTENTE. Antes deste ponto, `owner_email` só entrava
+  // num hash de auditoria: o campo parecia provisionar acesso e não
+  // provisionava nada — o responsável nunca recebia como entrar.
+  const ownerEmail = owner_email.trim().toLowerCase();
+  const inviteId = randomUUID();
+  const exp = Math.floor(Date.now() / 1000) + INVITE_TTL_SECONDS;
+  const inviteToken = signInviteToken({
+    invite_id: inviteId,
+    email: ownerEmail,
+    organization_id: org.id,
+    role: "admin",
+    exp,
+  });
+  const acceptUrl = `${env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "")}/team/accept-invite/${inviteToken}`;
+  const expiresAt = new Date(exp * 1000);
+
+  const { subject, html, text } = buildInviteEmail({
+    inviterName: adminCtx.user.email ?? "Ads Pro Company",
+    orgName: org.display_name,
+    acceptUrl,
+    role: "admin",
+    expiresAt,
+  });
+  const emailResult = await sendEmail({
+    to: ownerEmail,
+    subject,
+    html,
+    text,
+    tags: [
+      { name: "kind", value: "tenant_owner_invite" },
+      { name: "org", value: org.id },
+    ],
+  });
+
   void audit({
     action: "tenant.created_by_platform_admin",
     actorUserId: adminCtx.user.id,
@@ -230,16 +288,29 @@ export async function POST(req: NextRequest) {
       slug: org.slug,
       display_name: org.display_name,
       plan,
-      owner_email_hash: owner_email
-        ? Buffer.from(owner_email.trim().toLowerCase())
-            .toString("hex")
-            .slice(0, 12) + "..."
-        : null,
+      owner_email_hash:
+        Buffer.from(ownerEmail).toString("hex").slice(0, 12) + "...",
+      owner_invite_id: inviteId,
+      owner_invite_email_dispatched: emailResult.ok,
+      owner_invite_email_error: emailResult.ok ? null : (emailResult.error ?? null),
     },
   });
 
   return ok(
-    { id: org.id, slug: org.slug, display_name: org.display_name },
+    {
+      id: org.id,
+      slug: org.slug,
+      display_name: org.display_name,
+      owner_invite: {
+        email_dispatched: emailResult.ok,
+        expires_at: expiresAt.toISOString(),
+        // Sempre devolvido, mesmo com o e-mail dispatado: se o Resend falhar
+        // (chave ausente, domínio não verificado), quem criou o tenant tem
+        // como mandar o link por outro canal em vez de o responsável ficar
+        // sem NENHUM jeito de entrar.
+        accept_url: acceptUrl,
+      },
+    },
     { status: 201, requestId },
   );
 }

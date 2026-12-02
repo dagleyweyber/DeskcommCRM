@@ -93,7 +93,7 @@ export function PipelinePageClient({
       <FilterBar filters={filters} onChange={setFilters} leads={data?.leads ?? []} />
       {error ? (
         <div className="rounded-md border border-destructive/30 bg-destructive/10 p-4 text-sm">
-          Não consegui carregar este funil:{" "}
+          Erro ao carregar pipeline:{" "}
           {formatError(error)}
         </div>
       ) : isLoading || !data ? (

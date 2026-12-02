@@ -1,3 +1,4 @@
+import type { StatusDoCompromisso } from "@/lib/agenda/tipos";
 import type { ScoreBand } from "@/lib/kanban/score-band";
 
 /**
@@ -6,7 +7,7 @@ import type { ScoreBand } from "@/lib/kanban/score-band";
  * the DB trigger `fn_crm_lead_close_on_stage` — the API never sets `status`
  * directly (P-02).
  */
-export type LeadStatus = "open" | "won" | "lost";
+export type LeadStatus = "open" | "won" | "lost" | "existing_customer";
 
 /**
  * 0070 — o dono do negócio é humano ou agente de IA (mesmo padrão de
@@ -88,6 +89,15 @@ export interface Lead {
     factors: Array<{ pontos: number; frase: string; ancora?: { kind: string; id: string } }>;
     at: string | null;
   } | null;
+  /**
+   * Derivado (não é coluna): a data/hora da visita/reunião agendada mais
+   * recente, só enquanto ainda não tem desfecho registrado (`meeting_outcome`
+   * mais novo que ela zera isto). `undefined`/ausente é o estado comum — a
+   * maioria dos leads nunca agendou nada, ou já registrou presença/ausência.
+   */
+  next_meeting_at?: string | null;
+  /** Status do compromisso de `next_meeting_at` na Agenda (Agendado/Confirmado/Não confirmado). */
+  next_meeting_status?: StatusDoCompromisso | null;
   assigned_at: string | null;
   last_activity_at: string | null;
   expected_close_date: string | null;

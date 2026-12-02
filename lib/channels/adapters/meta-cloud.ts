@@ -20,25 +20,18 @@
  *    o outro canal converte por nós, este não.
  */
 import { createAdminClient } from "@/lib/supabase/admin";
+import { assertDestinoResolvidoSeguro } from "@/lib/automation/outbound-ip";
+import { assertSafeOutboundUrl } from "@/lib/automation/outbound-url";
+import type { FetchedMedia } from "@/lib/messaging/media/types";
 import { resolveMetaCreds } from "../meta/credentials";
+import { destinoNoCorpo, ehBsuid } from "../meta/endereco";
+import { metaTemplateOps } from "../meta/template-ops";
 import type { ChannelAdapter, ChannelHealth, OutboundEnvelope, RecipientInput } from "../types";
 
 /** Só dígitos. `+55 (31) 99896-6398` → `5531998966398`. */
 function toE164Digits(raw: string): string {
   return raw.replace(/\D/g, "");
 }
-
-/**
- * Credencial do ambiente — o caminho de instalação de número único.
- *
- * `isConfigured()` continua olhando só o env de propósito: ele responde "dá para
- * tentar?" de forma SÍNCRONA, e a resposta certa para uma instalação que gravou a
- * credencial na sessão vem do banco. Quem sabe disso é o `send`, que é async.
- * Devolver `false` aqui com sessão configurada faria o handler gravar `queued` sem
- * motivo — por isso o `send` resolve de novo, com a sessão, antes de desistir.
- */
-import { metaCredsFromEnv } from "../meta/credentials";
-export { metaCredsFromEnv as getMetaCreds };
 
 /** `kind` do envelope → objeto de mídia da Cloud API. */
 function mediaPayload(env: OutboundEnvelope): Record<string, unknown> | null {
@@ -70,39 +63,43 @@ function mediaPayload(env: OutboundEnvelope): Record<string, unknown> | null {
 export const metaCloudAdapter: ChannelAdapter = {
   provider: "meta_cloud",
 
-  resolveRecipient(input: RecipientInput): string | null {
+  // Síncrono por dentro: este canal endereça por E.164 em dígitos, sem
+  // ambiguidade de nono dígito para resolver — `async` é só a forma do
+  // contrato (`ChannelAdapter.resolveRecipient`), que o WAHA precisa de
+  // verdade.
+  async resolveRecipient(input: RecipientInput): Promise<string | null> {
     // Grupos: a API de grupos da Cloud é recente e não faz parte deste seam ainda.
     // Devolver null é honesto — o chamador grava `missing_phone_number` em vez de
     // montar um endereço que a Meta recusaria.
     if (input.isGroup) return null;
-    if (!input.phoneNumber) return null;
-    const digits = toE164Digits(input.phoneNumber);
-    return digits.length > 0 ? digits : null;
+    if (input.phoneNumber) {
+      const digits = toE164Digits(input.phoneNumber);
+      if (digits.length > 0) return digits;
+    }
+    // Sem telefone (a Meta omite o de quem ativa o nome de usuário), o BSUID é o endereço:
+    // o envio vai em `recipient`, não em `to` (ver `destinoNoCorpo`).
+    if (ehBsuid(input.waBsuid)) return input.waBsuid;
+    return null;
   },
 
   /**
-   * DÍVIDA CONHECIDA, deixada de propósito — não é descuido.
+   * SEMPRE `true` — a dívida que este comentário descrevia foi paga.
    *
-   * A credencial deste canal também pode viver na SESSÃO (a tela de "Conectar
-   * canal oficial" grava `meta_token_encrypted` desde a 0118), e `isConfigured`
-   * é síncrono: não consulta o banco. Numa instalação que conectou pela tela e
-   * não escreveu `.env`, isto devolve `false`, e o handler (`_handler.ts:370`)
-   * grava `queued` com `queued_reason: meta_not_configured` sem nunca chamar
-   * `send` — mensagem parada no inbox, sem erro, com o canal conectado.
+   * Achado ao vivo (RevitaFio Mossoró, 2026-09-07): canal conectado pela tela
+   * ("Conectar canal oficial"), `channel_sessions.status: WORKING`, webhook
+   * recebendo mensagem — e toda mensagem digitada pelo atendente ficava
+   * parada em `queued` com `queued_reason: meta_not_configured`, para sempre,
+   * porque este método olhava só `META_PHONE_NUMBER_ID`/`META_SYSTEM_USER_TOKEN`
+   * do ambiente (vazios nesta instalação) e é síncrono — não pode consultar o
+   * banco, onde a credencial desta sessão realmente mora.
    *
-   * O canal intermediado JÁ passou por isso e resolveu devolvendo `true` e
-   * fazendo o `send` lançar (ver `adapters/zernio.ts`). O mesmo conserto cabe
-   * aqui, mas ele muda um contrato com dois testes explícitos
-   * (`tests/unit/channel-adapter-meta.test.ts`) cuja justificativa escrita é
-   * "mesmo contrato do outro canal" — justificativa que o fork já não sustenta.
-   *
-   * Trocar contrato testado exige uma mudança própria, com os testes revistos de
-   * propósito e não de passagem. Fica registrado aqui para quem for fazê-la.
+   * O canal intermediado (`adapters/zernio.ts`) já resolveu o mesmo problema:
+   * quem decide agora é `send()` (assíncrono, consulta a sessão), e ele LANÇA
+   * quando não acha credencial — não devolve `{externalId: null}` em silêncio,
+   * que faria o handler gravar `status:'sent'` sem id para algo que nunca saiu.
    */
   isConfigured(): boolean {
-    // Síncrono por contrato. Com credencial na sessão, quem confirma é o `send`
-    // (async) — ver o comentário acima.
-    return metaCredsFromEnv() !== null;
+    return true;
   },
 
   /**
@@ -130,7 +127,7 @@ export const metaCloudAdapter: ChannelAdapter = {
     const version = process.env.META_GRAPH_VERSION ?? "v22.0";
     try {
       const res = await fetch(
-        `https://graph.facebook.com/${version}/${input.sessionRef}?fields=display_phone_number,quality_rating`,
+        `https://graph.facebook.com/${version}/${input.sessionRef}?fields=display_phone_number,quality_rating,messaging_limit_tier`,
         {
           headers: { Authorization: `Bearer ${creds.token}` },
           // Teto de espera: um endpoint que pendura a conexão penduraria o cron
@@ -140,6 +137,8 @@ export const metaCloudAdapter: ChannelAdapter = {
       );
       const body = (await res.json().catch(() => ({}))) as {
         error?: { message?: string; code?: number };
+        quality_rating?: string;
+        messaging_limit_tier?: string;
       };
 
       if (res.status === 401 || res.status === 403) {
@@ -151,7 +150,14 @@ export const metaCloudAdapter: ChannelAdapter = {
         // justamente a falha calada sem aviso.
         return { reachable: true, status: "FAILED", detail: (body.error?.message ?? "").slice(0, 200) || null };
       }
-      return { reachable: true, status: "WORKING", detail: null };
+      // A nota e o limite vinham nesta mesma resposta e eram descartados: o painel de números e
+      // o freio de "número com qualidade baixa" das campanhas leem daqui.
+      return {
+        reachable: true,
+        status: "WORKING",
+        detail: null,
+        qualidade: { nota: body.quality_rating ?? null, limite: body.messaging_limit_tier ?? null },
+      };
     } catch (err) {
       const detail = err instanceof Error ? err.message : "erro_desconhecido";
       return { reachable: false, status: null, detail: detail.slice(0, 200) };
@@ -164,13 +170,89 @@ export const metaCloudAdapter: ChannelAdapter = {
     unknownError: "meta_unknown",
   },
 
+  /**
+   * Baixa a mídia de uma mensagem RECEBIDA — a metade que faltava desde que
+   * o canal oficial existe.
+   *
+   * Achado ao vivo (RevitaFio Mossoró): áudio, imagem e documento chegavam e
+   * viravam linha em `messages` (a mensagem existe, aparece na lista), mas
+   * `media_persist-worker.ts` pula toda mensagem sem `media_url` — e a Meta
+   * NUNCA manda uma URL de mídia no corpo do webhook, só um `id` (diferente
+   * do canal intermediado, que já vem com link pronto). Sem este método, o
+   * worker nem tenta: `423 persistências no canal por QR, ZERO no
+   * intermediado` já documentava o outro buraco; este canal nunca apareceu
+   * nessa conta porque nunca teve o método pra contar.
+   *
+   * A Cloud API baixa mídia em DOIS passos, não um: o `id` primeiro resolve
+   * pra uma URL assinada e temporária (`GET /{media-id}`), só então essa URL
+   * é buscada — e o MESMO Bearer token vai nas duas chamadas (a segunda
+   * exige, mesmo sendo o CDN da Meta). Por isso `url` aqui carrega o
+   * `media_id` que `ingest.ts` grava em `messages.media_url` — não é URL
+   * nenhuma até o primeiro passo terminar. `fetchInboundMedia` é o contrato
+   * genérico (ver o comentário do tipo: "cada canal sabe o que fazer com
+   * ela"); este é o que este canal faz.
+   */
+  async fetchInboundMedia(input: {
+    sessionRef: string;
+    url: string;
+    hintMime?: string | null;
+  }): Promise<FetchedMedia> {
+    const creds = await resolveMetaCreds(createAdminClient(), input.sessionRef);
+    if (!creds) throw new Error("meta_not_configured: sem credencial para baixar a mídia.");
+
+    const mediaId = input.url;
+    const lookupRes = await fetch(`https://graph.facebook.com/${creds.graphVersion}/${mediaId}`, {
+      headers: { Authorization: `Bearer ${creds.token}` },
+    });
+    const lookupBody = (await lookupRes.json().catch(() => ({}))) as {
+      url?: string;
+      mime_type?: string;
+      error?: { message?: string };
+    };
+    if (!lookupRes.ok || !lookupBody.url) {
+      // 400/404 aqui é normal pra mídia velha: a Meta descarta o `id` depois
+      // de um tempo (não documentado, medido em horas). Falha permanente do
+      // worker cobre esse caso — não tem retry que resolva mídia que sumiu.
+      throw new Error(
+        `meta_media_lookup_failed: ${lookupBody.error?.message ?? `http_${lookupRes.status}`}`,
+      );
+    }
+
+    // A URL devolvida é da própria Meta (CDN assinado), não do payload do
+    // webhook — bem mais confiável que o link cru do canal intermediado. Mas
+    // o mesmo par de guardas roda aqui, pela mesma razão que já vale lá:
+    // defesa em profundidade não deveria depender de qual provider está do
+    // outro lado.
+    assertSafeOutboundUrl(lookupBody.url);
+    await assertDestinoResolvidoSeguro(new URL(lookupBody.url).hostname);
+
+    const res = await fetch(lookupBody.url, { headers: { Authorization: `Bearer ${creds.token}` } });
+    if (!res.ok) {
+      throw new Error(`meta_media_download_failed: ${res.status} ${res.statusText}`.trim());
+    }
+
+    const buffer = Buffer.from(await res.arrayBuffer());
+    const mime =
+      res.headers.get("content-type")?.split(";")[0]?.trim() ||
+      lookupBody.mime_type ||
+      input.hintMime ||
+      "application/octet-stream";
+    return { buffer, mime };
+  },
+
+  /** Criar/editar/apagar definição direto na WABA — ver `../meta/template-ops.ts`. */
+  templates: metaTemplateOps,
+
   async send(envelope: OutboundEnvelope): Promise<{ externalId: string | null }> {
     // Sessão primeiro, env como fallback. O `sessionRef` do canal oficial É o
     // `phone_number_id` (ver `resolveSessionRef`), então ele é a chave da busca.
     const creds = await resolveMetaCreds(createAdminClient(), envelope.sessionRef);
-    // Mesmo contrato do outro canal: sem credencial é NOOP, não exceção. A UI mostra
-    // o banner de "canal não conectado"; transformar em erro mudaria comportamento.
-    if (!creds) return { externalId: null };
+    // LANÇA, não devolve null: com `isConfigured` sempre true, quem desiste é
+    // este ponto — e `{externalId: null}` faria o handler gravar `sent` sem id,
+    // dizendo "enviado" para algo que nunca saiu.
+    if (!creds) {
+      throw new Error("meta_not_configured: nenhuma credencial para esta conta (nem na sessão, nem no ambiente).");
+    }
 
     const corpo = mediaPayload(envelope) ?? { type: "text", text: { body: envelope.body ?? "" } };
 
@@ -185,7 +267,7 @@ export const metaCloudAdapter: ChannelAdapter = {
         body: JSON.stringify({
           messaging_product: "whatsapp",
           recipient_type: "individual",
-          to: envelope.to,
+          ...destinoNoCorpo(envelope.to),
           ...corpo,
         }),
       },

@@ -50,11 +50,25 @@ export type InboxKind =
   | 'midia_nao_lida'
   | 'promise_unfulfilled'
   | 'contact_proposal_expired'
-  // (migration 0159) O degrau de AVISO do teto de gasto de IA — o que a
-  // organização vê antes de qualquer parada. Existe separado de
-  // `budget_exceeded` porque diz coisa diferente: um relata que algo
-  // ACONTECEU e a IA segue; o outro, que ela parou. Severity 'warn'.
-  | 'budget_warning'
+  // (migration 0175) Agente de IA publicado e ativo sem responder ninguém —
+  // versão publicada sem credencial, ou tráfego real sem nenhuma atividade
+  // correspondente. Achado auditando o CHANGELOG do fornecedor.
+  | 'ia_sem_resposta'
+  // (migration 0180) Meta CAPI esgotou as tentativas de reenvio
+  // (lib/event-log/drain.ts, MAX_ATTEMPTS) e ainda assim falhou — sem este
+  // aviso, a venda/sinal fica perdido pros dados do Meta em silêncio total.
+  | 'meta_capi_send_exhausted'
+  // (migration 0181) Uma regra de automação (webhook/WhatsApp/mover-etapa/
+  // marcar-tag) rodou e pelo menos uma ação falhou — até aqui o motor gravava
+  // em automation_rule_runs mas sempre devolvia "ok" ao dispatcher, e nenhuma
+  // tela mostra essa tabela: a falha só existia pra quem soubesse consultar o
+  // banco direto. Achado revisando capacidade antes de escalar pra mais
+  // clínicas.
+  | 'automation_rule_failed'
+  // (migration 0201) O cliente respondeu à confirmação automática que não vem
+  // (botão do modelo). A vaga continua reservada até a recepção agir — sem o
+  // aviso, ficaria presa sem ninguém saber.
+  | 'appointment_declined'
   | 'other';
 
 export interface InboxItemRow {

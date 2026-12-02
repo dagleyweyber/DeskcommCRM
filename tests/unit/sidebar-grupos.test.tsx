@@ -59,20 +59,11 @@ describe("Sidebar agrupado", () => {
     expect(titulos).toEqual(["Atendimento", "CRM", "Agente de IA", "Canais", "Análise"]);
   });
 
-  it("leva às Etapas do funil sem passar por Configurações", () => {
+  it("leva a Funis sem passar por Configurações", () => {
     comoPapel("admin");
     render(<Sidebar collapsed={false} />);
-    // O rótulo mudou: "Funis" passou a ser a LISTA (/app/kanban) e esta tela,
-    // que configura as colunas, virou "Etapas do funil". Antes as duas
-    // disputavam o mesmo nome no mesmo grupo do menu.
-    const etapas = screen.getByRole("link", { name: "Etapas do funil" });
-    expect(etapas).toHaveAttribute("href", "/app/settings/tenant/pipelines");
-  });
-
-  it("e os dois itens de funil não disputam o mesmo nome", () => {
-    comoPapel("admin");
-    render(<Sidebar collapsed={false} />);
-    expect(screen.getByRole("link", { name: "Funis" })).toHaveAttribute("href", "/app/kanban");
+    const funis = screen.getByRole("link", { name: /Funis/ });
+    expect(funis).toHaveAttribute("href", "/app/settings/tenant/pipelines");
   });
 
   it("desenterra Nuvemshop e Audit Log", () => {
@@ -121,7 +112,6 @@ describe("Sidebar agrupado", () => {
     comoPapel("admin");
     render(<Sidebar collapsed={false} />);
     expect(screen.getByRole("link", { name: /Inbox/ })).toHaveAttribute("aria-current", "page");
-    // "Kanban" saiu da interface; o item da mesma URL agora se chama "Funis".
-    expect(screen.getByRole("link", { name: "Funis" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: /Kanban/ })).not.toHaveAttribute("aria-current");
   });
 });

@@ -16,12 +16,15 @@ import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
 
 import { fail, ok } from "@/lib/api/wrappers";
+import { logger } from "@/lib/logger";
 import {
   roteiaProximasAcoes,
   type EstadoDoContato,
   type PropostaAmbigua,
 } from "@/lib/leads/next-action";
 import type { LeadCandidate } from "@/lib/leads/active-lead";
+import { proximoCompromissoPorContato, type CompromissoDoContato } from "@/lib/leads/next-meeting";
+import { consultaEmLotes } from "@/lib/supabase/in-em-lotes";
 import { createClient } from "@/lib/supabase/server";
 import type { BoardData, Pipeline, Stage } from "@/lib/kanban/types";
 import type { Lead } from "@/lib/types/leads";
@@ -185,16 +188,19 @@ async function withScores(
 ): Promise<{ leads: Lead[]; error: string | null }> {
   if (leads.length === 0) return { leads, error: null };
 
-  const { data, error } = await supabase
-    .from("crm_lead_scores")
-    .select(
-      "lead_id, ai_probability, ai_probability_reason, ai_probability_band, ai_probability_evidence, ai_probability_at",
-    )
-    .eq("organization_id", organizationId)
-    .in(
-      "lead_id",
-      leads.map((l) => l.id),
-    );
+  // Em lotes: a lista de ids cresce com o funil e, inteira na URL, passa de ~15 KB com
+  // ~400 leads (ver lib/supabase/in-em-lotes.ts).
+  const { data, error } = await consultaEmLotes(
+    leads.map((l) => l.id),
+    (lote) =>
+      supabase
+        .from("crm_lead_scores")
+        .select(
+          "lead_id, ai_probability, ai_probability_reason, ai_probability_band, ai_probability_evidence, ai_probability_at",
+        )
+        .eq("organization_id", organizationId)
+        .in("lead_id", lote),
+  );
   if (error) return { leads, error: error.message };
 
   const porLead = new Map<string, NonNullable<Lead["score"]>>();
@@ -251,12 +257,14 @@ async function withConversas(
   const contactIds = [...new Set(leads.map((l) => l.contact_id).filter((c): c is string => !!c))];
   if (contactIds.length === 0) return { leads, error: null };
 
-  const { data, error } = await supabase
-    .from("conversations")
-    .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee")
-    .eq("organization_id", organizationId)
-    .in("contact_id", contactIds)
-    .order("last_message_at", { ascending: false, nullsFirst: false });
+  const { data, error } = await consultaEmLotes(contactIds, (lote) =>
+    supabase
+      .from("conversations")
+      .select("id, contact_id, last_message_preview, last_message_at, unread_count_for_assignee")
+      .eq("organization_id", organizationId)
+      .in("contact_id", lote)
+      .order("last_message_at", { ascending: false, nullsFirst: false }),
+  );
   if (error) return { leads, error: error.message };
 
   const porContato = new Map<string, NonNullable<Lead["conversa"]>>();
@@ -286,6 +294,45 @@ async function withConversas(
   };
 }
 
+/**
+ * Anexa o PRÓXIMO compromisso da Agenda do contato do negócio (data/hora +
+ * status). A fonte é `calendar_appointments`, a mesma tabela da grade da
+ * Agenda — marcar, remarcar, cancelar ou confirmar em qualquer lugar aparece
+ * aqui sem sincronização nenhuma (ver `lib/leads/next-meeting.ts`).
+ */
+async function withNextMeetings(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  organizationId: string,
+  leads: Lead[],
+): Promise<{ leads: Lead[]; error: string | null }> {
+  const contatos = [...new Set(leads.map((l) => l.contact_id).filter((id): id is string => Boolean(id)))];
+  if (contatos.length === 0) return { leads, error: null };
+
+  const agora = new Date();
+  const desde = new Date(agora.getTime() - 24 * 60 * 60_000).toISOString();
+  const { data, error } = await consultaEmLotes(contatos, (lote) =>
+    supabase
+      .from("calendar_appointments")
+      .select("contact_id, starts_at, ends_at, status")
+      .eq("organization_id", organizationId)
+      .in("status", ["pending", "confirmed", "declined"])
+      .in("contact_id", lote)
+      .gte("starts_at", desde)
+      .order("starts_at", { ascending: true }),
+  );
+  if (error) return { leads, error: error.message };
+
+  const porContato = proximoCompromissoPorContato((data ?? []) as CompromissoDoContato[], agora);
+
+  return {
+    leads: leads.map((lead) => {
+      const proxima = lead.contact_id ? porContato.get(lead.contact_id) : undefined;
+      return proxima ? { ...lead, next_meeting_at: proxima.starts_at, next_meeting_status: proxima.status } : lead;
+    }),
+    error: null,
+  };
+}
+
 async function withNextActions(
   supabase: Awaited<ReturnType<typeof createClient>>,
   organizationId: string,
@@ -299,20 +346,24 @@ async function withNextActions(
 
   const [{ data: estados, error: estadosErr }, { data: candidatos, error: candErr }] =
     await Promise.all([
-      supabase
-        .from("lead_state")
-        .select("contact_id, next_action, next_action_seq, updated_at")
-        .eq("organization_id", organizationId)
-        .in("contact_id", contactIds)
-        .not("next_action", "is", null),
-      supabase
-        .from("crm_leads")
-        .select(
-          "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
-        )
-        .eq("organization_id", organizationId)
-        .eq("status", "open")
-        .in("contact_id", contactIds),
+      consultaEmLotes(contactIds, (lote) =>
+        supabase
+          .from("lead_state")
+          .select("contact_id, next_action, next_action_seq, updated_at")
+          .eq("organization_id", organizationId)
+          .in("contact_id", lote)
+          .not("next_action", "is", null),
+      ),
+      consultaEmLotes(contactIds, (lote) =>
+        supabase
+          .from("crm_leads")
+          .select(
+            "id, organization_id, pipeline_id, status, last_activity_at, created_at, contact_id",
+          )
+          .eq("organization_id", organizationId)
+          .eq("status", "open")
+          .in("contact_id", lote),
+      ),
     ]);
   if (estadosErr) return { leads, error: estadosErr.message };
   if (candErr) return { leads, error: candErr.message };
@@ -341,6 +392,46 @@ async function withNextActions(
     }),
     error: null,
   };
+}
+
+/**
+ * Funde o resultado das 5 enriquecedoras (rodadas em paralelo contra a MESMA
+ * `base`) de volta numa lista só, por id de lead.
+ *
+ * Pura e exportada de propósito — é o pedaço que prova que paralelizar não
+ * mudou o resultado final, sem precisar montar um Supabase de mentira pra
+ * testar. `!== undefined` replica o `valor ? {...lead, campo: valor} : lead`
+ * que cada enriquecedora já fazia: nenhum dos 5 campos é um valor "falso mas
+ * presente" (todos são objeto/string quando existem), então as duas checagens
+ * sempre concordam — só a de `undefined` dá pra fazer sem reimportar a
+ * lógica de cada enriquecedora aqui.
+ */
+export function mesclaEnriquecimentos(
+  base: Lead[],
+  enriquecidos: {
+    owner: Lead[];
+    score: Lead[];
+    conversa: Lead[];
+    reuniao: Lead[];
+    acao: Lead[];
+  },
+): Lead[] {
+  const ownerById = new Map(enriquecidos.owner.map((l) => [l.id, l.owner_agent]));
+  const scoreById = new Map(enriquecidos.score.map((l) => [l.id, l.score]));
+  const conversaById = new Map(enriquecidos.conversa.map((l) => [l.id, l.conversa]));
+  const reuniaoById = new Map(enriquecidos.reuniao.map((l) => [l.id, l.next_meeting_at]));
+  const statusDaReuniaoById = new Map(enriquecidos.reuniao.map((l) => [l.id, l.next_meeting_status]));
+  const acaoById = new Map(enriquecidos.acao.map((l) => [l.id, l.next_action]));
+
+  return base.map((lead) => ({
+    ...lead,
+    ...(ownerById.get(lead.id) !== undefined ? { owner_agent: ownerById.get(lead.id) } : {}),
+    ...(scoreById.get(lead.id) !== undefined ? { score: scoreById.get(lead.id) } : {}),
+    ...(conversaById.get(lead.id) !== undefined ? { conversa: conversaById.get(lead.id) } : {}),
+    ...(reuniaoById.get(lead.id) !== undefined ? { next_meeting_at: reuniaoById.get(lead.id) } : {}),
+    ...(statusDaReuniaoById.get(lead.id) !== undefined ? { next_meeting_status: statusDaReuniaoById.get(lead.id) } : {}),
+    ...(acaoById.get(lead.id) !== undefined ? { next_action: acaoById.get(lead.id) } : {}),
+  }));
 }
 
 export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
@@ -373,6 +464,11 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
       .select("*")
       .eq("pipeline_id", pipelineId)
       .neq("status", "archived")
+      // "Cliente já existente" (Fase 4) sai do board de vez, diferente de
+      // won/lost — que continuam visíveis na coluna terminal do funil. Não é
+      // aquisição nova nem demanda pra acompanhar aqui; a conversa segue
+      // normal no Inbox, só o card some.
+      .neq("status", "existing_customer")
       .order("position_in_stage"),
   ]);
 
@@ -381,54 +477,68 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   if (leadsErr) return fail("internal_error", leadsErr.message, 500, { requestId });
   if (!pipeline) return fail("resource_not_found", "Pipeline não encontrado.", 404, { requestId });
 
-  const leadsWithOwner = await withOwnerAgents(
-    supabase,
-    (pipeline as Pipeline).organization_id,
-    (leads ?? []) as Lead[],
-  );
-  if (leadsWithOwner.error) {
-    return fail("internal_error", leadsWithOwner.error, 500, { requestId });
-  }
+  // As 5 enriquecidas abaixo são independentes entre si — cada uma só lê
+  // campos da linha ORIGINAL do lead (id/contact_id/owner_kind/...) e só
+  // ACRESCENTA seu próprio campo (owner_agent/score/conversa/next_meeting_at),
+  // nunca lê o que outra escreveu. Rodavam em cadeia (6 round trips
+  // sequenciais) sem necessidade — medido como o maior ganho de latência
+  // disponível no carregamento do quadro sem mexer em schema nem em índice.
+  // A exceção é `withNextActions`, que precisa do pipeline padrão da org
+  // ANTES de rodar — essa consulta entra no MESMO Promise.all (ela também
+  // não depende de nenhuma das outras 4), e só `withNextActions` em si fica
+  // de fato sequencial, depois do grupo.
+  const orgId = (pipeline as Pipeline).organization_id;
+  const baseLeads = (leads ?? []) as Lead[];
 
-  const { data: pipelinePadrao } = await supabase
-    .from("crm_pipelines")
-    .select("id")
-    .eq("organization_id", (pipeline as Pipeline).organization_id)
-    .eq("is_default", true)
-    .maybeSingle();
+  const [
+    { data: pipelinePadrao },
+    leadsWithOwner,
+    leadsComScore,
+    leadsComConversa,
+    leadsComReuniao,
+  ] = await Promise.all([
+    supabase
+      .from("crm_pipelines")
+      .select("id")
+      .eq("organization_id", orgId)
+      .eq("is_default", true)
+      .maybeSingle(),
+    withOwnerAgents(supabase, orgId, baseLeads),
+    withScores(supabase, orgId, baseLeads),
+    withConversas(supabase, orgId, baseLeads),
+    withNextMeetings(supabase, orgId, baseLeads),
+  ]);
+  // O erro vai ao log com a ETAPA: a resposta só carrega a mensagem da biblioteca
+  // ("TypeError: fetch failed"), que não diz qual consulta nem por quê.
+  const falhou = (etapa: string, mensagem: string): Response => {
+    logger.error("board: consulta falhou", { requestId, pipelineId, organization_id: orgId, etapa, mensagem });
+    return fail("internal_error", mensagem, 500, { requestId });
+  };
+  if (leadsWithOwner.error) return falhou("owner_agents", leadsWithOwner.error);
+  if (leadsComScore.error) return falhou("scores", leadsComScore.error);
+  if (leadsComConversa.error) return falhou("conversas", leadsComConversa.error);
+  if (leadsComReuniao.error) return falhou("reunioes", leadsComReuniao.error);
 
   const leadsComAcao = await withNextActions(
     supabase,
-    (pipeline as Pipeline).organization_id,
-    leadsWithOwner.leads,
+    orgId,
+    baseLeads,
     (pipelinePadrao as { id: string } | null)?.id ?? null,
   );
-  if (leadsComAcao.error) {
-    return fail("internal_error", leadsComAcao.error, 500, { requestId });
-  }
+  if (leadsComAcao.error) return falhou("proximas_acoes", leadsComAcao.error);
 
-  const leadsComScore = await withScores(
-    supabase,
-    (pipeline as Pipeline).organization_id,
-    leadsComAcao.leads,
-  );
-  if (leadsComScore.error) {
-    return fail("internal_error", leadsComScore.error, 500, { requestId });
-  }
-
-  const leadsComConversa = await withConversas(
-    supabase,
-    (pipeline as Pipeline).organization_id,
-    leadsComScore.leads,
-  );
-  if (leadsComConversa.error) {
-    return fail("internal_error", leadsComConversa.error, 500, { requestId });
-  }
+  const leadsEnriquecidos = mesclaEnriquecimentos(baseLeads, {
+    owner: leadsWithOwner.leads,
+    score: leadsComScore.leads,
+    conversa: leadsComConversa.leads,
+    reuniao: leadsComReuniao.leads,
+    acao: leadsComAcao.leads,
+  });
 
   const board: BoardData = {
     pipeline: pipeline as Pipeline,
     stages: (stages ?? []) as Stage[],
-    leads: leadsComConversa.leads,
+    leads: leadsEnriquecidos,
   };
 
   return ok(board, { requestId });

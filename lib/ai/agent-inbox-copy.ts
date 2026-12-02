@@ -54,11 +54,18 @@ export const KIND_LABEL = {
   promise_unfulfilled: "O assistente prometeu algo a um cliente e ninguém ficou responsável",
   contact_proposal_expired:
     "Uma informação que o assistente ouviu de um cliente venceu sem ninguém conferir",
-  // Diz o que ACONTECEU, e nunca que algo parou — contraste deliberado com
-  // `budget_exceeded` ("foi atingido"). Quem lê este aviso ainda tem a IA
-  // respondendo; confundir os dois faria o dono do negócio correr atrás de uma
-  // parada que não houve, ou ignorar a que houve.
-  budget_warning: "O gasto de IA passou do aviso que você definiu",
+  ia_sem_resposta: "O agente de IA parou de responder mensagens de cliente",
+  // Diz o que o Meta Ads NÃO recebeu, não o mecanismo de retry por dentro —
+  // quem lê a Central precisa saber que um sinal de venda/qualificação sumiu
+  // dos dados de otimização de campanha, não quantas tentativas o sistema fez.
+  meta_capi_send_exhausted: "Um sinal de venda não chegou ao Meta Ads depois de várias tentativas",
+  // Diz o que a regra deveria ter feito e não fez — "webhook"/"ação" é
+  // jargão de quem configurou a automação, não de quem só precisa saber que
+  // algo programado não aconteceu. O nome da regra e o motivo técnico ficam
+  // no corpo, pra quem for até lá consertar.
+  automation_rule_failed: "Uma automação configurada não conseguiu terminar o que deveria fazer",
+  // O que a recepção precisa fazer: há uma vaga presa por alguém que já avisou que não vem.
+  appointment_declined: "Um cliente avisou que não vai ao agendamento — remarque ou libere o horário",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 

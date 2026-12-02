@@ -11,24 +11,35 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Button } from "@/components/ui/button";
-import { DotsThree, PencilSimple, Users } from "@/lib/ui/icons";
-import { useWinLead, useEditLead } from "@/hooks/kanban/useUpdateLead";
+import { CalendarPlus, ChatCircle, DotsThree, PencilSimple, UserCheck, Users } from "@/lib/ui/icons";
+import { useEditLead } from "@/hooks/kanban/useUpdateLead";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useAssignableAgents } from "@/hooks/kanban/useAssignableAgents";
 import { usePermission } from "@/hooks/auth/AuthProvider";
 import { LoseLeadDialog } from "./LoseLeadDialog";
+import { WinLeadDialog } from "./WinLeadDialog";
+import { MarkExistingCustomerDialog } from "./MarkExistingCustomerDialog";
 import { EditLeadDialog } from "./EditLeadDialog";
+import { ObjectionDialog } from "./ObjectionDialog";
+import { ScheduleMeetingDialog } from "./ScheduleMeetingDialog";
+import { MeetingOutcomeDialog } from "./MeetingOutcomeDialog";
 import type { Lead } from "@/lib/types/leads";
 
 interface KanbanCardActionsProps {
   lead: Lead;
   pipelineId: string;
+  /** `settings.lost_reasons` do pipeline — repassado pro `LoseLeadDialog`. */
+  lostReasons?: string[];
 }
 
-export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) {
+export function KanbanCardActions({ lead, pipelineId, lostReasons }: KanbanCardActionsProps) {
+  const [winOpen, setWinOpen] = useState(false);
   const [loseOpen, setLoseOpen] = useState(false);
+  const [existingCustomerOpen, setExistingCustomerOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const winMutation = useWinLead(pipelineId);
+  const [objectionOpen, setObjectionOpen] = useState(false);
+  const [scheduleOpen, setScheduleOpen] = useState(false);
+  const [outcomeOpen, setOutcomeOpen] = useState(false);
   const editMutation = useEditLead(pipelineId);
   // spec 13 §4: escrita no funil é agent+ — viewer não reatribui (a rota
   // PATCH também recusa; aqui é só não oferecer o que seria negado).
@@ -125,9 +136,32 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
             </DropdownMenuSub>
           )}
           <DropdownMenuItem
-            disabled={winMutation.isPending}
             onSelect={() => {
-              winMutation.mutate({ leadId: lead.id });
+              setObjectionOpen(true);
+            }}
+          >
+            <ChatCircle size={14} className="mr-2" /> Registrar objeção
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!lead.contact_id}
+            title={!lead.contact_id ? "Este negócio não tem contato vinculado" : undefined}
+            onSelect={() => {
+              setScheduleOpen(true);
+            }}
+          >
+            <CalendarPlus size={14} className="mr-2" /> Agendar visita/reunião
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => {
+              setOutcomeOpen(true);
+            }}
+          >
+            <UserCheck size={14} className="mr-2" /> Registrar presença
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            onSelect={() => {
+              setWinOpen(true);
             }}
           >
             Marcar como ganho
@@ -139,12 +173,34 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
           >
             Marcar como perdido
           </DropdownMenuItem>
+          <DropdownMenuItem
+            disabled={!lead.contact_id}
+            title={!lead.contact_id ? "Este negócio não tem contato vinculado" : undefined}
+            onSelect={() => {
+              setExistingCustomerOpen(true);
+            }}
+          >
+            Marcar como cliente já existente
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
 
+      <WinLeadDialog
+        open={winOpen}
+        onOpenChange={setWinOpen}
+        leadId={lead.id}
+        pipelineId={pipelineId}
+      />
       <LoseLeadDialog
         open={loseOpen}
         onOpenChange={setLoseOpen}
+        leadId={lead.id}
+        pipelineId={pipelineId}
+        extraReasons={lostReasons}
+      />
+      <MarkExistingCustomerDialog
+        open={existingCustomerOpen}
+        onOpenChange={setExistingCustomerOpen}
         leadId={lead.id}
         pipelineId={pipelineId}
       />
@@ -152,6 +208,28 @@ export function KanbanCardActions({ lead, pipelineId }: KanbanCardActionsProps) 
         open={editOpen}
         onOpenChange={setEditOpen}
         lead={lead}
+        pipelineId={pipelineId}
+      />
+      <ObjectionDialog
+        open={objectionOpen}
+        onOpenChange={setObjectionOpen}
+        leadId={lead.id}
+        pipelineId={pipelineId}
+      />
+      {lead.contact_id && (
+        <ScheduleMeetingDialog
+          open={scheduleOpen}
+          onOpenChange={setScheduleOpen}
+          leadId={lead.id}
+          pipelineId={pipelineId}
+          contactId={lead.contact_id}
+          contactLabel={lead.title}
+        />
+      )}
+      <MeetingOutcomeDialog
+        open={outcomeOpen}
+        onOpenChange={setOutcomeOpen}
+        leadId={lead.id}
         pipelineId={pipelineId}
       />
     </>

@@ -51,6 +51,36 @@ function decodeCursor(raw: string): CursorPayload | null {
   }
 }
 
+/**
+ * Quem já ocupa o telefone/e-mail que colidiu — pra quem chama poder OFERECER
+ * o contato existente em vez de só recusar. Achado ao vivo (RevitaFio
+ * Mossoró): criar lead manual pra um número que já é contato (o caso comum
+ * numa base que veio do WhatsApp) parava aqui sem nenhum jeito de continuar —
+ * a tela sabia dizer "já existe", nunca "é este aqui, quer usar?". Best-effort
+ * de propósito: se esta consulta falhar, a resposta ainda tem o código/mensagem
+ * de sempre, só sem o atalho.
+ */
+async function existingContactDetails(
+  supabase: SB,
+  organizationId: string,
+  column: "phone_number" | "email",
+  value: string | null | undefined,
+): Promise<{ existing_contact_id: string; existing_contact_name: string | null } | undefined> {
+  if (!value) return undefined;
+  const { data } = await supabase
+    .from("contacts")
+    .select("id, name, display_name")
+    .eq("organization_id", organizationId)
+    .eq(column, value)
+    .is("is_merged_into", null)
+    .maybeSingle();
+  if (!data) return undefined;
+  return {
+    existing_contact_id: data.id as string,
+    existing_contact_name: (data.display_name as string | null) ?? (data.name as string | null),
+  };
+}
+
 function actorAuditPayload(actor: Actor): {
   actorUserId: string | null;
   metadataActor: Record<string, unknown>;
@@ -284,6 +314,33 @@ export async function createContactHandler(
     .single();
 
   if (insErr) {
+    // 23505 = já existe contato com este telefone/e-mail na org
+    // (`uniq_contacts_org_phone`/`uniq_contacts_org_email`). Achado ao vivo:
+    // sem este tratamento, o erro cru do Postgres ("duplicate key value
+    // violates unique constraint...") ia direto pro toast do usuário — o
+    // `internal_error` genérico é desenhado pra deixar passar mensagem real
+    // do servidor (ver `ApiErrorToast.tsx`), então isto não é bug de exibição,
+    // é a rota nunca ter reconhecido o caso como coisa esperada.
+    if (insErr.code === "23505") {
+      if (insErr.message.includes("uniq_contacts_org_phone")) {
+        throw new ApiError(
+          409,
+          "contact_duplicate_phone",
+          await existingContactDetails(supabase, ctx.organization_id, "phone_number", input.phone_number),
+          ctx.requestId,
+          "Já existe um contato com este telefone nesta organização.",
+        );
+      }
+      if (insErr.message.includes("uniq_contacts_org_email")) {
+        throw new ApiError(
+          409,
+          "contact_duplicate_email",
+          await existingContactDetails(supabase, ctx.organization_id, "email", input.email),
+          ctx.requestId,
+          "Já existe um contato com este e-mail nesta organização.",
+        );
+      }
+    }
     throw new ApiError(500, "internal_error", undefined, ctx.requestId, insErr.message);
   }
 

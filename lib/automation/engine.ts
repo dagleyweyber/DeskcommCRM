@@ -29,6 +29,10 @@ const EXPECTED_ENTITY_KIND: Record<string, string> = {
   "lead.tag_added": "crm_lead",
   "contact.tag_added": "contact",
   "message.received": "message",
+  // `fn_emit_event_on_lead_change` (trigger legado) deriva `entity_kind` por
+  // `split_part(event_type, '.', 1)` — 'lead', não 'crm_lead'. Mesma
+  // pegacinha documentada no cabeçalho do arquivo, aqui pro terceiro evento.
+  "lead.won": "lead",
 };
 
 interface RuleRow {
@@ -44,7 +48,10 @@ export async function buildContext(admin: SupabaseClient, row: EventRow): Promis
   // Admin client bypassa RLS — todo lookup filtra organization_id do evento
   // (doutrina multi-tenant; um FK cross-org corrompido nunca vaza pro contexto).
   const org = row.organization_id;
-  if (row.entity_kind === "crm_lead" && row.entity_id) {
+  // 'crm_lead' é o entity_kind dos handlers desta feature; 'lead' é o que o
+  // trigger legado deriva por split_part (ver EXPECTED_ENTITY_KIND acima) —
+  // os dois apontam pro mesmo lead, só o rótulo difere.
+  if ((row.entity_kind === "crm_lead" || row.entity_kind === "lead") && row.entity_id) {
     const { data: lead } = await admin
       .from("crm_leads")
       .select("*")
@@ -187,6 +194,47 @@ export async function runAutomationForEvent(
         resourceId: runRow?.id ?? null,
         metadata: { rule_id: rule.id, status, event_type: row.event_type },
       });
+      // Achado revisando capacidade antes de escalar pra mais clínicas: até
+      // aqui esta falha só existia em automation_rule_runs, que nenhuma tela
+      // lê — o dono do negócio nunca sabia que um webhook ou mensagem
+      // programada não saiu. NÃO é reenvio automático de propósito: ao
+      // contrário do Purchase pro Meta (idempotente por event_id do lado de
+      // lá), reexecutar esta regra reenviaria ação que já teve sucesso numa
+      // run parcial — pior que a falha silenciosa atual. Dedup por
+      // (organization_id, rule_id, status='open'): uma regra persistentemente
+      // quebrada abre UM aviso, não um por evento.
+      const { data: jaAberto } = await admin
+        .from("agent_inbox_items")
+        .select("id")
+        .eq("organization_id", row.organization_id)
+        .eq("kind", "automation_rule_failed")
+        .eq("ref_id", rule.id)
+        .eq("status", "open")
+        .maybeSingle();
+      if (!jaAberto) {
+        const { error: inboxErr } = await admin.from("agent_inbox_items").insert({
+          organization_id: row.organization_id,
+          kind: "automation_rule_failed",
+          severity: status === "failed" ? "critical" : "warn",
+          title: `A automação "${rule.name}" não terminou o que deveria fazer`,
+          body:
+            status === "failed"
+              ? `Nenhuma ação desta regra funcionou no evento "${row.event_type}". ` +
+                `Veja o histórico de execuções da regra pra entender o motivo.`
+              : `Parte das ações desta regra falhou no evento "${row.event_type}" — ` +
+                `pelo menos uma funcionou, pelo menos uma não. Veja o histórico de ` +
+                `execuções da regra pra saber qual.`,
+          ref_kind: "automation_rule",
+          ref_id: rule.id,
+        });
+        if (inboxErr) {
+          logger.error("[automation.engine] aviso na Central falhou", {
+            organization_id: row.organization_id,
+            rule_id: rule.id,
+            error: inboxErr.message,
+          });
+        }
+      }
     }
 
     // run_count sem RPC de increment: read-modify-write é aceitável aqui

@@ -8,6 +8,7 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { POST } from "@/app/api/v1/webhooks/in/[token]/route";
+import { ligarCliqueAoLead } from "@/lib/atribuicao/ligar-clique";
 import { GOV_ORG, GOV_PIPELINE, GOV_STAGE, seedGov, sql } from "./gov-helpers";
 
 /**
@@ -467,4 +468,162 @@ describe("POST /api/v1/webhooks/in/[token] (Task 6)", () => {
   // unit test em lib/ai/dispatcher/rate-limit.ts. Provar o 429 aqui exigiria
   // 61 chamadas sequenciais só pra exercitar um path já testado; pulado.
   it.skip("rate limit 429 após estourar a janela — coberto por unit test do fallback in-memory", () => {});
+
+  /**
+   * Achado ao vivo (RevitaFio Mossoró): a landing page de parceria manda
+   * `origem`/`parceiro`/`parceiro_codigo`/`parceiro_responsavel`/
+   * `parceiro_whatsapp` no payload real — antes disso o lead nascia com
+   * `source = 'webhook'` fixo e sem tag nenhuma, e a atendente não tinha
+   * como saber que era indicação de parceiro.
+   */
+  it("caso 8 — ⭐ payload de indicação de parceiro: origem real, tag do parceiro, dados preservados em custom_fields", async () => {
+    const body = {
+      nome: "Cliente Indicado",
+      whatsapp: "11988887777",
+      origem: "Parceria",
+      parceiro: "Barbearia Acontece",
+      parceiro_codigo: "NXMVDUQJ",
+      parceiro_responsavel: "Dagley Weyber",
+      parceiro_whatsapp: "11983389030",
+    };
+    const res = await POST(jsonReq(TOKEN_JSON, body), reqCtx(TOKEN_JSON));
+    expect(res.status).toBe(200);
+    const json = (await res.json()) as { data: { lead_id: string } };
+
+    const leadRows = rows(`select * from public.crm_leads where id = '${json.data.lead_id}'`);
+    expect(leadRows.length).toBe(1);
+    const lead = leadRows[0]!;
+    expect(lead.source).toBe("parceria");
+    expect(lead.tags).toEqual(["parceiro:barbearia-acontece"]);
+    const cf = lead.custom_fields as Record<string, unknown>;
+    expect(cf.parceiro).toBe("Barbearia Acontece");
+    expect(cf.parceiro_codigo).toBe("NXMVDUQJ");
+    expect(cf.parceiro_responsavel).toBe("Dagley Weyber");
+    expect(cf.parceiro_whatsapp).toBe("11983389030");
+    // "origem" foi CONSUMIDO pra virar a coluna `source` — não sobra
+    // duplicado dentro de custom_fields.
+    expect(cf.origem).toBeUndefined();
+
+    const contactRows = rows(`select * from public.contacts where id = '${lead.contact_id}'`);
+    expect(contactRows[0]!.source).toBe("parceria");
+  });
+
+  it("caso 9 — sem 'origem' no payload, source continua 'webhook' (nenhum webhook existente muda de comportamento)", async () => {
+    const res = await POST(jsonReq(TOKEN_JSON, { nome: "Sem Origem", telefone: "11955552222" }), reqCtx(TOKEN_JSON));
+    expect(res.status).toBe(200);
+    const leadRows = rows(`select * from public.crm_leads where title = 'Sem Origem'`);
+    expect(leadRows[0]!.source).toBe("webhook");
+    expect(leadRows[0]!.tags).toEqual([]);
+  });
+
+  it("caso 10 — ⭐ envio do script de rastreamento: lead nasce com campanha, conjunto e anúncio em lead_touchpoints", async () => {
+    const primeiro = JSON.stringify({
+      ts: "2026-10-20T12:00:00.000Z",
+      utm_source: "google",
+      gclid: "Cj0K_primeiro",
+      campaign_id: "987654321",
+    });
+    const corpo = new URLSearchParams({
+      nome: "Rastreada",
+      telefone: "11944443333",
+      utm_source: "facebook",
+      utm_campaign: "Laser Outubro",
+      campaign_id: "120211",
+      adset_id: "120222",
+      ad_id: "120233",
+      fbclid: "IwAR_ultimo",
+      fbc: "fb.1.1761566400000.IwAR_ultimo",
+      landing_url: "https://lp.exemplo/?utm_source=facebook",
+      client_user_agent: "Mozilla/5.0 (teste)",
+      dc_primeiro_contato: primeiro,
+      external_id: "dc-envio-rastreada-1",
+    }).toString();
+    const res = await POST(formReq(TOKEN_JSON, corpo), reqCtx(TOKEN_JSON));
+    expect(res.status).toBe(200);
+    const leadId = ((await res.json()) as { data: { lead_id: string } }).data.lead_id;
+
+    const pontos = rows(
+      `select canal, via, click_id_type, campaign_id, adset_id, ad_id, campaign_name, fbc, client_user_agent, occurred_at
+         from public.lead_touchpoints where lead_id = '${leadId}' order by occurred_at`,
+    );
+    expect(pontos.length).toBe(2);
+    expect(pontos[0]).toMatchObject({ canal: "google_ads", via: "landing_page", click_id_type: "gclid", campaign_id: "987654321" });
+    expect(pontos[1]).toMatchObject({
+      canal: "meta_ads",
+      click_id_type: "fbclid",
+      campaign_id: "120211",
+      adset_id: "120222",
+      ad_id: "120233",
+      campaign_name: "Laser Outubro",
+      fbc: "fb.1.1761566400000.IwAR_ultimo",
+      client_user_agent: "Mozilla/5.0 (teste)",
+    });
+
+    const lead = rows(`select custom_fields, source_metadata from public.crm_leads where id = '${leadId}'`)[0]!;
+    // dados de origem não poluem os campos do lead…
+    expect(lead.custom_fields).toEqual({});
+    // …e o ad_id continua em source_metadata: é o que a resolução de nomes da Meta e o
+    // dashboard de receita por anúncio leem.
+    expect((lead.source_metadata as Record<string, unknown>).ad_id).toBe("120233");
+    expect((lead.source_metadata as Record<string, unknown>).dc_primeiro_contato).toBeUndefined();
+
+    // Primeiro toque (Google) manda na origem: a tag diz de onde o lead VEIO.
+    const tags = rows(`select tags from public.crm_leads where id = '${leadId}'`)[0]!.tags as string[];
+    expect(tags).toEqual(['origem:google-ads']);
+  });
+
+  it("caso 12 — ⭐ origem vira tag (Meta Ads + Instagram, campanha, anúncio) SEM disparar lead.tag_added", async () => {
+    const corpo = new URLSearchParams({
+      nome: "Veio do Insta",
+      telefone: "11922221111",
+      utm_source: "instagram",
+      utm_campaign: "Botox, Curitiba",
+      utm_content: "Vídeo 1",
+      fbclid: "IwAR_insta",
+      external_id: "dc-envio-insta-1",
+    }).toString();
+    const res = await POST(formReq(TOKEN_JSON, corpo), reqCtx(TOKEN_JSON));
+    expect(res.status).toBe(200);
+    const leadId = ((await res.json()) as { data: { lead_id: string } }).data.lead_id;
+
+    const tags = rows(`select tags from public.crm_leads where id = '${leadId}'`)[0]!.tags as string[];
+    expect(tags).toEqual(['origem:meta-ads', 'origem:instagram', 'campanha:Botox, Curitiba', 'anuncio:Vídeo 1']);
+
+    // lead.tag_added aciona automação já configurada; tag automática de origem não pode disparar.
+    expect(
+      rows(`select 1 from public.event_log where event_type = 'lead.tag_added' and entity_id = '${leadId}'`).length,
+    ).toBe(0);
+  });
+
+  it("caso 13 — ⭐ conversa que chega com 'ref:' é ligada ao clique do botão do WhatsApp: ponto de contato do Google + tag de origem", async () => {
+    // O lead nasce SEM origem (conversa de WhatsApp vinda do botão da landing page).
+    const res = await POST(jsonReq(TOKEN_JSON, { nome: "Veio do Botao", telefone: "11911110000" }), reqCtx(TOKEN_JSON));
+    const leadId = ((await res.json()) as { data: { lead_id: string } }).data.lead_id;
+    expect(rows(`select 1 from public.lead_touchpoints where lead_id = '${leadId}'`).length).toBe(0);
+
+    // O clique foi registrado pelo script da página, com o gclid do anúncio do Google.
+    sql(`insert into public.rastreio_cliques (organization_id, codigo, parametros)
+           values ('${GOV_ORG}', 'M3N4P5', '{"utm_source":"google","gclid":"Cj0K_botao","campaign_id":"987654"}'::jsonb);`);
+
+    const r = await ligarCliqueAoLead(createAdminClient(), { organizationId: GOV_ORG, leadId, contactId: null }, "Quero agendar ref:M3N4P5");
+    expect(r.ligado).toBe(true);
+
+    const pontos = rows(`select canal, via, click_id_type, click_id, campaign_id from public.lead_touchpoints where lead_id = '${leadId}'`);
+    expect(pontos).toEqual([{ canal: "google_ads", via: "link_whatsapp", click_id_type: "gclid", click_id: "Cj0K_botao", campaign_id: "987654" }]);
+    expect(rows(`select tags from public.crm_leads where id = '${leadId}'`)[0]!.tags).toEqual(['origem:google-ads']);
+    // o clique foi consumido e aponta para o lead
+    expect(rows(`select lead_id, usado_em is not null as usado from public.rastreio_cliques where codigo = 'M3N4P5'`)[0]).toEqual({ lead_id: leadId, usado: true });
+
+    // a mesma mensagem de novo não duplica a atribuição
+    const de_novo = await ligarCliqueAoLead(createAdminClient(), { organizationId: GOV_ORG, leadId, contactId: null }, "ref:M3N4P5");
+    expect(de_novo.ligado).toBe(false);
+    expect(rows(`select 1 from public.lead_touchpoints where lead_id = '${leadId}'`).length).toBe(1);
+  });
+
+  it("caso 11 — lead de formulário sem nenhuma origem não ganha ponto de contato inventado", async () => {
+    const res = await POST(jsonReq(TOKEN_JSON, { nome: "Sem Rastro", telefone: "11933332222" }), reqCtx(TOKEN_JSON));
+    const leadId = ((await res.json()) as { data: { lead_id: string } }).data.lead_id;
+    expect(rows(`select 1 from public.lead_touchpoints where lead_id = '${leadId}'`).length).toBe(0);
+    expect(rows(`select tags from public.crm_leads where id = '${leadId}'`)[0]!.tags).toEqual([]);
+  });
 });

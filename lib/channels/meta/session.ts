@@ -19,6 +19,10 @@ export interface MetaWebhookSession {
   id: string;
   organizationId: string;
   wabaId: string | null;
+  /** `sessionRef` deste canal em todo o resto do adapter — ver `meta-cloud.ts`. */
+  phoneNumberId: string | null;
+  /** `byo` | `embedded_coexistence` — decide com qual App Secret a assinatura é conferida. */
+  connectionMode: string | null;
 }
 
 /**
@@ -46,7 +50,7 @@ export async function metaSessionByWebhookToken(
   const base = () =>
     admin
       .from("channel_sessions")
-      .select("id, organization_id, meta_waba_id")
+      .select("id, organization_id, meta_waba_id, meta_phone_number_id, meta_connection_mode")
       .eq("webhook_path_token", token)
       .eq("provider", CHANNEL_PROVIDER_META);
   const { data } = await queryTolerantToMissingArchived(
@@ -59,6 +63,8 @@ export async function metaSessionByWebhookToken(
     id: data.id,
     organizationId: data.organization_id,
     wabaId: data.meta_waba_id ?? null,
+    phoneNumberId: data.meta_phone_number_id ?? null,
+    connectionMode: data.meta_connection_mode ?? null,
   };
 }
 
@@ -79,7 +85,7 @@ export async function metaSessionForOrg(
   const base = () =>
     admin
       .from("channel_sessions")
-      .select("id, organization_id, meta_waba_id")
+      .select("id, organization_id, meta_waba_id, meta_phone_number_id, meta_connection_mode")
       .eq("organization_id", organizationId)
       .eq("provider", CHANNEL_PROVIDER_META)
       .order("created_at", { ascending: true })
@@ -94,5 +100,119 @@ export async function metaSessionForOrg(
     id: data.id,
     organizationId: data.organization_id,
     wabaId: data.meta_waba_id ?? null,
+    phoneNumberId: data.meta_phone_number_id ?? null,
+    connectionMode: data.meta_connection_mode ?? null,
+  };
+}
+
+/**
+ * A sessão oficial que o operador ESCOLHEU (`channelSessionId`) — ou, sem escolha, a primeira
+ * da organização (`metaSessionForOrg`), que é o comportamento de quem tem um número só.
+ *
+ * Com o id, só vale sessão oficial ATIVA desta organização: o id vem do browser, e quem
+ * controla o browser controla o id. Id de outra org ou de canal excluído devolve `null`.
+ */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function metaSessionEscolhida(
+  organizationId: string,
+  channelSessionId?: string | null,
+): Promise<MetaWebhookSession | null> {
+  if (!channelSessionId) return metaSessionForOrg(organizationId);
+  if (!UUID.test(channelSessionId)) return null;
+
+  const admin = createAdminClient();
+  const { data } = await admin
+    .from("channel_sessions")
+    .select("id, organization_id, meta_waba_id, meta_phone_number_id, meta_connection_mode")
+    .eq("id", channelSessionId)
+    .eq("organization_id", organizationId)
+    .eq("provider", CHANNEL_PROVIDER_META)
+    .is(ARCHIVED_AT, null)
+    .maybeSingle();
+  if (!data) return null;
+  return {
+    id: data.id,
+    organizationId: data.organization_id,
+    wabaId: data.meta_waba_id ?? null,
+    phoneNumberId: data.meta_phone_number_id ?? null,
+    connectionMode: data.meta_connection_mode ?? null,
+  };
+}
+
+type AdminClient = ReturnType<typeof createAdminClient>;
+
+/**
+ * A linha oficial DESTE número nesta organização — ativa ou excluída —, ou `null`.
+ *
+ * Um canal oficial é identificado pelo número (`meta_phone_number_id`), não pela organização.
+ * Achado ao vivo (B'Laser Parnamirim, 2026-11-19): conectar e reconectar procuravam "a linha
+ * oficial da org" e, com um número já conectado, conectar OUTRO número regravava a linha do
+ * primeiro — a Recepção virou a Clara, parou de receber e o histórico da Clara caiu nas
+ * conversas dela. Reconectar o MESMO número atualiza (ou ressuscita) a linha dele; número
+ * diferente nasce em linha própria.
+ *
+ * Ativa ganha de excluída: o índice único só barra duas ATIVAS do mesmo número, então pode
+ * haver uma ativa e excluídas antigas — e a ativa é a que está em uso.
+ */
+export async function metaSessionDoNumero(
+  admin: AdminClient,
+  organizationId: string,
+  phoneNumberId: string,
+): Promise<{ id: string; archived_at: string | null } | null> {
+  const base = (colunas: string) =>
+    admin
+      .from("channel_sessions")
+      .select(colunas)
+      .eq("organization_id", organizationId)
+      .eq("provider", CHANNEL_PROVIDER_META)
+      .eq("meta_phone_number_id", phoneNumberId);
+  const { data } = await queryTolerantToMissingArchived(
+    () => base(`id, ${ARCHIVED_AT}`).order(ARCHIVED_AT, { ascending: false, nullsFirst: true }).limit(1),
+    () => base("id").limit(1),
+  );
+  const linha = ((data ?? []) as unknown as { id: string; archived_at?: string | null }[])[0];
+  return linha ? { id: linha.id, archived_at: linha.archived_at ?? null } : null;
+}
+
+/**
+ * Sessão ATIVA dona de uma conta de WhatsApp (WABA) ou, na falta dela, de um número.
+ *
+ * Serve ao endpoint global do app (`/api/v1/webhooks/meta`): a Meta entrega ali o que
+ * não admite `override_callback_uri` (`account_update`, status de modelo), sem o token
+ * de caminho que identifica a sessão. A WABA do evento SÓ ESCOLHE a sessão depois de a
+ * assinatura ter provado a origem — nunca antes — e o resultado é sempre uma sessão que
+ * o CRM já conhece: WABA desconhecida devolve `null` e o evento é ignorado.
+ *
+ * Só sessões em coexistência: o endpoint global confere a assinatura com o segredo do
+ * app Tech Provider, e uma sessão manual (outro app) nunca deveria chegar por ele.
+ */
+export async function metaSessionByWabaOrPhone(input: {
+  wabaId?: string | null;
+  phoneNumberId?: string | null;
+}): Promise<MetaWebhookSession | null> {
+  const coluna = input.wabaId ? "meta_waba_id" : input.phoneNumberId ? "meta_phone_number_id" : null;
+  const valor = input.wabaId || input.phoneNumberId;
+  if (!coluna || !valor) return null;
+
+  const admin = createAdminClient();
+  const base = () =>
+    admin
+      .from("channel_sessions")
+      .select("id, organization_id, meta_waba_id, meta_phone_number_id, meta_connection_mode")
+      .eq(coluna, valor)
+      .eq("provider", CHANNEL_PROVIDER_META)
+      .eq("meta_connection_mode", "embedded_coexistence");
+  const { data } = await queryTolerantToMissingArchived(
+    () => base().is(ARCHIVED_AT, null).maybeSingle(),
+    () => base().maybeSingle(),
+  );
+  if (!data) return null;
+  return {
+    id: data.id,
+    organizationId: data.organization_id,
+    wabaId: data.meta_waba_id ?? null,
+    phoneNumberId: data.meta_phone_number_id ?? null,
+    connectionMode: data.meta_connection_mode ?? null,
   };
 }

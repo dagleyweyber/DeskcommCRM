@@ -67,11 +67,30 @@ describe("0087 · o canal da sessão chega ao clone", () => {
     ).toBe("'waha'::text|NO");
   });
 
-  it("as três colunas do ramo meta_cloud existem", () => {
+  it("as colunas do ramo meta_cloud existem", () => {
+    // `meta_app_id` (migration 0172) juntou-se às três originais — App ID da
+    // Meta dono da WABA, necessário pra Resumable Upload API (imagem de
+    // cabeçalho de template). Nullable, então não muda nada do resto deste
+    // describe (a união provider/coluna continua exprimindo os mesmos casos).
     const cols = sql(`select column_name from information_schema.columns
                        where table_schema = 'public' and table_name = 'channel_sessions'
                          and column_name like 'meta\\_%' order by 1`).split("\n");
-    expect(cols).toEqual(["meta_phone_number_id", "meta_token_encrypted", "meta_waba_id"]);
+    // 0195 somou o modo de conexão (byo | embedded_coexistence) e o fim do
+    // onboarding — também dado da sessão Meta, não de outro provider.
+    // 0218 somou a qualidade e o limite do número segundo a Meta (painel de números e
+    // freio de campanha) — nullable, gravados pela checagem de saúde e pelo webhook.
+    expect(cols).toEqual([
+      "meta_app_id",
+      "meta_connection_mode",
+      "meta_messaging_limit",
+      "meta_onboarded_at",
+      "meta_phone_number_id",
+      "meta_quality_event",
+      "meta_quality_rating",
+      "meta_quality_updated_at",
+      "meta_token_encrypted",
+      "meta_waba_id",
+    ]);
   });
 
   it("waha_session_name deixou de ser obrigatório — senão meta_cloud é inexprimível", () => {
@@ -168,16 +187,21 @@ describe("0087 · o canal da sessão chega ao clone", () => {
   it("sessões meta_cloud convivem: a UNIQUE de waha_session_name não barra NULLs", () => {
     // Consequência do `drop not null` que passa despercebida até o segundo número
     // Cloud API não entrar: no Postgres NULLs são distintos entre si numa UNIQUE.
+    //
+    // Os ids de número são do namespace DESTE teste, não `'111'`/`'222'`: desde a
+    // migration 0194 dois números Meta ATIVOS não podem repetir o id, e o banco
+    // efêmero é compartilhado entre arquivos em paralelo — `'111'` já é fixture de
+    // `agent-send-template-turn.test.ts`, e quem inserisse por último falharia.
     const org = novaOrg(`inv-0087-e-${Date.now()}`);
     insertSession(org, {
       provider: `'meta_cloud'`,
       waha_session_name: "null",
-      meta_phone_number_id: `'111'`,
+      meta_phone_number_id: `'inv-0087-e-fone-1'`,
     });
     insertSession(org, {
       provider: `'meta_cloud'`,
       waha_session_name: "null",
-      meta_phone_number_id: `'222'`,
+      meta_phone_number_id: `'inv-0087-e-fone-2'`,
     });
     expect(
       sql(`select count(*) from public.channel_sessions

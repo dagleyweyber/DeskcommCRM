@@ -597,6 +597,43 @@ describe("processNode — ai_classify / action", () => {
     const result = processNode({ node, edges: [], enrollment: enrollment(), lead: lead(), clock });
     expect(result).toEqual({ kind: "enqueue_turn", purpose: "send_message", wake_status: "active" });
   });
+
+  /**
+   * mode 'media' (áudio/imagem/vídeo pronto) NÃO passa pela IA — o arquivo já
+   * está no bucket, não há texto para o modelo escrever. Sem este ramo o
+   * envio de mídia cairia no mesmo purpose='send_message' do texto e o turno
+   * tentaria gerar uma mensagem com o LLM à toa (custo e ponto de falha que
+   * não deveriam existir para um arquivo fixo).
+   */
+  it("action with mode 'media' enqueues send_media instead of send_message", () => {
+    const node: FlowNode = {
+      id: "a1",
+      type: "action",
+      label: "Send audio",
+      position: { x: 0, y: 0 },
+      config: { mode: "media", media_type: "audio", storage_path: "org-1/followup-media/x.ogg", media_mime: "audio/ogg" },
+    };
+    const result = processNode({ node, edges: [], enrollment: enrollment(), lead: lead(), clock });
+    expect(result).toEqual({ kind: "enqueue_turn", purpose: "send_media", wake_status: "active" });
+  });
+
+  /**
+   * ⭐ A mentira medida em produção: mode 'template' configurado na tela,
+   * modelo escolhido, e o envio saía por purpose='send_message' — IA escrevia
+   * uma mensagem livre no lugar do texto fixo. Este teste existe pra matar
+   * essa regressão especificamente.
+   */
+  it("⭐ action with mode 'template' enqueues send_template instead of send_message", () => {
+    const node: FlowNode = {
+      id: "a1",
+      type: "action",
+      label: "Send template",
+      position: { x: 0, y: 0 },
+      config: { mode: "template", template_id: "11111111-1111-4111-8111-111111111111" },
+    };
+    const result = processNode({ node, edges: [], enrollment: enrollment(), lead: lead(), clock });
+    expect(result).toEqual({ kind: "enqueue_turn", purpose: "send_template", wake_status: "active" });
+  });
 });
 
 describe("processNode — end", () => {

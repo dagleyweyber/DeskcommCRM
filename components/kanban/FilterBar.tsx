@@ -13,6 +13,8 @@ import {
 import { useUser } from "@/hooks/auth/AuthProvider";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
 import { useAssignableAgents } from "@/hooks/kanban/useAssignableAgents";
+import { sourceLabel } from "@/lib/leads/lead-form-shared";
+import { rotuloDaTag, secoesDeFiltro } from "@/lib/tags/estruturadas";
 import type { Lead, OwnerKind } from "@/lib/types/leads";
 import { OwnerBadge } from "./OwnerBadge";
 import {
@@ -20,6 +22,20 @@ import {
   parseAgentOwnerFilter,
   type LeadFilters,
 } from "@/lib/kanban/filters";
+
+const DATE_RANGE_OPTIONS: Array<{ value: LeadFilters["dateRange"]; label: string }> = [
+  { value: undefined, label: "Todo período" },
+  { value: "hoje", label: "Hoje" },
+  { value: "7d", label: "Últimos 7 dias" },
+  { value: "30d", label: "Últimos 30 dias" },
+  { value: "personalizado", label: "Personalizado" },
+];
+
+/** `2026-09-28` → `28/09` — o suficiente pra reconhecer o intervalo no botão. */
+function diaCurto(iso: string): string {
+  const [, mes, dia] = iso.split("-");
+  return `${dia}/${mes}`;
+}
 import { cn } from "@/lib/utils";
 
 interface FilterBarProps {
@@ -52,10 +68,17 @@ export function FilterBar({ filters, onChange, leads }: FilterBarProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput]);
 
-  const tagOptions = useMemo(() => {
+  // Por grupo (Temperatura, Origem, Campanha, Anúncio, outras) — só o que algum lead do board tem.
+  const tagSections = useMemo(() => secoesDeFiltro(leads.flatMap((l) => l.tags)), [leads]);
+  const hasTags = tagSections.length > 0;
+
+  // Mesma lógica do tag: opções vêm de quem REALMENTE aparece neste board, não
+  // de uma lista fixa — `source` é vocabulário aberto (o sistema grava
+  // "whatsapp"/"automation" que nenhum seletor manual oferece).
+  const sourceOptions = useMemo(() => {
     const set = new Set<string>();
-    for (const l of leads) for (const t of l.tags) set.add(t);
-    return Array.from(set).sort();
+    for (const l of leads) if (l.source) set.add(l.source);
+    return Array.from(set).sort((a, b) => sourceLabel(a).localeCompare(sourceLabel(b), "pt-BR"));
   }, [leads]);
 
   const filteredAgentId = parseAgentOwnerFilter(filters.owner);
@@ -108,7 +131,16 @@ export function FilterBar({ filters, onChange, leads }: FilterBarProps) {
   const statusLabel =
     STATUS_OPTIONS.find((o) => o.value === (filters.status ?? "all"))?.label ?? "Todos";
 
-  const tagLabel = filters.tag ?? "Tag: todas";
+  const tagLabel = filters.tag ? rotuloDaTag(filters.tag) : "Tag: todas";
+
+  const sourceLabelText = filters.source ? sourceLabel(filters.source) : "Origem: todas";
+
+  const dateRangeLabel =
+    filters.dateRange === "personalizado"
+      ? filters.dateFrom || filters.dateTo
+        ? `${filters.dateFrom ? diaCurto(filters.dateFrom) : "…"} – ${filters.dateTo ? diaCurto(filters.dateTo) : "…"}`
+        : "Personalizado"
+      : (DATE_RANGE_OPTIONS.find((o) => o.value === filters.dateRange)?.label ?? "Todo período");
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border bg-surface p-2">
@@ -181,18 +213,81 @@ export function FilterBar({ filters, onChange, leads }: FilterBarProps) {
 
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="sm" disabled={tagOptions.length === 0}>
+          <Button variant="outline" size="sm">Criado: {dateRangeLabel}</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          {DATE_RANGE_OPTIONS.map((o) => (
+            <DropdownMenuItem
+              key={o.label}
+              onClick={() => onChange({ ...filters, dateRange: o.value })}
+            >
+              {o.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      {filters.dateRange === "personalizado" && (
+        <div className="flex items-center gap-1.5 rounded-md border border-border px-2 py-1">
+          <Input
+            type="date"
+            aria-label="Criado a partir de"
+            value={filters.dateFrom ?? ""}
+            max={filters.dateTo}
+            onChange={(e) => onChange({ ...filters, dateFrom: e.target.value || undefined })}
+            className="h-7 w-[136px] text-xs"
+          />
+          <span className="text-xs text-muted-foreground">até</span>
+          <Input
+            type="date"
+            aria-label="Criado até"
+            value={filters.dateTo ?? ""}
+            min={filters.dateFrom}
+            onChange={(e) => onChange({ ...filters, dateTo: e.target.value || undefined })}
+            className="h-7 w-[136px] text-xs"
+          />
+        </div>
+      )}
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" disabled={!hasTags}>
             {tagLabel}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent align="start">
+        <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
           <DropdownMenuItem onClick={() => onChange({ ...filters, tag: undefined })}>
             Todas
           </DropdownMenuItem>
           <DropdownMenuSeparator />
-          {tagOptions.map((t) => (
-            <DropdownMenuItem key={t} onClick={() => onChange({ ...filters, tag: t })}>
-              {t}
+          {tagSections.map((sec, idx) => (
+            <div key={sec.grupo ?? "livres"}>
+              {idx > 0 && <DropdownMenuSeparator />}
+              <DropdownMenuLabel>{sec.rotulo}</DropdownMenuLabel>
+              {sec.itens.map((it) => (
+                <DropdownMenuItem key={it.tag} onClick={() => onChange({ ...filters, tag: it.tag })}>
+                  {it.rotulo}
+                </DropdownMenuItem>
+              ))}
+            </div>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button variant="outline" size="sm" disabled={sourceOptions.length === 0}>
+            {sourceLabelText}
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem onClick={() => onChange({ ...filters, source: undefined })}>
+            Todas
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {sourceOptions.map((s) => (
+            <DropdownMenuItem key={s} onClick={() => onChange({ ...filters, source: s })}>
+              {sourceLabel(s)}
             </DropdownMenuItem>
           ))}
         </DropdownMenuContent>
@@ -215,7 +310,9 @@ export function FilterBar({ filters, onChange, leads }: FilterBarProps) {
       {(filters.search ||
         filters.owner ||
         filters.tag ||
+        filters.source ||
         filters.overdueOnly ||
+        filters.dateRange ||
         (filters.status && filters.status !== "all")) && (
         <Button
           variant="ghost"

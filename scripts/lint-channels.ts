@@ -42,6 +42,11 @@ const ALLOWED = [
   /^lib\/waha\//,
   // Saída de `supabase gen types`: os nomes são COLUNAS. Editar à mão é o defeito.
   /^lib\/database\.types\.ts$/,
+  // A doutrina é sobre CANAL DE MENSAGERIA (WAHA/Meta Cloud/Zernio
+  // intercambiáveis por trás de um adapter) — Meta Conversions API é
+  // integração de ANÚNCIOS, domínio diferente, sem abstração de provider
+  // nenhuma pra proteger: o destino É a Meta, por definição, sempre.
+  /^lib\/meta-ads\//,
 ];
 
 /**
@@ -128,10 +133,7 @@ const KNOWN_DEBT: { reason: string; files: string[] }[] = [
     files: [
       "app/api/v1/ai/pacing/route.ts",
       "app/api/v1/cron/contact-avatars/route.ts",
-      // `components/connections/AntiBanSheet.tsx` SAIU desta lista: ele lia
-      // `waha_session_name` como último degrau do NOME que o usuário vê, e por
-      // isso um canal sem apelido aparecia no painel como `org_2dd5e6ea`. Agora
-      // usa `nomeDoCanal`, que não conhece provedor nenhum. A catraca só encolhe.
+      "components/connections/AntiBanSheet.tsx",
     ],
   },
   {

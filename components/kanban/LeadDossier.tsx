@@ -5,6 +5,10 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { useLeadTimeline } from "@/hooks/leads/useLeadTimeline";
 import type { Lead } from "@/lib/types/leads";
 import { ConversaNoDossie } from "./ConversaNoDossie";
+import { OrigemDoAnuncio } from "./OrigemDoAnuncio";
+import { TemperaturaDoLead } from "./TemperaturaDoLead";
+import { ChipDeTag } from "@/components/tags/ChipDeTag";
+import { GRUPO, separaTags } from "@/lib/tags/estruturadas";
 import { LeadFieldsForm } from "./LeadFieldsForm";
 import { ScoreSlot } from "./ScoreSlot";
 import { LeadTimeline } from "./LeadTimeline";
@@ -104,7 +108,14 @@ export function LeadDossier({
 
           <button
             type="button"
-            onClick={() => campos.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
+            onClick={() => {
+              campos.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+              // Foco sempre visível, mesmo quando o painel já cabe na tela e o
+              // scroll não se move nada — sem isto o clique parecia inerte:
+              // "nada aconteceu" e "a seção já estava visível" têm a mesma
+              // aparência quando o único feedback é o próprio scroll.
+              campos.current?.focus({ preventScroll: true });
+            }}
             className="ml-auto text-text-muted underline-offset-2 hover:text-text hover:underline"
           >
             Editar campos
@@ -121,7 +132,17 @@ export function LeadDossier({
           </p>
         )}
 
+        {/* Classificação do lead: temperatura (à mão) e origem (automática). */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 border-b border-border py-2.5 text-xs">
+          <TemperaturaDoLead lead={lead} pipelineId={pipelineId} />
+          {separaTags(lead.tags).porGrupo[GRUPO.ORIGEM].map((v) => (
+            <ChipDeTag key={v} grupo={GRUPO.ORIGEM} valor={v} />
+          ))}
+        </div>
+
         <ConversaNoDossie conversa={lead.conversa} />
+
+        {open && <OrigemDoAnuncio leadId={lead.id} />}
 
         {/* ② timeline */}
         <section className="flex-1 py-3">
@@ -137,7 +158,11 @@ export function LeadDossier({
         </section>
 
         {/* ③ campos, por último */}
-        <div ref={campos} className="border-t border-border pt-3">
+        <div
+          ref={campos}
+          tabIndex={-1}
+          className="rounded-md border-t border-border pt-3 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
             Dados do negócio
           </h3>

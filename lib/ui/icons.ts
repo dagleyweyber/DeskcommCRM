@@ -11,6 +11,7 @@ export {
   // navigation (inbox icon = Tray in Phosphor)
   Tray as Inbox,
   ListChecks,
+  CalendarBlank,
   Plugs,
   PlugsConnected,
   QrCode,
@@ -32,13 +33,13 @@ export {
   Gauge,
   WifiSlash,
   Clock,
-  // marca da instalação (o revendedor troca nome e cor do produto)
-  Palette,
   // health dashboard
   WifiHigh,
   Brain,
   ArrowsClockwise,
   Dot,
+  // saúde das clínicas (painel cross-tenant)
+  Heartbeat,
   // actions
   Bell,
   PaperPlaneTilt,
@@ -84,6 +85,7 @@ export {
   MusicNote,
   Note,
   FileText,
+  ChatCircleText,
   Lock,
   Receipt,
   Tag,
@@ -114,4 +116,15 @@ export {
   Key,
   UserCircle,
   ClockCounterClockwise,
+  // funil real (Fase 3 do dashboard): agendar visita/reunião, registrar presença
+  CalendarPlus,
+  Calendar,
+  UserCheck,
+  // integração de anúncios (Meta Ads)
+  Megaphone,
+  // agenda externa (Belle)
+  CalendarCheck,
+  // botões de mensagem de modelo no inbox
+  ArrowSquareOut,
+  ArrowBendUpLeft,
 } from "@phosphor-icons/react/dist/ssr";

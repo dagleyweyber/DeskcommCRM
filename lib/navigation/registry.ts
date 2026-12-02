@@ -6,6 +6,7 @@ import {
   BookOpen,
   Brain,
   Buildings,
+  Calendar,
   ChartBar,
   ChartLineUp,
   ClipboardText,
@@ -22,7 +23,6 @@ import {
   Lightbulb,
   ListChecks,
   Lock,
-  Palette,
   Plugs,
   PlugsConnected,
   PuzzlePiece,
@@ -30,8 +30,12 @@ import {
   Robot,
   ScalesSimple,
   ShieldCheck,
+  PaperPlaneTilt,
   Signpost,
   Storefront,
+  Megaphone,
+  CalendarCheck,
+  UserCheck,
   UserCircle,
   Users,
   UsersThree,
@@ -162,22 +166,21 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "atendimento",
     sidebar: true,
   },
+  {
+    // Núcleo (Fase 1, sem Google Calendar) — ver o plano desta sessão.
+    href: "/app/agenda",
+    label: "Agenda",
+    description: "Compromissos marcados com contatos — quem, quando e com qual dono.",
+    icon: Calendar,
+    group: "atendimento",
+    sidebar: true,
+  },
 
   // ---- CRM — o funil ----
   {
-    // ⚠️ ERA "Kanban", e a URL continua sendo. O nome saiu da interface porque o
-    // produto tinha CINCO vocabulários para a mesma coisa — "Kanban" no menu,
-    // "Pipelines" no título desta tela, "Funis" no menu ao lado, "funil" em todo
-    // o corpo dela e "quadro" no onboarding inteiro. Três deles no mesmo
-    // viewport: o <h1> dizia "Pipelines", o estado vazio dizia "Sem pipelines
-    // configurados" e o botão embaixo dizia "Criar meu primeiro funil".
-    //
-    // Ficou "Funis" porque é o que esta tela É: a lista dos funis, de onde se
-    // abre o quadro de cada um. "Pipeline" é palavra de quem construiu o
-    // sistema; "funil de vendas" é palavra de quem vende.
     href: "/app/kanban",
-    label: "Funis",
-    description: "Seus funis de venda — clique em um para abrir o quadro de clientes.",
+    label: "Kanban",
+    description: "O quadro de cards: onde cada negócio está no funil.",
     icon: Kanban,
     group: "crm",
     sidebar: true,
@@ -191,20 +194,33 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     sidebar: true,
   },
   {
+    // "Cliente" = became_customer_at preenchido (migration 0164): já comprou
+    // (won automático) ou foi reconhecido na mão. Pedido do dono da agência
+    // pra separar quem já é cliente de quem ainda é só contato/lead.
+    href: "/app/customers",
+    label: "Clientes",
+    description: "Quem já comprou, ou foi marcado como cliente já existente — desde quando, quantas compras e LTV.",
+    icon: UserCheck,
+    group: "crm",
+    sidebar: true,
+  },
+  {
     // Estava enterrado em Configurações e ninguém sabia que existia — o achado
     // que originou esta reorganização. A URL não muda; só o lugar na navegação.
-    //
-    // ⚠️ ERA "Funis", nome que ele DISPUTAVA com o destino acima: os dois
-    // listavam as mesmas linhas de `crm_pipelines`, lado a lado no mesmo grupo,
-    // com nomes que não diziam qual servia para quê. A diferença real é o VERBO,
-    // e é ela que o nome carrega agora: lá se ABRE o funil, aqui se CONFIGURA o
-    // que ele significa.
     href: "/app/settings/tenant/pipelines",
-    label: "Etapas do funil",
-    description: "As colunas de cada funil, o vocabulário do negócio e os motivos de perda.",
+    label: "Funis",
+    description: "As etapas do seu funil, o vocabulário do negócio e os motivos de perda.",
     icon: Funnel,
     group: "crm",
     minRole: "manager",
+    sidebar: true,
+  },
+  {
+    href: "/app/tasks",
+    label: "Tarefas",
+    description: "Lembretes e pendências, com ou sem negócio vinculado.",
+    icon: ListChecks,
+    group: "crm",
     sidebar: true,
   },
 
@@ -373,6 +389,46 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     sidebar: true,
   },
   {
+    // Pedido do dono do produto: a integração de agenda mora junto das outras
+    // conexões externas, em Canais. Era "Belle"; em 2026-11-21 virou "Integrações"
+    // (Belle, Uno, Zandu — cada um é um cartão desta tela). GET é manager+;
+    // conectar/sincronizar, admin.
+    href: "/app/integrations",
+    label: "Integrações",
+    description:
+      "Traga para a Agenda os agendamentos do sistema da clínica (Belle, Uno, Zandu): horário, sala, serviço e paciente.",
+    icon: CalendarCheck,
+    group: "canais",
+    minRole: "manager",
+    sidebar: true,
+  },
+  {
+    href: "/app/settings/integrations/meta-ads",
+    label: "Meta Ads",
+    description:
+      "Conecte o Meta Ads pra mandar vendas automaticamente pro Conversions API e saber qual anúncio vendeu.",
+    icon: Megaphone,
+    group: "canais",
+    // GET é manager+; POST/DELETE (conectar/desconectar) exigem admin na rota
+    // — mesmo raciocínio da entrada da Nuvemshop acima.
+    minRole: "manager",
+    sidebar: true,
+  },
+  {
+    // Pedido do dono da agência depois de criar seu primeiro template
+    // aprovado: mandar pra uma lista de leads/contatos, não um de cada vez
+    // abrindo conversa por conversa no Inbox.
+    href: "/app/campaigns",
+    label: "Campanhas",
+    description: "Dispare um template aprovado pra uma tag ou etapa do funil inteira, com segurança contra banimento.",
+    icon: PaperPlaneTilt,
+    group: "canais",
+    // Mesmo piso da RLS de escrita das tabelas — disparo em massa é ação de
+    // gestor, mesmo raciocínio do `assign` em lote de leads.
+    minRole: "manager",
+    sidebar: true,
+  },
+  {
     href: "/app/webhooks",
     label: "Webhooks",
     description: "Avise outros sistemas quando algo acontecer aqui dentro.",
@@ -457,6 +513,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     minRole: "manager",
   },
   {
+    href: "/app/settings/tenant/agenda",
+    label: "Agenda: salas e serviços",
+    description: "Salas da clínica, horário de funcionamento, serviços (e em quais salas) e bloqueios da Agenda.",
+    icon: Calendar,
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
+  },
+  {
     href: "/app/settings/tenant",
     label: "Organização",
     description: "Dados da empresa, retenção de dados e encarregado de LGPD.",
@@ -464,21 +529,6 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "organizacao",
     section: "Sua empresa",
     minRole: "admin",
-  },
-  {
-    href: "/app/settings/marca",
-    label: "Marca",
-    description: "O nome e a cor que sua empresa mostra dentro do sistema.",
-    icon: Palette,
-    group: "organizacao",
-    section: "Sua empresa",
-    // `admin` pelo mesmo motivo da linha de cima: o que se edita ali é
-    // identidade da empresa, e dá-lo a `manager` o colocaria abaixo de billing e
-    // de API tokens na mesma prancheta.
-    minRole: "admin",
-    // SEM `sidebar`: fica só no hub. Trocar a marca é tarefa de uma vez, e
-    // agrupar o menu já o fez crescer — duas telas a mais estouraram a dobra em
-    // 900px, medido pelo e2e `navegacao.spec.ts`.
   },
   {
     href: "/app/settings/billing",

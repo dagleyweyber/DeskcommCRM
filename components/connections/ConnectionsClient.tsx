@@ -12,10 +12,20 @@ import {
   type ChannelSession,
 } from "@/hooks/channels/useChannelSessions";
 import { usePacingKnobs } from "@/hooks/channels/usePacingKnobs";
+import { usePipelinesList, type PipelineListItem } from "@/hooks/pipelines/usePipelinesList";
 import { AntiBanSheet } from "./AntiBanSheet";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Dialog,
   DialogContent,
@@ -27,26 +37,27 @@ import {
   ArrowsClockwise,
   CheckCircle,
   CircleNotch,
+  DownloadSimple,
+  PencilSimple,
   Phone,
   Plus,
   ShieldCheck,
   Trash,
   Warning,
 } from "@/lib/ui/icons";
-import { lerEstadoDoCanal } from "@/lib/channels/estado";
 
 type Variant = "success" | "warning" | "error" | "neutral";
 
-/**
- * O vocabulário saiu daqui para `lib/channels/estado.ts`, sem mudar uma palavra:
- * esta era a tradução mais completa do produto (cobre os cinco valores do CHECK)
- * e virou a fonte única. O que MUDOU foi o fallback — ele devolvia
- * `{ label: status }`, ou seja, o enum cru na tela no dia em que aparecesse um
- * estado fora da lista.
- */
+const STATUS_MAP: Record<string, { label: string; variant: Variant }> = {
+  WORKING: { label: "Conectado", variant: "success" },
+  SCAN_QR_CODE: { label: "Escaneie o QR", variant: "warning" },
+  STARTING: { label: "Conectando…", variant: "warning" },
+  STOPPED: { label: "Parado", variant: "error" },
+  FAILED: { label: "Caiu", variant: "error" },
+};
+
 function statusInfo(status: string): { label: string; variant: Variant } {
-  const l = lerEstadoDoCanal(status);
-  return { label: l.rotulo, variant: l.tom };
+  return STATUS_MAP[status] ?? { label: status, variant: "neutral" };
 }
 
 function errMsg(err: unknown, fallback: string): string {
@@ -75,6 +86,44 @@ function dependeDoTransporte(c: ChannelSession): boolean {
   return Boolean(c.waha_session_name);
 }
 
+/**
+ * Baixa o CSV de contatos de um número. Lança com a mensagem da própria rota
+ * quando ela recusa (número sem agenda guardada, canal sem lista de contatos…),
+ * porque é ela quem sabe dizer o que o usuário deve fazer.
+ */
+class ExportacaoRecusada extends Error {
+  constructor(
+    readonly codigo: string | null,
+    mensagem: string,
+  ) {
+    super(mensagem);
+  }
+}
+
+async function baixarContatos(canalId: string, fonte: "agenda" | "conversas"): Promise<void> {
+  const res = await fetch(`/api/v1/channel-sessions/${canalId}/contacts/export?fonte=${fonte}`, {
+    credentials: "same-origin",
+  });
+  if (!res.ok) {
+    const corpo = (await res.json().catch(() => null)) as {
+      error?: { code?: string; message?: string };
+    } | null;
+    throw new ExportacaoRecusada(
+      corpo?.error?.code ?? null,
+      corpo?.error?.message ?? "Não foi possível exportar os contatos.",
+    );
+  }
+  const nome = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? "contatos.csv";
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nome;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}
+
 /** "3 conversas" / "1 conversa" — ou nada, quando não há o que contar. */
 function contar(n: number, singular: string, plural: string): string | null {
   if (n <= 0) return null;
@@ -101,8 +150,12 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
   const [checking, setChecking] = useState(false);
   const [qr, setQr] = useState<{ sessionId: string; title: string } | null>(null);
   const [antiBanId, setAntiBanId] = useState<string | null>(null);
+  const [exportandoId, setExportandoId] = useState<string | null>(null);
+  const [toRepair, setToRepair] = useState<ChannelSession | null>(null);
   const [toDelete, setToDelete] = useState<ChannelSession | null>(null);
+  const [toEdit, setToEdit] = useState<ChannelSession | null>(null);
   const pacingItems = usePacingKnobs().data?.items ?? [];
+  const pipelines: PipelineListItem[] = usePipelinesList().data?.data ?? [];
 
   const invalidate = useCallback(
     () => qc.invalidateQueries({ queryKey: ["channel-sessions"] }),
@@ -178,6 +231,26 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
       invalidate();
     },
     [invalidate],
+  );
+
+  const exportarContatos = useCallback(
+    async (c: ChannelSession, fonte: "agenda" | "conversas") => {
+      setExportandoId(c.id);
+      try {
+        await baixarContatos(c.id, fonte);
+      } catch (err) {
+        // Número sem agenda guardada não é falha: a saída é parear de novo, e é
+        // isso que o diálogo oferece — um toast só repetiria o problema.
+        if (err instanceof ExportacaoRecusada && err.codigo === "address_book_unavailable") {
+          setToRepair(c);
+        } else {
+          toast.error(err instanceof Error ? err.message : "Não foi possível exportar os contatos.");
+        }
+      } finally {
+        setExportandoId(null);
+      }
+    },
+    [],
   );
 
   const handleDeleted = useCallback(() => {
@@ -299,6 +372,14 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                     <div className="flex items-center gap-2">
                       <Phone size={16} className="text-muted-foreground" aria-hidden />
                       <span className="truncate text-sm font-medium">{channelLabel(c)}</span>
+                      <button
+                        type="button"
+                        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        aria-label={`Renomear ou escolher o funil de ${channelLabel(c)}`}
+                        onClick={() => setToEdit(c)}
+                      >
+                        <PencilSimple size={14} aria-hidden />
+                      </button>
                     </div>
                     {c.phone_number && c.display_name && (
                       <p className="mt-0.5 font-mono text-xs text-muted-foreground">
@@ -313,7 +394,18 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                     ? `Verificado ${new Date(c.last_health_check_at).toLocaleString("pt-BR")}`
                     : "Ainda não verificado"}
                 </p>
-                <div className="mt-auto flex gap-2">
+                {/* Só aparece quando o número tem funil próprio — sem isso o lead entra
+                    no padrão, que é o comportamento de sempre e não precisa de aviso. */}
+                {c.entry_pipeline_id && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Contatos novos entram em:{" "}
+                    <span className="font-medium text-foreground">
+                      {pipelines.find((p) => p.id === c.entry_pipeline_id)?.name ??
+                        "funil indisponível (usa o padrão)"}
+                    </span>
+                  </p>
+                )}
+                <div className="mt-auto flex flex-wrap gap-2">
                   {/* Some no canal oficial em vez de aparecer desabilitado: não é
                       indisponibilidade passageira (como o Excluir sem o serviço no
                       ar), é uma ação que não existe para esse canal — e o clique
@@ -333,6 +425,32 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
                       Reconectar
                     </Button>
                   )}
+                  {/* `fetch` e não link: quando o número ainda não guarda a agenda a rota
+                      responde com a explicação (e o que fazer), que um link mostraria
+                      como JSON cru. A agenda é lida do WhatsApp na hora e não fica no CRM. */}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={exportandoId === c.id}
+                    onClick={() => void exportarContatos(c, "agenda")}
+                    title="Baixar em CSV todos os contatos do WhatsApp deste número (salvos e não salvos)"
+                  >
+                    {exportandoId === c.id ? (
+                      <CircleNotch size={14} className="animate-spin" aria-hidden />
+                    ) : (
+                      <DownloadSimple size={14} aria-hidden />
+                    )}
+                    Exportar contatos
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={exportandoId === c.id}
+                    onClick={() => void exportarContatos(c, "conversas")}
+                    title="Baixar em CSV só quem já conversou com você pelo CRM neste número"
+                  >
+                    Só quem conversou
+                  </Button>
                   <Button variant="outline" size="sm" onClick={() => setAntiBanId(c.id)}>
                     <ShieldCheck size={14} aria-hidden />
                     Proteção de envio
@@ -363,6 +481,30 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
         onClose={() => setAntiBanId(null)}
       />
 
+      {toEdit && (
+        <EditarCanalDialog
+          canal={toEdit}
+          funis={pipelines}
+          onCancel={() => setToEdit(null)}
+          onSaved={() => {
+            setToEdit(null);
+            invalidate();
+          }}
+        />
+      )}
+
+      {toRepair && (
+        <ReparearParaAgendaDialog
+          canal={toRepair}
+          onCancel={() => setToRepair(null)}
+          onConfirm={async () => {
+            await forcePair(toRepair.id);
+            setQr({ sessionId: toRepair.id, title: `Reconectar ${channelLabel(toRepair)}` });
+            setToRepair(null);
+          }}
+        />
+      )}
+
       {toDelete && (
         <ExcluirCanalDialog
           canal={toDelete}
@@ -382,6 +524,113 @@ export function ConnectionsClient({ wahaConfigured }: { wahaConfigured: boolean 
         />
       )}
     </div>
+  );
+}
+
+const FUNIL_PADRAO = "padrao";
+
+/**
+ * Nome do número e funil onde nascem os contatos que chegam por ele.
+ *
+ * Um PATCH só, com os dois campos. "Funil padrão" grava `null` — o número volta a
+ * seguir o funil que a organização marcou como padrão, inclusive se ele mudar.
+ * Vale só para contatos NOVOS: quem já tem card continua onde está.
+ */
+function EditarCanalDialog({
+  canal,
+  funis,
+  onCancel,
+  onSaved,
+}: {
+  canal: ChannelSession;
+  funis: PipelineListItem[];
+  onCancel: () => void;
+  onSaved: () => void;
+}) {
+  const [nome, setNome] = useState(canal.display_name ?? "");
+  const [funilId, setFunilId] = useState<string>(canal.entry_pipeline_id ?? FUNIL_PADRAO);
+  const [salvando, setSalvando] = useState(false);
+  const padrao = funis.find((f) => f.is_default);
+  // Funil guardado que sumiu da lista (arquivado): mostra como indisponível em vez
+  // de um seletor em branco — salvar sem mexer o preserva.
+  const funilSumiu =
+    canal.entry_pipeline_id != null && !funis.some((f) => f.id === canal.entry_pipeline_id);
+
+  const salvar = async () => {
+    setSalvando(true);
+    try {
+      await apiClient.patch(`/api/v1/channel-sessions/${canal.id}`, {
+        display_name: nome.trim() === "" ? null : nome.trim(),
+        entry_pipeline_id: funilId === FUNIL_PADRAO ? null : funilId,
+      });
+      toast.success("Número atualizado.");
+      onSaved();
+    } catch (err) {
+      toast.error(errMsg(err, "Não foi possível salvar."));
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !salvando && onCancel()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Editar {channelLabel(canal)}</DialogTitle>
+          <DialogDescription>
+            O nome aparece no inbox, nos filtros e nas campanhas. O funil vale para os contatos
+            novos que chegarem por este número — quem já tem card continua onde está.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label htmlFor={`canal-nome-${canal.id}`}>Nome do número</Label>
+            <Input
+              id={`canal-nome-${canal.id}`}
+              value={nome}
+              maxLength={80}
+              placeholder={canal.phone_number ?? "Ex.: Comercial"}
+              onChange={(e) => setNome(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Deixe em branco para voltar a mostrar o número.
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor={`canal-funil-${canal.id}`}>Funil de entrada</Label>
+            <Select value={funilId} onValueChange={setFunilId}>
+              <SelectTrigger id={`canal-funil-${canal.id}`} aria-label="Funil de entrada">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={FUNIL_PADRAO}>
+                  Funil padrão{padrao ? ` (${padrao.name})` : ""}
+                </SelectItem>
+                {funilSumiu && canal.entry_pipeline_id && (
+                  <SelectItem value={canal.entry_pipeline_id}>
+                    Funil indisponível (usa o padrão)
+                  </SelectItem>
+                )}
+                {funis.map((f) => (
+                  <SelectItem key={f.id} value={f.id}>
+                    {f.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="outline" disabled={salvando} onClick={onCancel}>
+            Cancelar
+          </Button>
+          <Button disabled={salvando} onClick={salvar}>
+            {salvando && <CircleNotch size={14} className="animate-spin" aria-hidden />}
+            Salvar
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -526,6 +775,75 @@ function ExcluirCanalDialog({
               <Trash size={14} aria-hidden />
             )}
             Excluir
+          </Button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/**
+ * Pareia o número de novo para o WhatsApp mandar a agenda completa.
+ *
+ * A sincronização completa só acontece no pareamento — por isso não basta
+ * "ligar" nada num número que já está conectado. O custo é real e o diálogo o
+ * diz: o número fica fora do ar até alguém escanear o QR, e se ninguém o fizer
+ * ele não recebe nem envia mensagem.
+ */
+function ReparearParaAgendaDialog({
+  canal,
+  onCancel,
+  onConfirm,
+}: {
+  canal: ChannelSession;
+  onCancel: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const [pareando, setPareando] = useState(false);
+
+  const confirmar = async () => {
+    setPareando(true);
+    try {
+      await onConfirm();
+    } catch (err) {
+      toast.error(errMsg(err, "Não foi possível reiniciar a conexão."));
+      setPareando(false);
+    }
+  };
+
+  return (
+    <Dialog open onOpenChange={(o) => !o && !pareando && onCancel()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Conectar {channelLabel(canal)} de novo para exportar a agenda?</DialogTitle>
+          <DialogDescription asChild>
+            <div className="space-y-2">
+              <p>
+                Este número foi conectado antes de o CRM guardar a agenda do WhatsApp, então hoje não
+                há lista completa para exportar. O WhatsApp só envia a agenda no momento em que o
+                número é conectado.
+              </p>
+              <p>
+                Para ativar, o número é desconectado e você escaneia o QR de novo com o celular. As
+                conversas e os contatos que já estão no CRM continuam.
+              </p>
+              <p className="font-medium text-foreground">
+                Enquanto o QR não for escaneado, o número não recebe nem envia mensagens.
+              </p>
+            </div>
+          </DialogDescription>
+        </DialogHeader>
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="outline" disabled={pareando} onClick={onCancel}>
+            Agora não
+          </Button>
+          <Button disabled={pareando} onClick={confirmar}>
+            {pareando ? (
+              <CircleNotch size={14} className="animate-spin" aria-hidden />
+            ) : (
+              <ArrowsClockwise size={14} aria-hidden />
+            )}
+            Desconectar e gerar QR
           </Button>
         </div>
       </DialogContent>

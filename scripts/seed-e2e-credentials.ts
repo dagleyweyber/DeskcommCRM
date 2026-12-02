@@ -1,32 +1,8 @@
 /**
- * Seed E2E test credentials: 1 org + 5 users (admin, manager, agent, viewer,
- * dono) + 1 ai_agents default.
+ * Seed E2E test credentials: 1 org + 4 users (admin, manager, agent, viewer) + 1 ai_agents default.
  * Idempotent: re-runs upsert by email/org name. Também garante um factor TOTP
  * verified no admin com secret CONHECIDO (gravado em .e2e-creds.json) para o
  * Playwright passar o challenge MFA — MFA do admin nunca é desabilitado.
- *
- * ═══ POR QUE EXISTE UM QUINTO USUÁRIO, `dono` ═══
- *
- * `platform_admin` (dono do servidor) e `admin` de organização são superfícies
- * DIFERENTES. Para quem já é `admin` de tenant, a promoção não muda navegação
- * nem os gates por rank (medido — ver `tests/e2e/utils/precondicao.ts`); ela
- * abre as superfícies EXCLUSIVAS do dono: `/app/settings/atualizacao`
- * (`page.tsx:16` faz `notFound()` sem a flag), `/admin/*`, `updateBranding`.
- *
- * Até aqui, `seed-e2e-system-update.ts` PROMOVIA o `e2e-admin` — o mesmo usuário
- * que 10 outras specs usam como *admin de tenant* — e nenhum seed revogava. As
- * duas partes do job `e2e` compartilham banco sem reset, então a parte 2 inteira
- * rodava com um admin promovido: uma mina armada para a primeira spec que abrisse
- * uma tela de dono com ele.
- *
- * O conserto REMOVE A CAUSA em vez de limpar depois: quem precisa ser dono do
- * servidor é este usuário dedicado, e `e2e-admin` volta a ser só admin de tenant.
- * Teardown foi descartado de propósito — `afterAll` não roda quando a spec
- * estoura, e o seed promovia em dois pontos do arquivo.
- *
- * O `dono` tem TOTP próprio porque `requiresMfa` (`lib/auth/server.ts:160`) é
- * `isPlatformAdmin || role === "admin"`: sem segundo fator ele não passa do
- * `/login/mfa`.
  *
  * Output: .e2e-creds.json (gitignored) com URLs e creds para Playwright/curl.
  *
@@ -62,26 +38,15 @@ const ORG_NAME = "E2E Test Org";
 const ORG_SLUG = "e2e-test-org";
 const PASSWORD = "E2E!Test1234";
 
-/**
- * `chave` é o nome sob o qual o usuário aparece em `creds.users.*`, e existe
- * porque ela deixou de ser igual ao `role`: `dono` também é `admin` de
- * organização (precisa de membership para alcançar `/app/*`), e indexar por
- * `role` faria o quinto usuário SOBRESCREVER o `users.admin` que 10 specs leem.
- */
 const USERS: Array<{
-  chave: "admin" | "manager" | "agent" | "viewer" | "dono";
   email: string;
   role: "admin" | "manager" | "agent" | "viewer";
   full_name: string;
 }> = [
-  { chave: "admin", email: "e2e-admin@deskcomm.test", role: "admin", full_name: "E2E Admin" },
-  { chave: "manager", email: "e2e-manager@deskcomm.test", role: "manager", full_name: "E2E Manager" },
-  { chave: "agent", email: "e2e-agent@deskcomm.test", role: "agent", full_name: "E2E Agent" },
-  { chave: "viewer", email: "e2e-viewer@deskcomm.test", role: "viewer", full_name: "E2E Viewer" },
-  // Dono do servidor. Quem `seed-e2e-system-update.ts` promove a `platform_admins`
-  // — nunca mais o `admin`. Role de tenant `admin` porque as telas do dono vivem
-  // dentro de `/app/*` e exigem organização ativa (`resolveActiveOrg`).
-  { chave: "dono", email: "e2e-dono@deskcomm.test", role: "admin", full_name: "E2E Dono do Servidor" },
+  { email: "e2e-admin@deskcomm.test", role: "admin", full_name: "E2E Admin" },
+  { email: "e2e-manager@deskcomm.test", role: "manager", full_name: "E2E Manager" },
+  { email: "e2e-agent@deskcomm.test", role: "agent", full_name: "E2E Agent" },
+  { email: "e2e-viewer@deskcomm.test", role: "viewer", full_name: "E2E Viewer" },
 ];
 
 async function ensureOrg(): Promise<string> {
@@ -205,68 +170,49 @@ interface AdminTotp {
 }
 
 /**
- * Garante um factor TOTP verified com secret conhecido (MFA é mandatório pra
- * role admin e pra platform admin; o e2e precisa do secret pra responder o
- * challenge). Idempotente: reutiliza o factor gravado em .e2e-creds.json se ele
- * ainda existir verified; senão rotaciona (delete + enroll + verify). O usuário
- * nunca fica sem MFA no estado final.
- *
- * `campoNoCreds` é a chave sob a qual o par (factor, secret) é gravado —
- * `admin_totp` para o `e2e-admin`, `dono_totp` para o `e2e-dono`. Sem esse
- * parâmetro os dois usuários disputariam UM campo: o segundo leria o factor do
- * primeiro, não o acharia entre os seus, e rotacionaria — invalidando o secret
- * do primeiro a cada execução.
- *
- * ⚠️ Isso é uma armadilha NOVA que este parâmetro evita, não a explicação do
- * "MFA falhou" que já apareceu nesta suíte: aquele é rotação por OUTRA SESSÃO
- * rodando este mesmo seed. Medido em 2026-08-14 — `.e2e-creds.json` trazia
- * `factor_id 49c64c17…` e o banco tinha `81ee0438…`. Ver a seção "Descoberta
- * lateral" de `HANDOFF-marca-propria.md`, onde a explicação errada está
- * registrada e refutada.
+ * Garante um factor TOTP verified com secret conhecido no admin (MFA é
+ * mandatório pra role admin; o e2e precisa do secret pra responder o challenge).
+ * Idempotente: reutiliza o factor gravado em .e2e-creds.json se ele ainda
+ * existir verified; senão rotaciona (delete + enroll + verify). O admin nunca
+ * fica sem MFA no estado final.
  */
-async function garantirTotp(
-  userId: string,
-  email: string,
-  campoNoCreds: "admin_totp" | "dono_totp",
-): Promise<AdminTotp> {
+async function ensureAdminTotp(adminUserId: string, adminEmail: string): Promise<AdminTotp> {
   let prev: AdminTotp | null = null;
   try {
-    const raw = JSON.parse(fs.readFileSync(".e2e-creds.json", "utf8")) as Record<
-      string,
-      AdminTotp | undefined
-    >;
-    const gravado = raw[campoNoCreds];
-    if (gravado?.factor_id && gravado.secret) prev = gravado;
+    const raw = JSON.parse(fs.readFileSync(".e2e-creds.json", "utf8")) as {
+      admin_totp?: AdminTotp;
+    };
+    if (raw.admin_totp?.factor_id && raw.admin_totp.secret) prev = raw.admin_totp;
   } catch {
     prev = null; // sem creds anteriores — enroll do zero
   }
 
   const { data: listed, error: listErr } = await admin.auth.admin.mfa.listFactors({
-    userId,
+    userId: adminUserId,
   });
   if (listErr) throw new Error("listFactors: " + listErr.message);
   const factors = listed?.factors ?? [];
 
   if (prev && factors.some((f) => f.id === prev!.factor_id && f.status === "verified")) {
-    console.log(`[seed] ${campoNoCreds} factor reused: ${prev.factor_id}`);
+    console.log(`[seed] admin TOTP factor reused: ${prev.factor_id}`);
     return prev;
   }
 
   // Rotaciona: remove factors TOTP existentes (secret desconhecido) e re-enrolla.
   for (const f of factors) {
-    const { error } = await admin.auth.admin.mfa.deleteFactor({ id: f.id, userId });
+    const { error } = await admin.auth.admin.mfa.deleteFactor({ id: f.id, userId: adminUserId });
     if (error) throw new Error(`deleteFactor ${f.id}: ${error.message}`);
-    console.log(`[seed] ${campoNoCreds} factor removed (rotating): ${f.id}`);
+    console.log(`[seed] admin TOTP factor removed (rotating): ${f.id}`);
   }
 
   const anon = createClient(SUPABASE_URL, ANON_KEY, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
   const { error: signInErr } = await anon.auth.signInWithPassword({
-    email,
+    email: adminEmail,
     password: PASSWORD,
   });
-  if (signInErr) throw new Error(`signIn for TOTP enroll (${email}): ` + signInErr.message);
+  if (signInErr) throw new Error("admin signIn for TOTP enroll: " + signInErr.message);
 
   const { data: enrolled, error: enrollErr } = await anon.auth.mfa.enroll({
     factorType: "totp",
@@ -288,7 +234,7 @@ async function garantirTotp(
   if (verifyErr) throw new Error("mfa.verify: " + verifyErr.message);
   await anon.auth.signOut();
 
-  console.log(`[seed] ${campoNoCreds} factor enrolled: ${enrolled.id}`);
+  console.log(`[seed] admin TOTP factor enrolled: ${enrolled.id}`);
   return { factor_id: enrolled.id, secret };
 }
 
@@ -299,12 +245,11 @@ async function main(): Promise<void> {
   for (const u of USERS) {
     const userId = await ensureUser(u.email, u.full_name);
     await ensureMembership(userId, orgId, u.role);
-    users[u.chave] = { id: userId, email: u.email, role: u.role };
+    users[u.role] = { id: userId, email: u.email, role: u.role };
   }
 
   const agentId = await ensureAgent(orgId);
-  const adminTotp = await garantirTotp(users.admin!.id, users.admin!.email, "admin_totp");
-  const donoTotp = await garantirTotp(users.dono!.id, users.dono!.email, "dono_totp");
+  const adminTotp = await ensureAdminTotp(users.admin!.id, users.admin!.email);
 
   const creds = {
     org_id: orgId,
@@ -313,7 +258,6 @@ async function main(): Promise<void> {
     password: PASSWORD,
     users,
     admin_totp: adminTotp,
-    dono_totp: donoTotp,
     default_agent_id: agentId,
     app_url: APP_URL,
     supabase_url: SUPABASE_URL,
@@ -324,11 +268,7 @@ async function main(): Promise<void> {
   console.log("\n✅ Seed completo. Credenciais escritas em .e2e-creds.json");
   console.log(`org: ${orgId}`);
   console.log(`agent default: ${agentId}`);
-  console.log(
-    `users: ${Object.entries(users)
-      .map(([chave, u]) => `${chave}(${u.role})=${u.email}`)
-      .join(", ")}`,
-  );
+  console.log(`users: ${Object.values(users).map((u) => `${u.role}=${u.email}`).join(", ")}`);
 }
 
 main().catch((err) => {

@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from "react";
 import { DragDropContext, type DropResult } from "@hello-pangea/dnd";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useBarraDeRolagemFixa } from "@/hooks/kanban/useBarraDeRolagemFixa";
 import { useBoard } from "@/hooks/kanban/useBoard";
 import { useMoveCard } from "@/hooks/kanban/useMoveCard";
 import { useAssignableMembers } from "@/hooks/inbox/useAssignableMembers";
@@ -13,6 +14,8 @@ import type { Lead } from "@/lib/types/leads";
 import type { Pipeline, Stage } from "@/lib/kanban/types";
 import { StageColumn } from "./StageColumn";
 import { LeadDossier } from "./LeadDossier";
+import { LoseLeadDialog } from "./LoseLeadDialog";
+import { WinLeadDialog } from "./WinLeadDialog";
 
 interface KanbanBoardProps {
   pipelineId: string;
@@ -77,6 +80,8 @@ export function KanbanBoard({
   const useExternal = stagesProp !== undefined && leadsProp !== undefined;
   const queryResult = useBoard(useExternal ? null : pipelineId);
   const moveCard = useMoveCard(pipelineId);
+  const stagesCount = (useExternal ? stagesProp : queryResult.data?.stages)?.length ?? 0;
+  const { aoMontarQuadro, aoMontarBarra, geo: barraGeo } = useBarraDeRolagemFixa<HTMLDivElement>(stagesCount);
   const { data: members } = useAssignableMembers(true);
   const ownerNames = useMemo(
     () => new Map((members ?? []).map((m) => [m.user_id, m.full_name])),
@@ -111,9 +116,22 @@ export function KanbanBoard({
     return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === "string") : [];
   }, [pipelineProp, queryResult.data?.pipeline]);
 
+  // Achado ao vivo (B'Laser Caruaru): o operador cadastra os motivos de
+  // perda em Configurações › Funis e eles nunca chegavam ao diálogo
+  // "Marcar como perdido" — só os 8 códigos canônicos apareciam. Mesmo
+  // padrão de leitura do `canonicalTags` acima.
+  const extraLostReasons = useMemo(() => {
+    const raw = (pipelineProp ?? queryResult.data?.pipeline)?.settings?.lost_reasons;
+    return Array.isArray(raw) ? raw.filter((t): t is string => typeof t === "string") : [];
+  }, [pipelineProp, queryResult.data?.pipeline]);
+
   // O dossiê é do BOARD e não da página: ele precisa do lead inteiro e do nome
   // do estágio, que só existem aqui depois do agrupamento.
   const [dossieId, setDossieId] = useState<string | null>(null);
+  // Arrastar pra um estágio de perda/ganho abre o mesmo diálogo do menu do
+  // card — ver o guard em `handleDragEnd`.
+  const [loseDragLeadId, setLoseDragLeadId] = useState<string | null>(null);
+  const [winDragLeadId, setWinDragLeadId] = useState<string | null>(null);
   const [internalSelected, setInternalSelected] = useState<Set<string>>(new Set());
   const selectedLeadIds = useMemo(
     () => (selectedIds ? new Set(selectedIds) : internalSelected),
@@ -177,6 +195,37 @@ export function KanbanBoard({
       if (!lead) return;
 
       const destStageId = destination.droppableId;
+
+      // Arrastar pra um estágio `is_lost` fecha o negócio (o trigger
+      // `fn_crm_lead_close_on_stage` marca status='lost'), e o banco EXIGE
+      // `lost_reason` nesse instante (`crm_leads_lost_reason_required`). O
+      // endpoint de mover não coleta motivo — sem esta trava, o arrasto sempre
+      // falhava com 500. Em vez de mover direto, abre o mesmo diálogo do menu
+      // "Marcar como perdido" e não mexe no card até confirmar (sem
+      // `moveCard.mutate`, o board não muda e o card volta pro lugar sozinho).
+      if (
+        destStageId !== lead.stage_id &&
+        lead.status !== "lost" &&
+        data.stages.find((s) => s.id === destStageId)?.is_lost
+      ) {
+        setLoseDragLeadId(lead.id);
+        return;
+      }
+
+      // Mesma trava do lado do GANHO (migration 0191): o banco agora EXIGE
+      // `value_cents` positivo em todo negócio `won`, e o endpoint de mover não
+      // coleta valor nenhum — sem esta trava o arrasto pro estágio `is_won`
+      // sempre falharia com 500. Abre o mesmo diálogo do menu "Marcar como
+      // ganho" em vez de mover direto.
+      if (
+        destStageId !== lead.stage_id &&
+        lead.status !== "won" &&
+        data.stages.find((s) => s.id === destStageId)?.is_won
+      ) {
+        setWinDragLeadId(lead.id);
+        return;
+      }
+
       const destList = (grouped.get(destStageId) ?? []).filter(
         (l) => l.id !== draggableId,
       );
@@ -232,7 +281,12 @@ export function KanbanBoard({
 
   return (
     <DragDropContext onDragEnd={handleDragEnd}>
-      <div className="flex h-full gap-3 overflow-x-auto p-4">
+      <div
+        ref={aoMontarQuadro}
+        // A barra nativa fica escondida: no fim do quadro ela ficava abaixo da dobra.
+        // Quem rola na horizontal agora é a barra espelho, presa ao pé da janela (abaixo).
+        className="flex h-full gap-3 overflow-x-auto p-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      >
         {data.stages.map((stage) => (
           <StageColumn
             key={stage.id}
@@ -244,12 +298,27 @@ export function KanbanBoard({
             reactivations={reactivations}
             pulses={pulsesProp ?? queryResult.pulses}
             canonicalTags={canonicalTags}
+            lostReasons={extraLostReasons}
             selectedLeadIds={selectedLeadIds}
             onSelect={handleSelect}
             onOpen={setDossieId}
           />
         ))}
       </div>
+      {barraGeo && (
+        // Barra ESPELHO do quadro: `fixed` no pé da janela, alinhada a ele, rolando junto
+        // (ver useBarraDeRolagemFixa). Decorativa para leitor de tela — o quadro continua
+        // sendo o elemento rolável real. z-30: acima da página, abaixo de diálogos e painéis.
+        <div
+          ref={aoMontarBarra}
+          aria-hidden
+          data-testid="kanban-barra-rolagem-fixa"
+          className="fixed bottom-0 z-30 h-4 overflow-x-auto overflow-y-hidden bg-background/90"
+          style={{ left: barraGeo.left, width: barraGeo.width }}
+        >
+          <div style={{ width: barraGeo.conteudo, height: 1 }} />
+        </div>
+      )}
       {leadDoDossie && (
         <LeadDossier
           open
@@ -262,6 +331,19 @@ export function KanbanBoard({
           ownerNames={ownerNames}
         />
       )}
+      <LoseLeadDialog
+        open={loseDragLeadId !== null}
+        onOpenChange={(v) => !v && setLoseDragLeadId(null)}
+        leadId={loseDragLeadId ?? ""}
+        pipelineId={pipelineId}
+        extraReasons={extraLostReasons}
+      />
+      <WinLeadDialog
+        open={winDragLeadId !== null}
+        onOpenChange={(v) => !v && setWinDragLeadId(null)}
+        leadId={winDragLeadId ?? ""}
+        pipelineId={pipelineId}
+      />
     </DragDropContext>
   );
 }

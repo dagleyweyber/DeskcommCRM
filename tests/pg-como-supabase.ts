@@ -55,6 +55,31 @@ function erroDe(e: unknown): ErroPg {
   return { message: bruto?.message ?? String(e), code: bruto?.code };
 }
 
+/**
+ * `bytea` — nasceu porque `resolveMetaAdsCredentials` (lib/meta-ads/
+ * credentials.ts, via `decryptWebhookSecret`) ESTOUROU: `pg` devolve coluna
+ * `bytea` como `Buffer` (parser padrão do node-postgres), mas todo código
+ * do app espera o formato do PostgREST — string hex prefixada `"\x..."`
+ * (é isso que `fn_encrypt_oauth`/`encryptWebhookSecret` produzem e que
+ * `decryptWebhookSecret` consome). Sem esta normalização, todo SELECT de
+ * coluna `bytea` por este adaptador mentiria sobre o transporte que
+ * pretende emular. Aplica em toda linha que sai de uma query, não só na
+ * chamada que descobriu o problema — o próximo `bytea` a aparecer não pode
+ * tropeçar de novo.
+ */
+function normalizarLinha<T>(linha: T): T {
+  if (!linha || typeof linha !== "object") return linha;
+  const out: Record<string, unknown> = { ...(linha as Record<string, unknown>) };
+  for (const [k, v] of Object.entries(out)) {
+    if (Buffer.isBuffer(v)) out[k] = `\\x${v.toString("hex")}`;
+  }
+  return out as T;
+}
+
+function normalizarLinhas<T>(linhas: T[]): T[] {
+  return linhas.map(normalizarLinha);
+}
+
 /** Aspas em cada coluna: `slug`, `position` e afins são palavras vivas no SQL. */
 function colunasSql(colunas: string): string {
   if (colunas.trim() === "*") return "*";
@@ -64,11 +89,21 @@ function colunasSql(colunas: string): string {
     .join(", ");
 }
 
+/**
+ * O teto do PostgREST (`max_rows`, 1000 no Supabase — `supabase/config.toml`).
+ * O servidor real corta TODA leitura nele, sem erro e sem aviso. Este adaptador
+ * devolvia tudo, e por isso `lib/campaigns/audience.ts` lia sem paginar e
+ * passava nos invariantes: uma campanha de 5.000 contatos sairia para 1.000.
+ * Reproduzir o corte é o que faz o teste reprovar esse código.
+ */
+export const MAX_ROWS_DO_POSTGREST = 1000;
+
 class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   /** [operador, coluna, valor] — o operador entra porque `.lt`/`.gt` existem. */
   private filtros: Array<[string, string, unknown]> = [];
   private ordem: { coluna: string; asc: boolean } | null = null;
   private teto: number | null = null;
+  private deslocamento = 0;
 
   constructor(
     private readonly pool: pg.Pool,
@@ -96,6 +131,49 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
+  /**
+   * `>=`/`<=` — nasceram porque `lib/routing/queue.ts` já chama os dois
+   * contra o Supabase real (janela de horário da fila de atribuição) e o
+   * adaptador de teste ESTOURAVA ao ser chamado. `montar()` já trata
+   * qualquer operador fora da lista especial (`is`/`in`/`@>`)
+   * genericamente — só faltavam os métodos que empilham o filtro, mesmo
+   * padrão de `lt`/`gt` acima.
+   */
+  gte(coluna: string, valor: unknown): this {
+    this.filtros.push([">=", coluna, valor]);
+    return this;
+  }
+
+  lte(coluna: string, valor: unknown): this {
+    this.filtros.push(["<=", coluna, valor]);
+    return this;
+  }
+
+  /**
+   * `IS NULL`/`IS TRUE`/`IS FALSE` — nasceu porque `queryTolerantToMissingArchived`
+   * (lib/channels/archived.ts) usa `.is(ARCHIVED_AT, null)` e o adaptador
+   * ESTOUROU ao ser chamado. `= NULL` não existe em SQL (sempre falso), por
+   * isso é operador próprio em vez de reaproveitar `eq`.
+   */
+  is(coluna: string, valor: null | boolean): this {
+    this.filtros.push(["is", coluna, valor]);
+    return this;
+  }
+
+  /**
+   * `.not(coluna, "is", valor)` — nasceu porque `sendMetaCapiEvent`
+   * (lib/meta-ads/send.ts) filtra `channel_sessions` com
+   * `.not("meta_waba_id", "is", null)` pra achar sessão com WABA
+   * preenchido (resolução do subcode 2804131), e o adaptador ESTOUROU. Só
+   * nega `is`: é o único operador que algum chamador real nega hoje —
+   * `not.eq`/`not.in` nascem quando precisarem, mesmo padrão dos vizinhos.
+   */
+  not(coluna: string, operador: "is", valor: null | boolean): this {
+    if (operador !== "is") return naoImplementado(`not com operador '${operador}'`);
+    this.filtros.push(["is not", coluna, valor]);
+    return this;
+  }
+
   order(coluna: string, opts?: { ascending?: boolean }): this {
     this.ordem = { coluna, asc: opts?.ascending !== false };
     return this;
@@ -106,10 +184,41 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     return this;
   }
 
-  /** Presentes para ESTOURAR: o código que os usar precisa de implementação real. */
-  in(): never {
-    return naoImplementado("in");
+  /**
+   * `.range(de, ate)` — inclusivo nas duas pontas, como o PostgREST. Nasceu com a
+   * paginação do público de campanha (`lib/campaigns/audience.ts`).
+   */
+  range(de: number, ate: number): this {
+    this.deslocamento = de;
+    this.teto = ate - de + 1;
+    return this;
   }
+
+  /**
+   * `IN (...)` — nasceu porque `findContactByVariants`
+   * (lib/channels/meta/ingest.ts, via `phoneLookupVariants`) chama
+   * `.in("phone_number", variantes)` e o adaptador ESTOUROU. Lista vazia vira
+   * `false` (nunca casa) em vez de `IN ()`, que é erro de sintaxe em SQL.
+   */
+  in(coluna: string, valores: unknown[]): this {
+    this.filtros.push(["in", coluna, valores]);
+    return this;
+  }
+
+  /**
+   * `@>` (contains) — nasceu porque `lib/campaigns/audience.ts` filtra
+   * `contacts.tags` (o `text[]` da doutrina) por
+   * `.contains("tags",[tag])`, e o adaptador ESTOURAVA ao ser chamado. Só o
+   * caso ARRAY: `tags text[]` é o único uso de `.contains()` no repo hoje —
+   * `jsonb @>` teria outra representação de parâmetro e nasce quando alguém
+   * precisar, não antes.
+   */
+  contains(coluna: string, valores: unknown[]): this {
+    this.filtros.push(["@>", coluna, valores]);
+    return this;
+  }
+
+  /** Presente para ESTOURAR: o código que o usar precisa de implementação real. */
   neq(): never {
     return naoImplementado("neq");
   }
@@ -117,13 +226,31 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
   private montar(): { texto: string; valores: unknown[] } {
     const valores: unknown[] = [];
     const onde = this.filtros.map(([op, c, v]) => {
+      // `IS NULL`/`IS TRUE`/`IS FALSE` não aceitam parâmetro — `IS $1` não é
+      // sintaxe válida de Postgres pra este operador.
+      if (op === "is") return `"${c}" is ${v === null ? "null" : v ? "true" : "false"}`;
+      if (op === "is not") return `"${c}" is not ${v === null ? "null" : v ? "true" : "false"}`;
+      if (op === "in") {
+        const lista = v as unknown[];
+        if (lista.length === 0) return "false";
+        const placeholders = lista.map((item) => {
+          valores.push(item);
+          return `$${valores.length}`;
+        });
+        return `"${c}" in (${placeholders.join(", ")})`;
+      }
+      if (op === "@>") {
+        valores.push(v);
+        return `"${c}" @> $${valores.length}::text[]`;
+      }
       valores.push(v);
       return `"${c}" ${op} $${valores.length}`;
     });
     let texto = `select ${colunasSql(this.colunas)} from public."${this.tabela}"`;
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
     if (this.ordem) texto += ` order by "${this.ordem.coluna}" ${this.ordem.asc ? "asc" : "desc"}`;
-    if (this.teto !== null) texto += ` limit ${this.teto}`;
+    texto += ` limit ${Math.min(this.teto ?? MAX_ROWS_DO_POSTGREST, MAX_ROWS_DO_POSTGREST)}`;
+    if (this.deslocamento > 0) texto += ` offset ${this.deslocamento}`;
     return { texto, valores };
   }
 
@@ -131,7 +258,7 @@ class ConsultaPg<T> implements PromiseLike<RespostaFalsa<T[]>> {
     const { texto, valores } = this.montar();
     try {
       const r = await this.pool.query(texto, valores);
-      return { rows: r.rows as T[], error: null };
+      return { rows: normalizarLinhas(r.rows as T[]), error: null };
     } catch (e) {
       return { rows: [], error: erroDe(e) };
     }
@@ -205,7 +332,7 @@ class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
     const { texto, valores } = this.montar();
     try {
       const r = await this.pool.query(texto, valores);
-      return { data: (r.rows[0] ?? null) as T, error: null };
+      return { data: normalizarLinha((r.rows[0] ?? null) as T), error: null };
     } catch (e) {
       return { data: null, error: erroDe(e) };
     }
@@ -235,6 +362,81 @@ class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
 
 
 /**
+ * `INSERT ... ON CONFLICT (...) DO UPDATE` — a forma
+ * `.upsert(obj, {onConflict}).select(cols).maybeSingle()`.
+ *
+ * Nasceu porque `handleLeadCreatedForAdHierarchy` (Meta Ads Fase E2) chama
+ * `.upsert(..., {onConflict: "organization_id,ad_id"})` pra cachear a
+ * hierarquia de um anúncio sem duplicar linha quando dois leads do mesmo
+ * anúncio chegam perto um do outro — sem isto o adaptador ESTOURAVA
+ * (`naoImplementado`) em vez de deixar o teste medir o comportamento real.
+ * `DO UPDATE SET` (não `DO NOTHING`) porque o caso de reprocessar um ad_id
+ * que antes falhou (grava com `last_error`) precisa poder trocar pra
+ * sucesso na tentativa seguinte — mesmo semântica do upsert real do
+ * PostgREST, que sempre atualiza no conflito por padrão.
+ */
+class UpsertPg<T> implements PromiseLike<RespostaFalsa<null>> {
+  private colunasDeVolta: string | null = null;
+
+  constructor(
+    private readonly pool: pg.Pool,
+    private readonly tabela: string,
+    private readonly linha: Record<string, unknown>,
+    private readonly onConflict: string,
+  ) {}
+
+  select(colunas = "*"): this {
+    this.colunasDeVolta = colunas;
+    return this;
+  }
+
+  private montar(): { texto: string; valores: unknown[] } {
+    const chaves = Object.keys(this.linha);
+    const valores = chaves.map((k) => {
+      const v = this.linha[k];
+      return v !== null && typeof v === "object" && !Array.isArray(v) ? JSON.stringify(v) : v;
+    });
+    const marcas = chaves.map((_, i) => `$${i + 1}`).join(", ");
+    const conflito = this.onConflict
+      .split(",")
+      .map((c) => `"${c.trim()}"`)
+      .join(", ");
+    const sets = chaves.map((k) => `"${k}" = excluded."${k}"`).join(", ");
+    const texto =
+      `insert into public."${this.tabela}" (${chaves.map((k) => `"${k}"`).join(", ")}) values (${marcas})` +
+      ` on conflict (${conflito}) do update set ${sets}` +
+      (this.colunasDeVolta ? ` returning ${colunasSql(this.colunasDeVolta)}` : "");
+    return { texto, valores };
+  }
+
+  async single(): Promise<RespostaFalsa<T>> {
+    const { texto, valores } = this.montar();
+    try {
+      const r = await this.pool.query(texto, valores);
+      return { data: normalizarLinha((r.rows[0] ?? null) as T), error: null };
+    } catch (e) {
+      return { data: null, error: erroDe(e) };
+    }
+  }
+
+  async maybeSingle(): Promise<RespostaFalsa<T>> {
+    return this.single();
+  }
+
+  then<R1 = RespostaFalsa<null>, R2 = never>(
+    aoResolver?: ((v: RespostaFalsa<null>) => R1 | PromiseLike<R1>) | null,
+    aoRejeitar?: ((r: unknown) => R2 | PromiseLike<R2>) | null,
+  ): PromiseLike<R1 | R2> {
+    const { texto, valores } = this.montar();
+    return this.pool
+      .query(texto, valores)
+      .then(() => ({ data: null, error: null }) as RespostaFalsa<null>)
+      .catch((e: unknown) => ({ data: null, error: erroDe(e) }) as RespostaFalsa<null>)
+      .then(aoResolver, aoRejeitar);
+  }
+}
+
+/**
  * UPDATE com filtros — a forma `.update(obj).eq(a,b).select(cols).maybeSingle()`.
  *
  * Nasceu porque `patchContactHandler` a usa, e o adaptador ESTOUROU ao ser
@@ -242,7 +444,8 @@ class InsercaoPg<T> implements PromiseLike<RespostaFalsa<null>> {
  * nada). O `naoImplementado` fez o trabalho dele.
  */
 class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
-  private filtros: Array<[string, unknown]> = [];
+  /** [operador, coluna, valor] — mesmo formato de `ConsultaPg`, mesmo motivo. */
+  private filtros: Array<[string, string, unknown]> = [];
   private colunasDeVolta: string | null = null;
 
   constructor(
@@ -252,7 +455,29 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
   ) {}
 
   eq(coluna: string, valor: unknown): this {
-    this.filtros.push([coluna, valor]);
+    this.filtros.push(["=", coluna, valor]);
+    return this;
+  }
+
+  /**
+   * `IS NULL`/`IS TRUE`/`IS FALSE` num UPDATE — nasceu porque
+   * `marcarClienteExistente`/`handleLeadWonForClienteExistente` ("cliente já
+   * existente", Fase 2/3) usam `.update(...).eq(...).is("became_customer_at",
+   * null)` como o `coalesce` do PostgREST (só grava se ainda não tem data), e
+   * o adaptador ESTOURAVA (`.is is not a function`) — `ConsultaPg` já tinha
+   * isto pro SELECT, faltava no UPDATE.
+   */
+  is(coluna: string, valor: null | boolean): this {
+    this.filtros.push(["is", coluna, valor]);
+    return this;
+  }
+
+  /**
+   * `<` num UPDATE — nasceu com o despachante de automações, que fecha as reservas
+   * `sending` abandonadas com `.update(...).eq("status", "sending").lt("sent_at", limite)`.
+   */
+  lt(coluna: string, valor: unknown): this {
+    this.filtros.push(["<", coluna, valor]);
     return this;
   }
 
@@ -268,9 +493,10 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       valores.push(v !== null && typeof v === "object" && !Array.isArray(v) ? JSON.stringify(v) : v);
       return `"${k}" = $${valores.length}`;
     });
-    const onde = this.filtros.map(([c, v]) => {
+    const onde = this.filtros.map(([op, c, v]) => {
+      if (op === "is") return `"${c}" is ${v === null ? "null" : v ? "true" : "false"}`;
       valores.push(v);
-      return `"${c}" = $${valores.length}`;
+      return `"${c}" ${op} $${valores.length}`;
     });
     let texto = `update public."${this.tabela}" set ${sets.join(", ")}`;
     if (onde.length > 0) texto += ` where ${onde.join(" and ")}`;
@@ -285,7 +511,7 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       if (r.rows.length > 1) {
         return { data: null, error: { message: "multiple rows returned", code: "PGRST116" } };
       }
-      return { data: (r.rows[0] ?? null) as T, error: null };
+      return { data: normalizarLinha((r.rows[0] ?? null) as T), error: null };
     } catch (e) {
       return { data: null, error: erroDe(e) };
     }
@@ -322,12 +548,24 @@ class AtualizacaoPg<T> implements PromiseLike<RespostaFalsa<unknown>> {
       .query(texto, valores)
       .then(
         (r) =>
-          ({ data: pediuRetorno ? r.rows : null, error: null }) as RespostaFalsa<unknown>,
+          ({ data: pediuRetorno ? normalizarLinhas(r.rows) : null, error: null }) as RespostaFalsa<unknown>,
       )
       .catch((e: unknown) => ({ data: null, error: erroDe(e) }) as RespostaFalsa<unknown>)
       .then(aoResolver, aoRejeitar);
   }
 }
+
+/**
+ * Funções `returns table`/`setof` chamadas via `.rpc()` — o PostgREST real
+ * sempre devolve um ARRAY de linhas pra essas, nunca um valor escalar só.
+ * `chamarRpc` por padrão assume escalar (`select fn(...) as valor`, um
+ * valor só) porque é o caso de longe mais comum aqui (`emit_event` e
+ * afins devolvem `uuid`); uma função tabular precisa entrar nesta lista
+ * pra sair como linhas de verdade em vez de um composite Postgres
+ * serializado como texto cru (o que `select fn(...) as valor` faria sem
+ * este desvio, e o chamador receberia string ilegível em vez de objeto).
+ */
+const RPCS_TABULARES = new Set(["fn_due_appointment_reminders", "fn_grupo_do_agendamento"]);
 
 /**
  * `rpc(nome, args)` — chamada de função por argumentos NOMEADOS, como o
@@ -346,8 +584,13 @@ async function chamarRpc(
   });
   const nomeados = chaves.map((k, i) => `${k} => $${i + 1}`).join(", ");
   try {
+    if (RPCS_TABULARES.has(nome)) {
+      const r = await pool.query(`select * from public."${nome}"(${nomeados})`, valores);
+      return { data: normalizarLinhas(r.rows), error: null };
+    }
     const r = await pool.query(`select public."${nome}"(${nomeados}) as valor`, valores);
-    return { data: (r.rows[0] as { valor: unknown } | undefined)?.valor ?? null, error: null };
+    const valor = (r.rows[0] as { valor: unknown } | undefined)?.valor ?? null;
+    return { data: Buffer.isBuffer(valor) ? `\\x${valor.toString("hex")}` : valor, error: null };
   } catch (e) {
     return { data: null, error: erroDe(e) };
   }
@@ -366,7 +609,10 @@ export function pgComoSupabase(pool: pg.Pool): SupabaseClient {
         insert: (linha: Record<string, unknown>) => new InsercaoPg(pool, tabela, linha),
         update: (patch: Record<string, unknown>) => new AtualizacaoPg(pool, tabela, patch),
         delete: () => naoImplementado("delete"),
-        upsert: () => naoImplementado("upsert"),
+        upsert: (linha: Record<string, unknown>, opts?: { onConflict?: string }) => {
+          if (!opts?.onConflict) return naoImplementado("upsert sem onConflict");
+          return new UpsertPg(pool, tabela, linha, opts.onConflict);
+        },
       };
     },
     rpc: (nome: string, args: Record<string, unknown> = {}) => chamarRpc(pool, nome, args),

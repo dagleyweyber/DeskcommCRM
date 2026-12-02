@@ -30,6 +30,7 @@ export function SignupForm({ convite }: { convite?: ConviteDoSignup }) {
   const [isPending, startTransition] = useTransition();
   const [serverError, setServerError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
+  const [contaExistente, setContaExistente] = useState(false);
 
   const {
     register,
@@ -44,6 +45,7 @@ export function SignupForm({ convite }: { convite?: ConviteDoSignup }) {
       ? zodResolver(signupComConviteSchema)
       : zodResolver(signupSchema)) as Resolver<SignupInput>,
     defaultValues: {
+      full_name: "",
       org_name: "",
       email: convite?.email ?? "",
       password: "",
@@ -57,7 +59,12 @@ export function SignupForm({ convite }: { convite?: ConviteDoSignup }) {
       // No modo convite o e-mail do formulário é readonly, e readonly no
       // cliente não vale nada: quem confere de novo é o servidor.
       const entrada: SignupInput | SignupComConviteInput = convite
-        ? { email: convite.email, password: values.password, password_confirm: values.password_confirm }
+        ? {
+            full_name: values.full_name,
+            email: convite.email,
+            password: values.password,
+            password_confirm: values.password_confirm,
+          }
         : values;
       const res = await signUp(entrada, convite?.token);
       if (res.ok) {
@@ -66,6 +73,12 @@ export function SignupForm({ convite }: { convite?: ConviteDoSignup }) {
       }
       if (res.error === "rate_limited") {
         setServerError("Muitas tentativas. Aguarde alguns minutos.");
+      } else if (res.error === "conta_existente") {
+        // Beco sem saída se a pessoa insistir aqui: o provedor de auth não
+        // atualiza conta existente, o convite novo se perde e ela volta ao
+        // começo. A saída tem que ser um LINK, não um texto pedindo que ela
+        // descubra sozinha para onde ir.
+        setContaExistente(true);
       } else if (res.error === "validation_error") {
         setServerError("Dados inválidos. Confira os campos.");
       } else {
@@ -73,6 +86,34 @@ export function SignupForm({ convite }: { convite?: ConviteDoSignup }) {
       }
     });
   };
+
+  // Conta já existe: o formulário SAI da tela. Deixá-lo ali convida a tentar
+  // de novo, e tentar de novo dá exatamente no mesmo lugar.
+  if (contaExistente) {
+    const voltarAoConvite = convite
+      ? `/login?next=${encodeURIComponent(`/team/accept-invite/${convite.token}`)}`
+      : "/login";
+    return (
+      <div className="space-y-3 rounded-md border bg-muted/40 px-4 py-6 text-center" role="status">
+        <p className="text-sm font-medium">Você já tem uma conta</p>
+        <p className="text-sm text-muted-foreground">
+          O e-mail <strong>{convite?.email}</strong> já está cadastrado. Entre com sua senha para
+          aceitar o convite — não é preciso criar outra conta.
+        </p>
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <a
+            href={voltarAoConvite}
+            className="inline-block rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+          >
+            Entrar e aceitar
+          </a>
+          <a href="/login/forgot" className="text-sm underline underline-offset-4">
+            Esqueci minha senha
+          </a>
+        </div>
+      </div>
+    );
+  }
 
   if (sentTo) {
     return (
@@ -90,7 +131,21 @@ export function SignupForm({ convite }: { convite?: ConviteDoSignup }) {
   }
 
   return (
-    <form method="post" onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4" noValidate>
+      <div className="space-y-1.5">
+        <Label htmlFor="full_name">Nome completo</Label>
+        <Input
+          id="full_name"
+          type="text"
+          autoComplete="name"
+          autoFocus
+          aria-invalid={errors.full_name ? true : undefined}
+          {...register("full_name")}
+        />
+        {errors.full_name && (
+          <p className="text-xs text-destructive">{errors.full_name.message}</p>
+        )}
+      </div>
       {!convite && (
       <div className="space-y-1.5">
         <Label htmlFor="org_name">Nome da empresa</Label>
@@ -98,7 +153,6 @@ export function SignupForm({ convite }: { convite?: ConviteDoSignup }) {
           id="org_name"
           type="text"
           autoComplete="organization"
-          autoFocus
           aria-invalid={errors.org_name ? true : undefined}
           {...register("org_name")}
         />

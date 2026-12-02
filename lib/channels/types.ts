@@ -6,6 +6,7 @@
 import type { SendMessageInput } from "@/lib/schemas";
 import type { FetchedMedia } from "@/lib/messaging/media/types";
 import type { OutboundMedia } from "@/lib/waha/media-send";
+import type { AgendaDoCanal } from "./agenda";
 
 export type { OutboundMedia };
 
@@ -61,6 +62,20 @@ export interface RecipientInput {
    * `waIdentity.startsWith("lid:")` — justo o caso que a regra protege.
    */
   waLid?: string | null | undefined;
+  /**
+   * `contacts.wa_bsuid` (0198): o BSUID da Meta, para contato que ela identifica SÓ por ele
+   * (telefone omitido). Opcional: só o canal oficial o usa, e só quando não há telefone.
+   */
+  waBsuid?: string | null | undefined;
+  /**
+   * Nome/ref da sessão no provider (`resolveSessionRef`). OPCIONAL porque só
+   * o WAHA precisa — é o que permite perguntar ao `check-exists` qual é o
+   * chatId REAL de um telefone antes de montar `@c.us` às cegas (achado ao
+   * vivo: nono dígito brasileiro causando envio para endereço que não é
+   * ninguém — ver `lib/waha/send.ts`). Sem ele, cai no formato ingênuo, que
+   * era o único comportamento antes desta checagem existir.
+   */
+  sessionRef?: string | null | undefined;
 }
 
 export interface OutboundEnvelope {
@@ -102,8 +117,16 @@ export interface OutboundEnvelope {
  */
 export interface ChannelAdapter {
   provider: ChannelProvider;
-  /** null = não há endereço possível para este contato neste canal. */
-  resolveRecipient(input: RecipientInput): string | null;
+  /**
+   * null = não há endereço possível para este contato neste canal.
+   *
+   * Assíncrono porque o WAHA pode precisar de um round trip real
+   * (`check-exists`) para resolver o chatId correto — não é mais uma
+   * tradução de formato pura para quem tem telefone sujeito ao nono dígito
+   * brasileiro. Os outros dois adapters continuam síncronos por dentro; só a
+   * assinatura do contrato mudou.
+   */
+  resolveRecipient(input: RecipientInput): Promise<string | null>;
   /**
    * O canal tem credencial para enviar? Perguntado ANTES de `send` porque
    * `{externalId: null}` colapsa "não tentei" com "tentei e a resposta não
@@ -200,6 +223,23 @@ export interface ChannelAdapter {
   checkHealth?(input: { sessionRef: string }): Promise<ChannelHealth>;
 
   /**
+   * A agenda que o próprio canal guarda para o número: quem está salvo no
+   * celular e quem só conversou — independente de o CRM ter visto conversa.
+   *
+   * Existe para a exportação "tudo que o número conhece". O CRM só enxerga o
+   * contato que escreveu depois de conectar; o histórico e a agenda ficam no
+   * transporte, e só ele sabe ler.
+   *
+   * OPCIONAL: o canal oficial não entrega lista de contatos a quem usa a API, e
+   * quem chama testa a presença em vez de perguntar QUAL provider é. Lança
+   * `AgendaIndisponivelError` quando o canal TEM agenda mas este número ainda
+   * não a guarda (estado do número, não falha) — a tela explica o que fazer.
+   *
+   * Nada é gravado: o retorno vive na memória da requisição.
+   */
+  listAddressBook?(input: { sessionRef: string }): Promise<AgendaDoCanal>;
+
+  /**
    * Envia uma DEFINIÇÃO APROVADA — o único caminho de volta quando a janela de
    * 24h fechou.
    *
@@ -251,7 +291,16 @@ export interface ChannelAdapter {
     language: string;
     /** Valores dos `{{n}}`, na ordem em que a definição os declara. */
     values: Record<string, string>;
-  }): Promise<{ externalId: string | null }>;
+  }): Promise<{
+    externalId: string | null;
+    /**
+     * A mídia do cabeçalho, quando o template tem um. OPCIONAL: um adapter
+     * que ainda não sabe extrair essa informação simplesmente não a devolve
+     * — quem persiste a mensagem trata ausência como "sem mídia pra guardar",
+     * nunca como erro.
+     */
+    headerMedia?: { kind: "image" | "video" | "document"; url: string } | null;
+  }>;
 }
 
 /** O que o transporte respondeu quando perguntamos se está de pé. */
@@ -262,6 +311,11 @@ export interface ChannelHealth {
   status: string | null;
   /** Detalhe do erro, para o corpo do aviso. Nunca credencial. */
   detail: string | null;
+  /**
+   * Qualidade e limite do número segundo a plataforma, quando o transporte informa
+   * (vocabulário da plataforma: GREEN/YELLOW/RED, TIER_250/TIER_1K…). Ausente = não informa.
+   */
+  qualidade?: { nota: string | null; limite: string | null };
 }
 
 /** Definição aprovada, na forma NEUTRA — sem o vocabulário de nenhum provider. */
@@ -297,6 +351,8 @@ export interface ChannelTemplateOps {
   update(input: {
     sessionRef: string;
     name: string;
+    /** O mesmo nome pode existir em mais de um idioma; sem isto a edição pega o primeiro que achar. */
+    language?: string;
     patch: Partial<Pick<ChannelTemplateDraft, "components" | "category">>;
   }): Promise<ChannelTemplate>;
   remove(input: { sessionRef: string; name: string; language?: string }): Promise<void>;

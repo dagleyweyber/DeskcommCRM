@@ -188,24 +188,54 @@ const PARES: Array<{
     simbolo: "FollowupEnrollmentStatus",
   },
   {
-    tabela: "ai_budgets",
-    coluna: "enforcement_mode",
-    // lib/agent-engine/edge/llm/orcamento.ts → ModoDeOrcamento.
-    //
-    // Nasce com um erro de classificação já cometido: a 0159 e o MANIFEST
-    // declararam `ai_budgets_enforcement_mode_check` como "cross-coluna / de
-    // domínio, não de vocabulário", e por isso a coluna ficou de fora daqui. É
-    // falso — `check (enforcement_mode in ('off','avisar','bloquear'))` é
-    // vocabulário puro de conjunto, e o par em TypeScript não só existe como
-    // roda no caminho quente (é ele que decide se a IA responde).
-    //
-    // A OUTRA constraint da mesma coluna, `ai_budgets_bloquear_precisa_de_teto`
-    // (`enforcement_mode <> 'bloquear' or monthly_limit_cents >= 100`), essa sim
-    // é cross-coluna: `literaisSeDefine` a recusa por não casar
-    // `col = ANY (ARRAY[...])`, então continua havendo UMA definidora só e o
-    // extrator não precisa escolher.
-    arquivo: "lib/agent-engine/edge/llm/orcamento.ts",
-    simbolo: "ModoDeOrcamento",
+    tabela: "crm_tasks",
+    coluna: "priority",
+    // lib/tarefas/tipos.ts → PRIORIDADES_DA_TAREFA (tupla `as const` — o Zod da
+    // rota usa `z.enum(PRIORIDADES_DA_TAREFA)` direto, então o array É a fonte
+    // única; um `type` ao lado seria a terceira lista).
+    arquivo: "lib/tarefas/tipos.ts",
+    simbolo: "PRIORIDADES_DA_TAREFA",
+  },
+  {
+    tabela: "crm_tasks",
+    coluna: "status",
+    // lib/tarefas/tipos.ts → SITUACOES_DA_TAREFA (tupla `as const`, mesmo motivo).
+    arquivo: "lib/tarefas/tipos.ts",
+    simbolo: "SITUACOES_DA_TAREFA",
+  },
+  {
+    tabela: "crm_stages",
+    coluna: "meta_capi_event_name",
+    // lib/meta-ads/stage-event-vocabulary.ts → EVENTOS_META_CAPI_DE_ETAPA
+    // (tupla `as const` — o Zod da rota de etapas usa `z.enum(...)` direto
+    // dela, mesmo motivo das tarefas acima). `null` é "etapa não dispara
+    // nada", não um valor do CHECK — por isso não entra na lista.
+    arquivo: "lib/meta-ads/stage-event-vocabulary.ts",
+    simbolo: "EVENTOS_META_CAPI_DE_ETAPA",
+  },
+  {
+    tabela: "whatsapp_campaigns",
+    coluna: "velocidade",
+    // lib/campaigns/velocidade.ts → VELOCIDADES_DA_CAMPANHA (tupla `as const`; o Zod da rota
+    // de campanhas usa `z.enum(...)` direto dela). Nasce com a migration 0217.
+    arquivo: "lib/campaigns/velocidade.ts",
+    simbolo: "VELOCIDADES_DA_CAMPANHA",
+  },
+  {
+    tabela: "whatsapp_campaigns",
+    coluna: "pausa_motivo",
+    // lib/campaigns/motivos-de-pausa.ts → MOTIVOS_DE_PAUSA (tupla `as const`; os freios e a rota de
+    // pausa gravam daqui, e a tela lê o texto de cada um). Nasce com a migration 0218.
+    arquivo: "lib/campaigns/motivos-de-pausa.ts",
+    simbolo: "MOTIVOS_DE_PAUSA",
+  },
+  {
+    tabela: "whatsapp_template_automation_sends",
+    coluna: "status",
+    // lib/automations/estados-do-envio.ts → ESTADOS_DO_ENVIO (tupla `as const`; o despachante
+    // grava a reserva 'sending' e o desfecho daqui). 'skipped' nasce na 0220, 'sending' na 0221.
+    arquivo: "lib/automations/estados-do-envio.ts",
+    simbolo: "ESTADOS_DO_ENVIO",
   },
 ];
 
@@ -334,29 +364,34 @@ function literaisDoUnionType(arquivo: string, simbolo: string): string[] {
   //
   // A versão anterior recortava `type X =([^;]*);` do fonte CRU e só então
   // limpava comentários. Como `[^;]*` para no primeiro ponto e vírgula, um `;`
-  // escrito dentro de um comentário NO MEIO do union truncava a lista — e os
-  // membros abaixo dele sumiam sem que nada estourasse.
-  //
-  // Não é hipotético: aconteceu com `InboxKind`, num comentário que explicava a
-  // diferença entre dois kinds — "um relata que algo ACONTECEU e a IA segue; o
-  // outro, que ela parou". A extração parou em `segue`, devolveu 19 dos 21
-  // membros, e o par reprovou dizendo que o TypeScript não declarava
-  // `budget_warning` nem `other`. Os dois estavam lá, seis linhas abaixo.
-  //
-  // O modo de falha é o pior possível para um gate: ele acusa o CÓDIGO por um
-  // defeito do INSTRUMENTO, com uma mensagem convincente, e manda o próximo
-  // consertar o que estava certo. A guarda de "zero literais" logo abaixo não
-  // pega este caso — a lista truncada não é vazia.
-  //
-  // Prosa em português tem ponto e vírgula. O extrator é que não podia depender
-  // de a prosa não ter.
+  // escrito dentro de um comentário NO MEIO do union truncaria a lista — e os
+  // membros abaixo dele sumiriam sem que nada estourasse. O modo de falha é o
+  // pior possível para um gate: ele acusaria o CÓDIGO por um defeito do
+  // INSTRUMENTO, com mensagem convincente. Prosa em português tem ponto e
+  // vírgula; o extrator é que não podia depender de a prosa não ter.
   const semComentarios = fonte.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
-  const decl = new RegExp(`type\\s+${simbolo}\\s*=([^;]*);`, "s").exec(semComentarios);
+
+  // DUAS FORMAS, e as duas são vocabulário legítimo neste repo:
+  //
+  //   type X = "a" | "b";                 ← union puro
+  //   const X = ["a", "b"] as const;      ← tupla congelada
+  //
+  // A segunda existe porque o Zod precisa do ARRAY em runtime (`z.enum(X)`), e
+  // escrever o union ao lado seria a terceira lista — exatamente o que este
+  // invariante existe para proibir (ver `lib/tarefas/tipos.ts`,
+  // `PRIORIDADES_DA_TAREFA`/`SITUACOES_DA_TAREFA`). As duas formas caem no
+  // MESMO caminho de comparação abaixo.
+  const decl =
+    new RegExp(`type\\s+${simbolo}\\s*=([^;]*);`, "s").exec(semComentarios) ??
+    new RegExp(`const\\s+${simbolo}\\s*=\\s*(\\[[^\\]]*\\])\\s*as\\s+const`, "s").exec(
+      semComentarios,
+    );
   if (!decl) {
     throw new Error(
-      `extrator de vocabulário: não achei \`type ${simbolo} = ...;\` em ${arquivo}. ` +
-        `Se o tipo virou \`const ... as const\` ou mudou de nome, ENSINE O EXTRATOR — ` +
-        `deixar isto falhar em silêncio devolveria lista vazia e o par passaria sem ler nada.`,
+      `extrator de vocabulário: não achei \`type ${simbolo} = ...;\` nem ` +
+        `\`const ${simbolo} = [...] as const\` em ${arquivo}. Se o símbolo mudou de nome ou ` +
+        `de forma, ENSINE O EXTRATOR — deixar isto falhar em silêncio devolveria lista vazia ` +
+        `e o par passaria sem ler nada.`,
     );
   }
 

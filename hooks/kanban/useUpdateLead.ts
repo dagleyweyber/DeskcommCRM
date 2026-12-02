@@ -8,6 +8,7 @@ import type { UpdateLeadInput } from "@/lib/schemas/leads";
 
 interface WinArgs {
   leadId: string;
+  valueCents: number;
 }
 interface LoseArgs {
   leadId: string;
@@ -17,9 +18,11 @@ interface LoseArgs {
 export function useWinLead(pipelineId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async ({ leadId }: WinArgs) => {
+    mutationFn: async ({ leadId, valueCents }: WinArgs) => {
       marcarEcoLocal(leadId);
-      return apiClient.post<{ data: Lead }>(`/api/v1/leads/${leadId}/win`, {});
+      return apiClient.post<{ data: Lead }>(`/api/v1/leads/${leadId}/win`, {
+        value_cents: valueCents,
+      });
     },
     onError: showApiError,
     onSettled: (_data, _err, { leadId }) => {
@@ -37,6 +40,25 @@ export function useLoseLead(pipelineId: string) {
       return apiClient.post<{ data: Lead }>(`/api/v1/leads/${leadId}/lose`, {
         lost_reason: lostReason,
       });
+    },
+    onError: showApiError,
+    onSettled: (_data, _err, { leadId }) => {
+      liberarEcoLocal(leadId);
+      qc.invalidateQueries({ queryKey: ["board", pipelineId] });
+    },
+  });
+}
+
+interface MarkExistingCustomerArgs {
+  leadId: string;
+}
+
+export function useMarkExistingCustomer(pipelineId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ leadId }: MarkExistingCustomerArgs) => {
+      marcarEcoLocal(leadId);
+      return apiClient.post<{ data: Lead }>(`/api/v1/leads/${leadId}/mark-existing-customer`, {});
     },
     onError: showApiError,
     onSettled: (_data, _err, { leadId }) => {

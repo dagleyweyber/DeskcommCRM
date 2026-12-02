@@ -64,8 +64,7 @@ vi.mock("@/lib/agent-engine/edge/llm/credentials", () => ({
     defaultModel: "gpt-5",
     params: {},
     enabledModels: [],
-    orcamento: { modo: "off", tetoCents: 0, efetivoEm: null, limiarPct: 80 },
-    orcamentoIndisponivelPorque: null,
+    monthlyBudgetCents: null,
   })),
 }));
 

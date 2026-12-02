@@ -10,6 +10,67 @@
  */
 import { classificarFalhaDeAlcance, explicarFalhaDeAlcance } from "@/lib/net/alcance";
 
+/**
+ * Nenhuma chamada deste cliente tinha timeout — achado revisando capacidade
+ * antes de escalar pra mais clínicas: um WAHA travado (ou uma chamada presa
+ * esperando o WhatsApp) ocupava uma das vagas de concorrência do worker
+ * (`QUEUE_MAX_CONCURRENCY`) INDEFINIDAMENTE, já que nada aqui jamais desistia
+ * sozinho. 15s é generoso pro tráfego normal (rede interna do compose, não
+ * internet) e ainda limita o estrago de uma chamada presa — mesmo padrão já
+ * usado em `lib/automation/actions/call-webhook.ts`.
+ */
+const WAHA_TIMEOUT_MS = 15_000;
+/** Leitura de uma página da agenda/chats: a resposta carrega milhares de itens, 15s é pouco. */
+const WAHA_LEITURA_EM_LOTE_TIMEOUT_MS = 45_000;
+
+/**
+ * Configuração com que TODA sessão nasce.
+ *
+ * Sem `store`, o WAHA não guarda a agenda nem a lista de conversas — só repassa
+ * as mensagens que chegam —, e `/contacts/all` e `/chats/overview` respondem 400
+ * (medido em produção: as 12 sessões existentes foram criadas com `config: {}`).
+ * `fullSync` pede ao WhatsApp o histórico e a agenda COMPLETOS, e isso só
+ * acontece no PAREAMENTO: ligar depois não recupera o passado, só passa a
+ * guardar o que chegar dali em diante.
+ *
+ * O armazenamento fica no WAHA, não no CRM. O CRM lê sob demanda e descarta.
+ */
+export const CONFIG_DE_SESSAO = {
+  noweb: { store: { enabled: true, fullSync: true } },
+} as const;
+
+/** O WAHA recusou a leitura porque a sessão foi criada sem o armazenamento ligado. */
+export class WahaStoreDesligadoError extends Error {
+  constructor() {
+    super("waha_store_disabled");
+    this.name = "WahaStoreDesligadoError";
+  }
+}
+
+/** Contato como o WAHA o devolve (campos que o CRM usa; o resto é ignorado). */
+export interface WahaContatoCru {
+  id?: string;
+  name?: string | null;
+  pushname?: string | null;
+  isMyContact?: boolean | null;
+  isGroup?: boolean | null;
+}
+
+/** Item de `/chats/overview`. */
+export interface WahaChatCru {
+  id?: string;
+  name?: string | null;
+}
+
+export interface OpcoesDeInicio {
+  /**
+   * Sessão que JÁ existe: reaplica a configuração antes de iniciar. Sem isto o
+   * `create` devolve 422 e a configuração nova é ignorada em silêncio — que é
+   * exatamente o que impediria o armazenamento de ligar num número reconectado.
+   */
+  reaplicarConfig?: boolean;
+}
+
 export class WahaClient {
   constructor(
     private readonly baseUrl: string,
@@ -20,18 +81,36 @@ export class WahaClient {
    * Idempotent: ensures session exists, then starts it.
    * WAHA Plus split the API:
    *   POST /api/sessions               → create (422 if exists)
+   *   PUT  /api/sessions/{name}        → update config (só com `reaplicarConfig`)
    *   POST /api/sessions/{name}/start  → start (422 if already starting/working)
    */
-  async startSession(name: string): Promise<{ qr?: string; status: string }> {
+  async startSession(
+    name: string,
+    opcoes: OpcoesDeInicio = {},
+  ): Promise<{ qr?: string; status: string }> {
     // 1) Create session (ignore 422/409 = already exists)
     const createRes = await fetch(`${this.baseUrl}/api/sessions`, {
       method: "POST",
       headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
-      body: JSON.stringify({ name, config: {} }),
+      body: JSON.stringify({ name, config: CONFIG_DE_SESSAO }),
+      signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
     });
     if (!createRes.ok && createRes.status !== 422 && createRes.status !== 409) {
       const body = await createRes.text().catch(() => "");
       throw new Error(`waha_create_${createRes.status}: ${body.slice(0, 200)}`);
+    }
+
+    if (opcoes.reaplicarConfig && (createRes.status === 422 || createRes.status === 409)) {
+      const updateRes = await fetch(`${this.baseUrl}/api/sessions/${encodeURIComponent(name)}`, {
+        method: "PUT",
+        headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
+        body: JSON.stringify({ name, config: CONFIG_DE_SESSAO }),
+        signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
+      });
+      if (!updateRes.ok) {
+        const body = await updateRes.text().catch(() => "");
+        throw new Error(`waha_update_${updateRes.status}: ${body.slice(0, 200)}`);
+      }
     }
 
     // 2) Start session
@@ -41,6 +120,7 @@ export class WahaClient {
         method: "POST",
         headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({}),
+        signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
       },
     );
     if (!startRes.ok && startRes.status !== 422 && startRes.status !== 409) {
@@ -65,6 +145,7 @@ export class WahaClient {
         method: "POST",
         headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({}),
+        signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
       },
     );
     if (!res.ok && ![404, 422, 409].includes(res.status)) {
@@ -93,6 +174,7 @@ export class WahaClient {
         method: "POST",
         headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({}),
+        signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
       },
     );
     if (!res.ok && ![404, 422, 409].includes(res.status)) {
@@ -111,6 +193,7 @@ export class WahaClient {
       {
         method: "DELETE",
         headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
       },
     );
     if (!res.ok && ![404, 422, 409].includes(res.status)) {
@@ -122,6 +205,7 @@ export class WahaClient {
   async getSessionQr(name: string): Promise<{ qr?: string; status: string }> {
     const res = await fetch(`${this.baseUrl}/api/sessions/${encodeURIComponent(name)}`, {
       headers: { "X-Api-Key": this.apiKey },
+      signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`waha_${res.status}`);
     return (await res.json()) as { qr?: string; status: string };
@@ -144,7 +228,7 @@ export class WahaClient {
       const res = await fetch(
         `${this.baseUrl}/api/contacts/profile-picture` +
           `?session=${encodeURIComponent(session)}&contactId=${encodeURIComponent(chatId)}`,
-        { headers: { "X-Api-Key": this.apiKey } },
+        { headers: { "X-Api-Key": this.apiKey }, signal: AbortSignal.timeout(WAHA_TIMEOUT_MS) },
       );
       if (!res.ok) return null;
       const body = (await res.json()) as { profilePictureURL?: string | null };
@@ -173,7 +257,7 @@ export class WahaClient {
     try {
       const res = await fetch(
         `${this.baseUrl}/api/${encodeURIComponent(session)}/lids/${encodeURIComponent(lid)}`,
-        { headers: { "X-Api-Key": this.apiKey } },
+        { headers: { "X-Api-Key": this.apiKey }, signal: AbortSignal.timeout(WAHA_TIMEOUT_MS) },
       );
       if (!res.ok) return null;
       const body = (await res.json()) as { pn?: string | null };
@@ -188,6 +272,79 @@ export class WahaClient {
     }
   }
 
+  /**
+   * O chatId REAL de um telefone, segundo o próprio WhatsApp — não o que dá
+   * para montar às cegas com `${dígitos}@c.us`.
+   *
+   * Existe por causa do nono dígito brasileiro: achado ao vivo (Ads Pro
+   * Company) — um envio para o número de 9 dígitos saiu sem erro nenhum,
+   * ganhou um id de mensagem do WAHA, e nunca foi confirmado pelo WhatsApp
+   * (`ack` preso em 0 para sempre, nenhum webhook `message.ack` chegou)
+   * porque a conta real daquele número é indexada pelo formato de 8 dígitos
+   * — `check-exists` devolve o `chatId` CANÔNICO, que pode vir diferente do
+   * que foi perguntado.
+   *
+   * NÃO lança quando não existe ou a chamada falha: "este número não tem
+   * WhatsApp" é desfecho NORMAL (contato errado, número errado), não erro —
+   * quem chama decide o que fazer (tipicamente, cair no formato ingênuo).
+   */
+  async checkExists(session: string, phoneDigits: string): Promise<string | null> {
+    try {
+      const res = await fetch(
+        `${this.baseUrl}/api/contacts/check-exists` +
+          `?session=${encodeURIComponent(session)}&phone=${encodeURIComponent(phoneDigits)}`,
+        { headers: { "X-Api-Key": this.apiKey }, signal: AbortSignal.timeout(WAHA_TIMEOUT_MS) },
+      );
+      if (!res.ok) return null;
+      const body = (await res.json()) as { numberExists?: boolean; chatId?: string };
+      return body.numberExists && body.chatId ? body.chatId : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Uma página da agenda que o WAHA guarda para a sessão.
+   *
+   * Lança `WahaStoreDesligadoError` quando a sessão foi criada sem o
+   * armazenamento (400 citando o `store`) — é um estado do número, não uma
+   * falha: quem chama explica ao usuário que é preciso reconectar.
+   */
+  async listContacts(
+    session: string,
+    pagina: { limit: number; offset: number },
+  ): Promise<WahaContatoCru[]> {
+    return this.lerEmLote(
+      `/api/contacts/all?session=${encodeURIComponent(session)}` +
+        `&limit=${pagina.limit}&offset=${pagina.offset}`,
+    );
+  }
+
+  /** Uma página das conversas que o WAHA conhece (traz também quem NÃO está salvo na agenda). */
+  async listChatsOverview(
+    session: string,
+    pagina: { limit: number; offset: number },
+  ): Promise<WahaChatCru[]> {
+    return this.lerEmLote(
+      `/api/${encodeURIComponent(session)}/chats/overview` +
+        `?limit=${pagina.limit}&offset=${pagina.offset}`,
+    );
+  }
+
+  private async lerEmLote<T>(caminho: string): Promise<T[]> {
+    const res = await fetch(`${this.baseUrl}${caminho}`, {
+      headers: { "X-Api-Key": this.apiKey },
+      signal: AbortSignal.timeout(WAHA_LEITURA_EM_LOTE_TIMEOUT_MS),
+    });
+    if (!res.ok) {
+      const corpo = await res.text().catch(() => "");
+      if (res.status === 400 && /store/i.test(corpo)) throw new WahaStoreDesligadoError();
+      throw new Error(`waha_${res.status}: ${corpo.slice(0, 200)}`);
+    }
+    const json: unknown = await res.json();
+    return Array.isArray(json) ? (json as T[]) : [];
+  }
+
   async sendMessage(session: string, chatId: string, text: string): Promise<unknown> {
     const res = await fetch(`${this.baseUrl}/api/sendText`, {
       method: "POST",
@@ -196,6 +353,7 @@ export class WahaClient {
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ session, chatId, text }),
+      signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
     });
     if (!res.ok) throw new Error(`waha_${res.status}`);
     return res.json();
@@ -210,6 +368,7 @@ export class WahaClient {
       method: "POST",
       headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
       body: JSON.stringify({ session, chatId, ...plan.payload }),
+      signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
     });
     if (!res.ok) {
       const body = await res.text().catch(() => "");

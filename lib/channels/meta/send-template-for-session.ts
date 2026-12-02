@@ -15,10 +15,24 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { resolveMetaCreds } from "./credentials";
+import type { HeaderMedia } from "./build-components";
 import { sendTemplate } from "./send-template";
 
 export interface SendTemplateForSessionInput {
   organizationId: string;
+  /**
+   * `channel_sessions.meta_phone_number_id` desta conexão — chave que
+   * `resolveMetaCreds` usa pra achar o token da SESSÃO antes de cair no env.
+   * Achado ao vivo (campanha em massa): esta função lia `META_PHONE_NUMBER_ID`
+   * e `META_SYSTEM_USER_TOKEN` direto do `process.env`, sem essa credencial
+   * setada em NENHUMA instalação desta VPS — todo template mandado pra um
+   * cliente de verdade (campanha, follow-up do agente, `JanelaFechadaAviso`
+   * quando o adapter não implementa `sendTemplate` próprio) saía com
+   * `phoneNumberId`/`token` vazios, e a Meta devolvia `100: Unsupported post
+   * request` porque a URL nascia sem o segmento do número.
+   */
+  phoneNumberId: string;
   /** Destinatário em dígitos E.164, já resolvido pelo adapter. */
   to: string;
   name: string;
@@ -27,9 +41,14 @@ export interface SendTemplateForSessionInput {
 }
 
 /**
- * Devolve o `external_id` do envio. **Lança** em qualquer desfecho que não seja
- * sucesso — o handler já tem `catch` que grava `failed` com o motivo, e inventar um
- * segundo caminho de erro aqui duplicaria a tradução.
+ * Devolve o `external_id` do envio, e a mídia do cabeçalho quando o slot é
+ * imagem/vídeo/documento — quem persiste a mensagem precisa disso pra
+ * guardar o que foi realmente enviado (sem isto o envio funciona igual, mas
+ * a conversa no inbox nunca mostra a mídia de volta).
+ *
+ * **Lança** em qualquer desfecho que não seja sucesso — o handler já tem
+ * `catch` que grava `failed` com o motivo, e inventar um segundo caminho de
+ * erro aqui duplicaria a tradução.
  *
  * As mensagens carregam o motivo real (contrato obsoleto, valor faltando, recusa da
  * plataforma) porque é isso que o operador lê em `error_message`.
@@ -37,25 +56,46 @@ export interface SendTemplateForSessionInput {
 export async function sendTemplateForSession(
   db: SupabaseClient,
   input: SendTemplateForSessionInput,
-): Promise<string | null> {
+): Promise<{ externalId: string | null; headerMedia: HeaderMedia | null }> {
   if (!input.name || !input.language) {
     throw new Error("template_incompleto: nome e idioma são obrigatórios em type=template");
   }
 
-  const { data: linha, error } = await db
+  // O modelo pertence à CONTA (WABA) do número que envia, não à organização. Com dois
+  // números oficiais na mesma org (Recepção e Comercial, cada um com a sua conta), o
+  // mesmo nome existe nos dois espelhos e a busca só por org achava duas linhas —
+  // `maybeSingle` falhava e a campanha inteira caía com `template_lookup_failed`
+  // (B'Laser Parnamirim, 2026-11-21). Sem sessão gravada (instalação só com env, um
+  // número só), não há WABA para filtrar e a busca por org continua valendo.
+  const { data: dona } = await db
+    .from("channel_sessions")
+    .select("meta_waba_id")
+    .eq("organization_id", input.organizationId)
+    .eq("meta_phone_number_id", input.phoneNumberId)
+    .is("archived_at", null)
+    .maybeSingle();
+  const wabaId = (dona as { meta_waba_id?: string | null } | null)?.meta_waba_id ?? null;
+
+  let consulta = db
     .from("meta_templates")
     .select("name, language, status, contract_hash, components")
     .eq("organization_id", input.organizationId)
     .eq("name", input.name)
-    .eq("language", input.language)
-    .maybeSingle();
+    .eq("language", input.language);
+  if (wabaId) consulta = consulta.eq("waba_id", wabaId);
+  const { data: linha, error } = await consulta.maybeSingle();
 
   if (error) throw new Error(`template_lookup_failed: ${error.message}`);
 
+  // Sessão primeiro, env como fallback — o mesmo resolvedor que o resto do
+  // canal oficial já usa (`resolveMetaCreds`), nunca o `process.env` cru.
+  const creds = await resolveMetaCreds(db, input.phoneNumberId);
+  if (!creds) throw new Error("meta_not_configured: nenhuma credencial para esta conexão");
+
   const resultado = await sendTemplate({
-    phoneNumberId: process.env.META_PHONE_NUMBER_ID ?? "",
-    token: process.env.META_SYSTEM_USER_TOKEN ?? "",
-    graphVersion: process.env.META_GRAPH_VERSION ?? "v22.0",
+    phoneNumberId: creds.phoneNumberId,
+    token: creds.token,
+    graphVersion: creds.graphVersion,
     to: input.to,
     binding: {
       name: input.name,
@@ -76,7 +116,9 @@ export async function sendTemplateForSession(
       : null,
   });
 
-  if (resultado.sent) return resultado.externalId;
+  if (resultado.sent) {
+    return { externalId: resultado.externalId, headerMedia: resultado.headerMedia ?? null };
+  }
 
   switch (resultado.reason) {
     case "missing":

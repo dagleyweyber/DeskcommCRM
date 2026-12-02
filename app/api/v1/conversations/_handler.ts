@@ -110,6 +110,23 @@ export async function listConversationsHandler(
   if (q.channel_session_id) query = query.eq("channel_session_id", q.channel_session_id);
   if (q.tag) query = query.contains("tags", [q.tag]); // tags @> array[tag] (GIN)
 
+  // Aba "IA": não é coluna de `conversations` — os dois motores de resposta
+  // não convergem em nenhum campo de estado comum (ver cabeçalho da
+  // migration 0177). `.in("id", [])` devolve lista vazia corretamente
+  // quando a função não acha nada, em vez de cair pro "sem filtro" que um
+  // array vazio provocaria num `.in()` direto.
+  if (q.ai_ativa) {
+    const { data: ativas, error: ativasErr } = await supabase.rpc(
+      "fn_conversas_ia_ativa" as never,
+      { p_organization_id: ctx.organization_id } as never,
+    );
+    if (ativasErr) {
+      throw new ApiError(500, "internal_error", undefined, ctx.requestId, ativasErr.message);
+    }
+    const ids = ((ativas ?? []) as Array<{ conversation_id: string }>).map((r) => r.conversation_id);
+    query = query.in("id", ids.length > 0 ? ids : ["00000000-0000-0000-0000-000000000000"]);
+  }
+
   if (q.assigned_to === "me") {
     if (ctx.actor.type !== "user") {
       throw new ApiError(
@@ -128,8 +145,26 @@ export async function listConversationsHandler(
   }
 
   if (q.search) {
+    // Busca por nome/telefone do contato OU texto da última mensagem. Antes só
+    // olhava a prévia, então procurar por nome de paciente nunca achava nada.
     const s = q.search.trim().replace(/[%_]/g, (m) => `\\${m}`);
-    query = query.ilike("last_message_preview", `%${s}%`);
+    // `,` `(` `)` quebram a sintaxe do `.or()` do PostgREST — viram espaço.
+    const sOr = s.replace(/[,()"]/g, " ");
+    const digitos = q.search.replace(/\D/g, "");
+    const filtrosContato = [`display_name.ilike.%${sOr}%`, `name.ilike.%${sOr}%`];
+    if (digitos.length >= 3) filtrosContato.push(`phone_number.ilike.%${digitos}%`);
+    const { data: contatos, error: contatosErr } = await supabase
+      .from("contacts")
+      .select("id")
+      .eq("organization_id", ctx.organization_id)
+      .or(filtrosContato.join(","))
+      .limit(500);
+    if (contatosErr) {
+      throw new ApiError(500, "internal_error", undefined, ctx.requestId, contatosErr.message);
+    }
+    const idsContato = ((contatos ?? []) as Array<{ id: string }>).map((c) => c.id);
+    const porPrevia = `last_message_preview.ilike.%${sOr}%`;
+    query = idsContato.length > 0 ? query.or(`${porPrevia},contact_id.in.(${idsContato.join(",")})`) : query.or(porPrevia);
   }
 
   if (q.cursor) {

@@ -2,6 +2,12 @@
  * Domain types for Contacts (EPIC-05).
  * Mirror the verified `contacts` schema (see CLAUDE.md / Spec 05).
  */
+/** Uma tag usada nos contatos da organização e quantos a têm (GET /api/v1/contacts/tags). */
+export interface TagDosContatos {
+  tag: string;
+  total: number;
+}
+
 export interface Contact {
   id: string;
   organization_id: string;
@@ -25,6 +31,12 @@ export interface Contact {
   created_at: string;
   updated_at: string;
   last_activity_at: string | null;
+  /**
+   * "Cliente já existente" (migration 0164) — `null` até a 1ª venda `won`
+   * (automático) ou até alguém reconhecer manualmente (`marcar-cliente-
+   * existente.ts`). O próprio valor responde "é cliente?" e "desde quando?".
+   */
+  became_customer_at: string | null;
 }
 
 /**
