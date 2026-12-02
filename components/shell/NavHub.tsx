@@ -8,6 +8,8 @@ interface NavHubProps {
   group: NavGroupId;
   isPlatformAdmin: boolean;
   role: Role | null;
+  /** Módulos contratados ativos da org (ADR-0003). Ausente = nenhum. */
+  modules?: readonly string[];
   title: string;
   subtitle: string;
 }
@@ -38,8 +40,15 @@ function slug(texto: string): string {
     .replace(/^-|-$/g, "");
 }
 
-export function NavHub({ group, isPlatformAdmin, role, title, subtitle }: NavHubProps) {
-  const secoes = hubSections(group, isPlatformAdmin, role);
+export function NavHub({
+  group,
+  isPlatformAdmin,
+  role,
+  modules = [],
+  title,
+  subtitle,
+}: NavHubProps) {
+  const secoes = hubSections(group, isPlatformAdmin, role, modules);
 
   return (
     <div className="flex h-full flex-col gap-8 p-6">

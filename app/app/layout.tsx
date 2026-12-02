@@ -17,6 +17,7 @@ import {
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
+import { modulosAtivosDaOrg } from "@/lib/clinica/modulos/server";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await loadAuthUser();
@@ -39,7 +40,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     // Fonte confiável (admin client, org do cookie validado) — nunca do body.
     const mode = (orgRow?.settings as { visibility_mode?: VisibilityMode } | null)
       ?.visibility_mode;
-    activeOrg = { ...activeOrg, visibility_mode: mode ?? DEFAULT_VISIBILITY_MODE };
+    // ADR-0003: módulos contratados, para a navegação. Falha fechada (lista
+    // vazia) — org sem módulo segue exatamente como antes.
+    const modules = await modulosAtivosDaOrg(activeOrg.orgId);
+    activeOrg = { ...activeOrg, visibility_mode: mode ?? DEFAULT_VISIBILITY_MODE, modules };
   }
 
   // A conexão caiu? A consulta mora no seam (`lib/channels/health`), não aqui:

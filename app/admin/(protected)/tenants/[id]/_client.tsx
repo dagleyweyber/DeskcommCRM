@@ -3,6 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useTenantDetail } from "@/hooks/useTenantDetail";
 import { TenantOverview } from "@/components/admin/tenants/TenantOverview";
 import { TenantActions } from "@/components/admin/tenants/TenantActions";
+import { TenantModulesCard } from "@/components/admin/tenants/TenantModulesCard";
 import { SuspendedBanner } from "@/components/admin/tenants/SuspendedBanner";
 import { tenantPlanFromSettings } from "@/lib/schemas/tenant-plan";
 
@@ -50,12 +51,18 @@ export function TenantOverviewClient({ id }: TenantOverviewClientProps) {
           counts={counts}
           integrations={integrations}
         />
-        <TenantActions
-          organizationId={organization.id}
-          status={organization.status}
-          displayName={organization.display_name}
-          currentPlan={currentPlan}
-        />
+        <div className="space-y-6">
+          <TenantActions
+            organizationId={organization.id}
+            status={organization.status}
+            displayName={organization.display_name}
+            currentPlan={currentPlan}
+          />
+          <TenantModulesCard
+            organizationId={organization.id}
+            disabled={organization.status === "redacted"}
+          />
+        </div>
       </div>
     </div>
   );
