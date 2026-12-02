@@ -124,7 +124,8 @@ export async function POST(req: NextRequest): Promise<Response> {
       .delete()
       .eq("organization_id", activeOrg.orgId)
       .eq("id", created.id);
-    return fail("waha_error", wahaFriendlyError(err), 502, { requestId });
+    // 424, não 502: o proxy da hospedagem troca 502/503/504 pela própria página HTML.
+    return fail("waha_error", wahaFriendlyError(err), 424, { requestId });
   }
 
   void audit({

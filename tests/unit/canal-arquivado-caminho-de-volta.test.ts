@@ -52,6 +52,7 @@ vi.mock("@/lib/channels/meta/validate-credentials", () => ({ validateMetaCredent
 vi.mock("@/lib/waha/client", () => ({
   getWahaClient: vi.fn(),
   wahaFriendlyError: (m: string) => m,
+  WAHA_SESSAO_LENTA_TIMEOUT_MS: 60_000,
 }));
 
 const ORG = "22222222-2222-4222-8222-222222222222";
@@ -498,8 +499,31 @@ describe("POST /api/v1/channel-sessions/[id]/reconnect — canal excluído não 
     );
 
     expect(res.status).toBe(200);
-    expect(waha.logoutSession).toHaveBeenCalledWith(NOME_SESSAO);
+    // Prazo longo: o logout do WAHA 2026.11.1 levou ~45s num número grande; com os
+    // 15s padrão a chamada era abortada depois de o WhatsApp já ter sido deslogado.
+    expect(waha.logoutSession).toHaveBeenCalledWith(NOME_SESSAO, { timeoutMs: 60_000 });
     expect(waha.startSession).toHaveBeenCalledWith(NOME_SESSAO, { reaplicarConfig: true });
+  });
+
+  it("⭐ falha do WAHA volta 424 — 502 viraria a página HTML do proxy", async () => {
+    authOk();
+    makeDb({ sessions: [canalQr({ status: "WORKING" })] });
+    const waha = transporteOk();
+    waha.logoutSession.mockRejectedValueOnce(new Error("waha_logout_500: falhou"));
+    const { POST } = await import("@/app/api/v1/channel-sessions/[id]/reconnect/route");
+    const res = await POST(
+      new NextRequest(`http://localhost/api/v1/channel-sessions/${CANAL}/reconnect`, {
+        method: "POST",
+        body: JSON.stringify({ force: true }),
+      }),
+      ctx(),
+    );
+
+    // O proxy da hospedagem troca QUALQUER 502/503/504 pela própria página
+    // ("Service is not reachable"), e a tela mostrava o HTML em vez do motivo.
+    expect(res.status).toBe(424);
+    const corpo = (await res.json()) as { error: { code: string } };
+    expect(corpo.error.code).toBe("waha_error");
   });
 
   it("clone sem a migration 0106: reconectar continua funcionando", async () => {

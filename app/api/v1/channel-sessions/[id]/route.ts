@@ -28,7 +28,11 @@ import { CHANNEL_PROVIDER_WAHA } from "@/lib/channels/capabilities";
 import { isChannelStatus, updateChannelSchema } from "@/lib/schemas/channels";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { getWahaClient, wahaFriendlyError } from "@/lib/waha/client";
+import {
+  getWahaClient,
+  WAHA_SESSAO_LENTA_TIMEOUT_MS,
+  wahaFriendlyError,
+} from "@/lib/waha/client";
 
 export const dynamic = "force-dynamic";
 
@@ -407,10 +411,18 @@ export async function DELETE(
       );
     }
     try {
-      await waha.logoutSession(session.waha_session_name as string);
-      await waha.deleteSession(session.waha_session_name as string);
+      await waha.logoutSession(session.waha_session_name as string, {
+        timeoutMs: WAHA_SESSAO_LENTA_TIMEOUT_MS,
+      });
+      await waha.deleteSession(session.waha_session_name as string, {
+        timeoutMs: WAHA_SESSAO_LENTA_TIMEOUT_MS,
+      });
     } catch (err) {
-      return fail("waha_error", wahaFriendlyError(err), 502, { requestId });
+      // 424, não 502: o proxy da hospedagem troca QUALQUER 502/503/504 pela
+      // própria página HTML ("Service is not reachable") e a tela mostrava o
+      // código-fonte dela em vez da mensagem. O WAHA respondeu (ou estourou o
+      // prazo); isso é dependência que falhou, não gateway fora do ar.
+      return fail("waha_error", wahaFriendlyError(err), 424, { requestId });
     }
   } else {
     // Revogação do canal oficial: a credencial some e a URL do webhook muda, então

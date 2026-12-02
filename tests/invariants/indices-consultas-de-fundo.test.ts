@@ -32,9 +32,16 @@ const ESPERADOS: Array<{ nome: string; tabela: string; contem: string[] }> = [
     tabela: "messages",
     contem: ["(created_at)", "direction = 'inbound'"],
   },
+  {
+    // ON DELETE SET NULL da FK — excluir canal sem histórico varria a tabela
+    // inteira (4 GB em produção) e estourava o timeout (migration 0226).
+    nome: "idx_webhook_events_log_channel_session",
+    tabela: "webhook_events_log",
+    contem: ["(channel_session_id)", "channel_session_id IS NOT NULL"],
+  },
 ];
 
-describe("índices das consultas de fundo (0225)", () => {
+describe("índices das consultas de fundo (0225) e da FK de canal (0226)", () => {
   for (const e of ESPERADOS) {
     it(`${e.nome} existe em ${e.tabela}, válido, com o filtro certo`, () => {
       const linha = sql(
