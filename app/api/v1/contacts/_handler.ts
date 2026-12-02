@@ -11,7 +11,13 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
-import { hashCpf, encryptCpfSql } from "@/lib/contacts/cpf";
+import {
+  CpfCifragemIndisponivel,
+  cifrarCpf,
+  cpfCifragemDisponivel,
+  decifrarCpf,
+  hashCpf,
+} from "@/lib/contacts/cpf";
 import type { Contact } from "@/lib/types/contacts";
 import type {
   ContactCreate,
@@ -30,6 +36,45 @@ const ROLE_RANK: Record<string, number> = {
   manager: 3,
   admin: 4,
 };
+
+/**
+ * `cpf_hash` + `cpf_encrypted` sempre juntos (o banco exige: constraint
+ * `contacts_cpf_consistency`). Sem chave de cifragem configurada → 503 claro,
+ * em vez do 500 da constraint que existia antes.
+ */
+function colunasDoCpf(cpf: string, requestId: string): { cpf_hash: string; cpf_encrypted: string } {
+  try {
+    return { cpf_hash: hashCpf(cpf), cpf_encrypted: cifrarCpf(cpf) };
+  } catch (err) {
+    if (err instanceof CpfCifragemIndisponivel) {
+      throw new ApiError(
+        503,
+        "cpf_encryption_unavailable",
+        undefined,
+        requestId,
+        "O cadastro de CPF não está configurado nesta instalação (CPF_ENCRYPTION_KEY).",
+      );
+    }
+    throw err;
+  }
+}
+
+/** Lê e decifra o CPF do contato. `null` se não houver ou se a chave não decifrar. */
+async function lerCpfDecifrado(supabase: SB, orgId: string, contactId: string): Promise<string | null> {
+  const { data } = await supabase
+    .from("contacts")
+    .select("cpf_encrypted")
+    .eq("id", contactId)
+    .eq("organization_id", orgId)
+    .maybeSingle();
+  const cifrado = (data as { cpf_encrypted?: unknown } | null)?.cpf_encrypted;
+  if (!cifrado) return null;
+  try {
+    return decifrarCpf(cifrado);
+  } catch {
+    return null;
+  }
+}
 
 interface CursorPayload {
   last_activity_at: string | null;
@@ -148,7 +193,7 @@ export async function listContactsHandler(
       `email.ilike.%${s}%`,
       `phone_number.ilike.%${s}%`,
     ];
-    if (digits.length === 11) {
+    if (digits.length === 11 && cpfCifragemDisponivel()) {
       orParts.push(`cpf_hash.eq.${hashCpf(digits)}`);
     }
     query = query.or(orParts.join(","));
@@ -239,14 +284,7 @@ export async function getContactHandler(
     if (rank < ROLE_RANK.manager!) {
       cpfDecryptDenied = true;
     } else {
-      const { data: dec, error: decErr } = await supabase.rpc("decrypt_cpf", {
-        p_contact_id: input.contactId,
-      });
-      if (decErr) {
-        console.warn("[contacts.get] decrypt_cpf RPC unavailable", decErr.message);
-      } else if (typeof dec === "string") {
-        cpfDecrypted = dec;
-      }
+      cpfDecrypted = await lerCpfDecifrado(supabase, ctx.organization_id, input.contactId);
       const a = actorAuditPayload(ctx.actor);
       await audit({
         action: "contact.updated",
@@ -302,9 +340,7 @@ export async function createContactHandler(
   };
 
   if (input.cpf) {
-    insertRow.cpf_hash = hashCpf(input.cpf);
-    const enc = await encryptCpfSql(supabase, input.cpf);
-    if (enc) insertRow.cpf_encrypted = enc;
+    Object.assign(insertRow, colunasDoCpf(input.cpf, ctx.requestId));
   }
 
   const { data: created, error: insErr } = await supabase
@@ -450,9 +486,7 @@ export async function patchContactHandler(
     patch.consent = { ...anterior, ...input.consent };
   }
   if (input.cpf !== undefined) {
-    patch.cpf_hash = hashCpf(input.cpf);
-    const enc = await encryptCpfSql(supabase, input.cpf);
-    if (enc) patch.cpf_encrypted = enc;
+    Object.assign(patch, colunasDoCpf(input.cpf, ctx.requestId));
   }
 
   if (Object.keys(patch).length === 0) {
