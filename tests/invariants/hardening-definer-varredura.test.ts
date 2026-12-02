@@ -80,6 +80,25 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "membership e papel.",
   },
   {
+    fn: "fn_clinica_criar_venda(uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/vendas chama com a sessão do usuário. As tabelas de " +
+      "venda não têm INSERT para authenticated de propósito (preço sai do banco); " +
+      "a função confere sessão, módulo, papel e org (fn_clinica_exigir_acesso). Migration 0229.",
+  },
+  {
+    fn: "fn_clinica_aprovar_desconto_venda(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/vendas/[id]/aprovar com a sessão do usuário. Confere " +
+      "papel ≥ gerente e o limite de desconto DO aprovador (R-DES-01). Migration 0229.",
+  },
+  {
+    fn: "fn_clinica_cancelar_venda(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/vendas/[id]/cancelar com a sessão do usuário. Confere " +
+      "papel ≥ gerente, motivo e estado. Migration 0229.",
+  },
+  {
     fn: "fn_log_event(uuid,text,jsonb)",
     razao:
       "Chamada de dentro dos triggers de domínio; o grant a authenticated foi " +
