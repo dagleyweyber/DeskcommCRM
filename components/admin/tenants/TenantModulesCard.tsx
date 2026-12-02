@@ -70,9 +70,16 @@ export function TenantModulesCard({ organizationId, disabled = false }: Props) {
             const ativo = m.status === "active";
             return (
               <li key={m.module} className="space-y-2">
+                {/* O selo não encolhe: com nome longo ("Contratos e Pacotes")
+                    ele quebrava em duas linhas. Quem cede espaço é o nome. */}
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium">{info.nome}</span>
-                  <Badge variant={VARIANTE_STATUS[m.status]}>{ROTULO_STATUS[m.status]}</Badge>
+                  <span className="min-w-0 text-sm font-medium">{info.nome}</span>
+                  <Badge
+                    variant={VARIANTE_STATUS[m.status]}
+                    className="shrink-0 whitespace-nowrap"
+                  >
+                    {ROTULO_STATUS[m.status]}
+                  </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">{info.descricao}</p>
                 {!disabled && (

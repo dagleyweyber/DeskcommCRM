@@ -88,6 +88,8 @@ export {
   ChatCircleText,
   Lock,
   Receipt,
+  // Módulos Clínica (catálogo de pacotes)
+  Package,
   Tag,
   Question,
   Keyboard,

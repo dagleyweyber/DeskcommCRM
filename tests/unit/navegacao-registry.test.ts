@@ -65,8 +65,14 @@ describe("canSee", () => {
     expect(canSee(dest("/app/inbox"), VIEWER.platform, VIEWER.role)).toBe(true);
   });
 
-  it("platform admin vê tudo, inclusive sem org ativa", () => {
-    for (const d of NAV_DESTINATIONS) expect(canSee(d, true, null)).toBe(true);
+  it("platform admin vê tudo, inclusive sem org ativa — exceto tela de módulo não contratado", () => {
+    for (const d of NAV_DESTINATIONS.filter((x) => !x.module)) expect(canSee(d, true, null)).toBe(true);
+    // ADR-0003: a tela de módulo não existe para a org que não contratou, nem
+    // para o admin da plataforma olhando essa org.
+    for (const d of NAV_DESTINATIONS.filter((x) => x.module)) {
+      expect(canSee(d, true, null, [])).toBe(false);
+      expect(canSee(d, true, null, [d.module as string])).toBe(true);
+    }
   });
 
   it("sem papel e sem ser platform admin não vê nada", () => {

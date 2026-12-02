@@ -29,29 +29,31 @@ export type ModuleCheck = { ok: true } | { ok: false; response: NextResponse<Api
  */
 export async function requireModule(
   orgId: string,
-  modulo: ModuloClinica,
+  modulo: ModuloClinica | readonly ModuloClinica[],
   opts: { requestId?: string } = {},
 ): Promise<ModuleCheck> {
+  // Lista = basta UM dos módulos (ex.: produtos servem a Pacotes e a Estoque).
+  const modulos: readonly ModuloClinica[] = typeof modulo === "string" ? [modulo] : modulo;
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("fn_org_has_module", {
-    p_org: orgId,
-    p_module: modulo,
-  });
-  if (error) {
-    return {
-      ok: false,
-      response: fail("internal_error", "Não foi possível verificar o módulo.", 500, {
-        requestId: opts.requestId,
-      }),
-    };
+  for (const m of modulos) {
+    const { data, error } = await supabase.rpc("fn_org_has_module", {
+      p_org: orgId,
+      p_module: m,
+    });
+    if (error) {
+      return {
+        ok: false,
+        response: fail("internal_error", "Não foi possível verificar o módulo.", 500, {
+          requestId: opts.requestId,
+        }),
+      };
+    }
+    if (data === true) return { ok: true };
   }
-  if (data !== true) {
-    return {
-      ok: false,
-      response: fail("not_found", "Recurso não encontrado.", 404, { requestId: opts.requestId }),
-    };
-  }
-  return { ok: true };
+  return {
+    ok: false,
+    response: fail("not_found", "Recurso não encontrado.", 404, { requestId: opts.requestId }),
+  };
 }
 
 /**

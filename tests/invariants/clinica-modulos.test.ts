@@ -186,18 +186,21 @@ describe("regras armadas para as tabelas dos módulos (fases 2+)", () => {
     expect(semRls).toBe("");
   });
 
-  it("toda policy de tabela clinica_* / estoque_* exige fn_org_has_module", () => {
+  it("toda policy de tabela clinica_* / estoque_* exige o módulo", () => {
+    // fn_orgs_com_modulo (0228) é a forma preferida: subplano avaliado uma vez
+    // por consulta. fn_org_has_module (0226) continua aceita.
     const semTrava = sql(`
       select coalesce(string_agg(tablename || '.' || policyname, ','), '')
         from pg_policies
        where schemaname = 'public'
          and (tablename like 'clinica\\_%' or tablename like 'estoque\\_%')
-         and coalesce(qual, '') || coalesce(with_check, '') not like '%fn_org_has_module%';
+         and coalesce(qual, '') || coalesce(with_check, '') not like '%fn_org_has_module%'
+         and coalesce(qual, '') || coalesce(with_check, '') not like '%fn_orgs_com_modulo%';
     `);
     expect(semTrava).toBe("");
   });
 
-  it("estoque_* só tem FK para estoque_*, organizations e auth.users (ADR-0005)", () => {
+  it("estoque_* só tem FK para estoque_*, clinica_produtos, organizations e auth.users (ADR-0005)", () => {
     const proibidas = sql(`
       select coalesce(string_agg(src.relname || ' -> ' || dn.nspname || '.' || dst.relname, ','), '')
         from pg_constraint con
@@ -209,7 +212,8 @@ describe("regras armadas para as tabelas dos módulos (fases 2+)", () => {
          and sn.nspname = 'public'
          and src.relname like 'estoque\\_%'
          and not (
-           (dn.nspname = 'public' and (dst.relname like 'estoque\\_%' or dst.relname = 'organizations'))
+           (dn.nspname = 'public'
+             and (dst.relname like 'estoque\\_%' or dst.relname in ('organizations', 'clinica_produtos')))
            or (dn.nspname = 'auth' and dst.relname = 'users')
          );
     `);

@@ -39,7 +39,11 @@ import { ok, fail } from "@/lib/api/wrappers";
 import { requireRole } from "@/lib/auth/require-role";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { createClient } from "@/lib/supabase/server";
-import { getWahaClient, wahaFriendlyError } from "@/lib/waha/client";
+import {
+  getWahaClient,
+  WAHA_SESSAO_LENTA_TIMEOUT_MS,
+  wahaFriendlyError,
+} from "@/lib/waha/client";
 
 export const dynamic = "force-dynamic";
 
@@ -127,7 +131,7 @@ export async function POST(
     await waha.stopSession(nomeSessao);
     // Só no modo forçado: descartar a credencial é irreversível — obriga a
     // reescanear o QR mesmo que ela ainda estivesse boa.
-    if (force) await waha.logoutSession(nomeSessao);
+    if (force) await waha.logoutSession(nomeSessao, { timeoutMs: WAHA_SESSAO_LENTA_TIMEOUT_MS });
     // Só no modo forçado (re-pareamento): é quando a sincronização completa da
     // agenda acontece, então é aqui que o armazenamento precisa estar ligado.
     // Reconexão comum não mexe na configuração de um número que já está no ar.
@@ -157,6 +161,7 @@ export async function POST(
 
     return ok({ id, status: nextStatus, force }, { requestId });
   } catch (err) {
-    return fail("waha_error", wahaFriendlyError(err), 502, { requestId });
+    // 424, não 502: o proxy da hospedagem troca 502/503/504 pela própria página HTML.
+    return fail("waha_error", wahaFriendlyError(err), 424, { requestId });
   }
 }
