@@ -35,6 +35,7 @@ import {
   Signpost,
   Storefront,
   Megaphone,
+  Package,
   CalendarCheck,
   UserCheck,
   UserCircle,
@@ -58,7 +59,14 @@ import {
  * Doutrina: docs/doctrine/sistema-vivo.md — "por qual porta se chega até mim?"
  */
 
-export type NavGroupId = "atendimento" | "crm" | "ia" | "canais" | "analise" | "organizacao";
+export type NavGroupId =
+  | "atendimento"
+  | "crm"
+  | "clinica"
+  | "ia"
+  | "canais"
+  | "analise"
+  | "organizacao";
 
 export interface NavGroup {
   id: NavGroupId;
@@ -111,6 +119,9 @@ export interface NavDestination {
 export const NAV_GROUPS: NavGroup[] = [
   { id: "atendimento", label: "Atendimento" },
   { id: "crm", label: "CRM" },
+  // Módulos Clínica (ADR-0003): só aparece para org que contratou — grupo sem
+  // item visível some do sidebar.
+  { id: "clinica", label: "Clínica" },
   { id: "ia", label: "Agente de IA", hub: { href: "/app/ai", label: "Ver tudo em IA" } },
   { id: "canais", label: "Canais" },
   { id: "analise", label: "Análise" },
@@ -182,6 +193,17 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     icon: Calendar,
     group: "atendimento",
     sidebar: true,
+  },
+
+  // ---- Clínica — módulos contratados (ADR-0003) ----
+  {
+    href: "/app/clinica/catalogo",
+    label: "Catálogo da clínica",
+    description: "Pacotes de sessões, produtos e regras de venda (desconto por papel, validade).",
+    icon: Package,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
   },
 
   // ---- CRM — o funil ----

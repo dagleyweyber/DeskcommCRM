@@ -321,4 +321,15 @@ export type AuditAction =
   // Módulos contratados (migration 0226, ADR-0003): só o admin da plataforma
   // liga ou suspende; metadata guarda módulo, status anterior e motivo.
   | "module.activated"
-  | "module.suspended";
+  | "module.suspended"
+  // Catálogo da clínica (migration 0228). Arquivar/restaurar são separados de
+  // `updated` porque tiram/devolvem o item da venda — é a mudança que importa.
+  | "clinica_config.updated"
+  | "clinica_produto.created"
+  | "clinica_produto.updated"
+  | "clinica_produto.archived"
+  | "clinica_produto.restored"
+  | "clinica_pacote_modelo.created"
+  | "clinica_pacote_modelo.updated"
+  | "clinica_pacote_modelo.archived"
+  | "clinica_pacote_modelo.restored";
