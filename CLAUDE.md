@@ -329,6 +329,37 @@ Processo padrão (siga sempre):
 
 ---
 
+## Módulos Clínica (Contratos e Pacotes · Estoque) — regras do projeto
+
+Spec: [`docs/specs/clinica/SPEC-modulo-clinica-estetica.md`](docs/specs/clinica/SPEC-modulo-clinica-estetica.md).
+**Onde a spec diverge do CRM, valem os ADRs 0002–0006** ([`docs/adr/`](docs/adr/)): a spec foi
+escrita antes de conhecer este repositório (fala em `tenant_id`, `outbox_events`, schema
+`inventory`, e nada disso se aplica aqui). Leia o ADR-0002 antes de qualquer tarefa do módulo.
+
+- **Contratado por organização.** Toda tabela do módulo tem RLS com `fn_user_org_ids()` **e**
+  `fn_org_has_module()`; toda rota `/api/v1/clinica/*` passa por `requireModule()`; todo item de
+  navegação declara `module`; todo handler/cron filtra orgs com o módulo ativo. Faltar uma das
+  quatro travas = PR recusado (ADR-0003).
+- **Nada muda para quem não contratou.** Migrations só aditivas; em tabela existente, no máximo
+  coluna anulável. Ordem de liberação: migration → imagem com módulo desligado → liga na org.
+- **Fronteiras.** Código em `lib/clinica/<modulo>/`; outro módulo só importa o `index.ts`.
+  `lib/clinica/estoque/**` não importa vendas/contratos/pacotes e `estoque_*` não tem FK para
+  tabelas deles (ADR-0005). Escrita em tabela do CRM só por handler de `event_log`.
+- **Livro-razão.** Saldo de sessões e de estoque = soma de movimentos. Movimento nunca sofre
+  UPDATE/DELETE (bloqueado por RLS **e** trigger); correção é movimento novo com motivo.
+- **Imutáveis:** versão publicada de modelo de contrato, contrato assinado, evidências de
+  assinatura, `contract_events`, snapshot da venda.
+- **Dinheiro e saldo exigem idempotência no banco** (`unique (organization_id, idempotency_key)`),
+  não só o header.
+- **Ações sensíveis** (estorno, override, ajuste de estoque, prorrogação, desconto acima do
+  limite, cancelamento) passam por `can(user, acao, recurso)` + motivo obrigatório + `audit()`.
+  Nunca comparar nome de papel no código do módulo.
+- **Regra de negócio = teste primeiro**, com o ID da spec no nome (`R-PAC-03 …`).
+- **Página pública de assinatura:** token só como hash, uso único, rate limit, `noindex`,
+  sem expor dado além do necessário (ADR-0006).
+
+---
+
 ## Skills relevantes a usar (Claude Code)
 
 - `superpowers:brainstorming` — antes de implementar feature não-trivial
