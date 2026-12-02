@@ -1,0 +1,93 @@
+/**
+ * Permissões dos módulos Clínica — `can(papel, acao)` (spec §10, ADR-0002 A7).
+ *
+ * Os papéis são os do CRM (`viewer < agent < manager < admin`); não há papel
+ * novo. A matriz diz o papel MÍNIMO de cada ação:
+ *
+ *   agent    atendente/profissional: vende, gera contrato, registra sessão,
+ *            recebe mercadoria
+ *   manager  gerente: estorno, override, ajuste de estoque, prorrogação,
+ *            desconto acima do limite, cancelamento, catálogo e preços
+ *   admin    dono: publica modelo de contrato, define limites
+ *
+ * Regra do projeto: o código do módulo NUNCA compara nome de papel; pergunta
+ * `can()`. `requireRole()` continua sendo o gate de autenticação/MFA da rota.
+ * O escopo (a ação é sobre recurso da org do usuário) é garantido pela RLS.
+ */
+import { ROLE_RANK, type Role } from "@/lib/auth/types";
+
+export const ACOES_CLINICA = {
+  // Leitura
+  "pacote.ver": "viewer",
+  "estoque.ver": "viewer",
+  // Operação do dia a dia
+  "venda.criar": "agent",
+  "contrato.gerar": "agent",
+  "contrato.reenviar": "agent",
+  "sessao.registrar": "agent",
+  "produto.vender": "agent",
+  "estoque.receber": "agent",
+  "estoque.pedir_reposicao": "agent",
+  // Gerência (sensíveis)
+  "venda.cancelar": "manager",
+  "desconto.acima_limite": "manager",
+  "sessao.estornar": "manager",
+  "sessao.override_confirmacao": "manager",
+  "pacote.prorrogar": "manager",
+  "pacote.congelar": "manager",
+  "pacote.ajustar_saldo": "manager",
+  "estoque.ajustar": "manager",
+  "estoque.inventario": "manager",
+  "estoque.compra": "manager",
+  "catalogo.editar": "manager",
+  // Dono
+  "contrato_modelo.publicar": "admin",
+  "clinica.configurar": "admin",
+} as const satisfies Record<string, Role>;
+
+export type AcaoClinica = keyof typeof ACOES_CLINICA;
+
+/**
+ * Ações que exigem MOTIVO escrito + registro no audit (spec §10 "ações
+ * sensíveis"). A rota recusa a chamada sem motivo; o motivo vai para o audit.
+ */
+export const ACOES_COM_MOTIVO: ReadonlySet<AcaoClinica> = new Set<AcaoClinica>([
+  "venda.cancelar",
+  "desconto.acima_limite",
+  "sessao.estornar",
+  "sessao.override_confirmacao",
+  "pacote.prorrogar",
+  "pacote.ajustar_saldo",
+  "estoque.ajustar",
+]);
+
+export interface AtorClinica {
+  /** Papel efetivo na org do recurso (de `requireRole()`); null = sem papel. */
+  role: Role | null;
+}
+
+/**
+ * Falha fechada: sem papel, ou ação desconhecida, é não.
+ *
+ * `ai_operator` (o agente de IA) tem rank acima de `agent` no CRM para mover o
+ * funil, mas aqui só LÊ: venda, contrato, baixa de sessão e estoque mexem em
+ * dinheiro e em obrigação com o cliente, e a confirmação da sessão tem de vir
+ * do próprio cliente (R-PAC-12). Por isso ele conta como `viewer`.
+ */
+export function can(ator: AtorClinica, acao: AcaoClinica): boolean {
+  if (!ator.role) return false;
+  const minimo: Role | undefined = ACOES_CLINICA[acao];
+  if (!minimo) return false;
+  const papel: Role = ator.role === "ai_operator" ? "viewer" : ator.role;
+  const rank = ROLE_RANK[papel] ?? 0;
+  return rank >= ROLE_RANK[minimo];
+}
+
+export function exigeMotivo(acao: AcaoClinica): boolean {
+  return ACOES_COM_MOTIVO.has(acao);
+}
+
+/** Motivo válido: texto de verdade, não "." nem espaços. */
+export function motivoValido(motivo: unknown): motivo is string {
+  return typeof motivo === "string" && motivo.trim().length >= 5;
+}

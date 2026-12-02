@@ -97,4 +97,11 @@ export interface ActiveOrg {
    * já concede a ele sem condição nenhuma.
    */
   viaImpersonate?: boolean;
+  /**
+   * Módulos contratados ATIVOS desta org (ADR-0003). Como `visibility_mode`,
+   * só é preenchido no client context (AppLayout), para a navegação esconder
+   * telas de módulo. Não é fonte de autorização: a página e a API chamam
+   * `requireModule()`, e a RLS usa `fn_org_has_module()`.
+   */
+  modules?: string[];
 }

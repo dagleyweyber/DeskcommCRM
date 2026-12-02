@@ -1,6 +1,7 @@
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
+import { temModulo, type ModuloClinica } from "@/lib/clinica/modulos";
 import {
   Bell,
   BookOpen,
@@ -85,6 +86,13 @@ export interface NavDestination {
   /** Ausente = só no hub. `true` = uso diário, sobe para o sidebar. */
   sidebar?: boolean;
   healthDot?: boolean;
+  /**
+   * Tela de módulo contratado (ADR-0003, trava 3). Presente = só aparece se a
+   * org ativa tem o módulo — para TODO mundo, inclusive o admin da plataforma
+   * em impersonate: mostrar a porta de algo que a org não tem só leva a um 404.
+   * Esconder não protege: a página e a API têm o próprio gate.
+   */
+  module?: ModuloClinica;
 }
 
 /**
@@ -566,7 +574,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
  * — hooks não rodam em laço condicional, então cada permissão exigia sua linha.
  * Como função pura, um `.filter()` resolve todas.
  */
-export function canSee(d: NavDestination, isPlatformAdmin: boolean, role: Role | null): boolean {
+export function canSee(
+  d: NavDestination,
+  isPlatformAdmin: boolean,
+  role: Role | null,
+  modules: readonly string[] = [],
+): boolean {
+  // Módulo vem ANTES do bypass do admin da plataforma: a org não contratou,
+  // a tela não existe para ela — nem em impersonate.
+  if (d.module && !temModulo(modules, d.module)) return false;
   if (isPlatformAdmin) return true;
   if (!role) return false;
   return ROLE_RANK[role] >= ROLE_RANK[d.minRole ?? "viewer"];
@@ -576,11 +592,12 @@ export function canSee(d: NavDestination, isPlatformAdmin: boolean, role: Role |
 export function sidebarGroups(
   isPlatformAdmin: boolean,
   role: Role | null,
+  modules: readonly string[] = [],
 ): Array<{ group: NavGroup; items: NavDestination[] }> {
   return NAV_GROUPS.map((group) => ({
     group,
     items: NAV_DESTINATIONS.filter(
-      (d) => d.group === group.id && d.sidebar && canSee(d, isPlatformAdmin, role),
+      (d) => d.group === group.id && d.sidebar && canSee(d, isPlatformAdmin, role, modules),
     ),
   })).filter((g) => g.items.length > 0);
 }
@@ -596,10 +613,11 @@ export function hubSections(
   group: NavGroupId,
   isPlatformAdmin: boolean,
   role: Role | null,
+  modules: readonly string[] = [],
 ): Array<{ section: string; items: NavDestination[] }> {
   const porSecao = new Map<string, NavDestination[]>();
   for (const d of NAV_DESTINATIONS) {
-    if (d.group !== group || !canSee(d, isPlatformAdmin, role)) continue;
+    if (d.group !== group || !canSee(d, isPlatformAdmin, role, modules)) continue;
     const secao = d.section ?? "";
     const atual = porSecao.get(secao);
     if (atual) atual.push(d);
@@ -609,6 +627,10 @@ export function hubSections(
 }
 
 /** Projeção do ⌘K: todo destino visível, do sidebar ou não. */
-export function searchable(isPlatformAdmin: boolean, role: Role | null): NavDestination[] {
-  return NAV_DESTINATIONS.filter((d) => canSee(d, isPlatformAdmin, role));
+export function searchable(
+  isPlatformAdmin: boolean,
+  role: Role | null,
+  modules: readonly string[] = [],
+): NavDestination[] {
+  return NAV_DESTINATIONS.filter((d) => canSee(d, isPlatformAdmin, role, modules));
 }
