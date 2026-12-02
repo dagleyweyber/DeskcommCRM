@@ -19063,4 +19063,11 @@ create index if not exists idx_messages_inbound_created
   on public.messages (created_at)
   where direction = 'inbound';
 
+-- ---- índice da FK webhook_events_log.channel_session_id (migration 0227) ----
+-- Excluir uma conexão sem histórico fazia o Postgres varrer a webhook_events_log
+-- inteira (ON DELETE SET NULL sem índice) e estourar o statement_timeout.
+create index if not exists idx_webhook_events_log_channel_session
+  on public.webhook_events_log (channel_session_id)
+  where channel_session_id is not null;
+
 notify pgrst, 'reload schema';

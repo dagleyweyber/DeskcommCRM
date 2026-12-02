@@ -22,6 +22,16 @@ import { classificarFalhaDeAlcance, explicarFalhaDeAlcance } from "@/lib/net/alc
 const WAHA_TIMEOUT_MS = 15_000;
 /** Leitura de uma página da agenda/chats: a resposta carrega milhares de itens, 15s é pouco. */
 const WAHA_LEITURA_EM_LOTE_TIMEOUT_MS = 45_000;
+/**
+ * Logout e exclusão de sessão: 15s é pouco. Medido em produção (2026-12-02, WAHA
+ * 2026.11.1): o `logout` de um número de 1.331 conversas levou ~45s — o WAHA
+ * enfileira a operação por sessão e a fila só andava quando a sessão terminava
+ * de parar. Com 15s a chamada era abortada no meio, o CRM devolvia erro, mas o
+ * WhatsApp já tinha sido desconectado: número deslogado e canal ainda na lista.
+ * Quem chama (excluir/reconectar canal) é uma ação do operador, que espera uma
+ * tela — não um worker com vaga de concorrência a proteger.
+ */
+export const WAHA_SESSAO_LENTA_TIMEOUT_MS = 60_000;
 
 /**
  * Configuração com que TODA sessão nasce.
@@ -167,14 +177,14 @@ export class WahaClient {
    * Idempotente: 404 (sessão desconhecida) / 422 / 409 (já deslogada) contam
    * como sucesso — quem chama quer o efeito, não a transição.
    */
-  async logoutSession(name: string): Promise<void> {
+  async logoutSession(name: string, opcoes: { timeoutMs?: number } = {}): Promise<void> {
     const res = await fetch(
       `${this.baseUrl}/api/sessions/${encodeURIComponent(name)}/logout`,
       {
         method: "POST",
         headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
         body: JSON.stringify({}),
-        signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
+        signal: AbortSignal.timeout(opcoes.timeoutMs ?? WAHA_TIMEOUT_MS),
       },
     );
     if (!res.ok && ![404, 422, 409].includes(res.status)) {
@@ -187,13 +197,13 @@ export class WahaClient {
    * Remove a sessão do WAHA por completo (registro + credenciais em disco).
    * Idempotente pelo mesmo motivo do logout: 404 = já não existe = sucesso.
    */
-  async deleteSession(name: string): Promise<void> {
+  async deleteSession(name: string, opcoes: { timeoutMs?: number } = {}): Promise<void> {
     const res = await fetch(
       `${this.baseUrl}/api/sessions/${encodeURIComponent(name)}`,
       {
         method: "DELETE",
         headers: { "X-Api-Key": this.apiKey, "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(WAHA_TIMEOUT_MS),
+        signal: AbortSignal.timeout(opcoes.timeoutMs ?? WAHA_TIMEOUT_MS),
       },
     );
     if (!res.ok && ![404, 422, 409].includes(res.status)) {
