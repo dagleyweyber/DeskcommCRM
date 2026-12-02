@@ -54,7 +54,9 @@ export async function POST(req: Request): Promise<Response> {
   const salvo = await salvarModelo(sb, gate.org.orgId, null, corpo.data);
   if (!salvo.ok) return falhaDoBanco(salvo.error, requestId, MSG);
 
-  const modelo = await lerModelo(sb, gate.org.orgId, salvo.data);
+  const modeloId = salvo.data;
+
+  const modelo = await lerModelo(sb, gate.org.orgId, modeloId);
   if (!modelo.ok || !modelo.data) return falhaDoBanco(modelo.ok ? {} : modelo.error, requestId);
 
   await audit({
@@ -62,7 +64,7 @@ export async function POST(req: Request): Promise<Response> {
     organizationId: gate.org.orgId,
     actorUserId: gate.user.id,
     resourceType: "clinica_pacote_modelo",
-    resourceId: salvo.data,
+    resourceId: modeloId,
     requestId,
     metadata: { nome: modelo.data.nome, total_cents: modelo.data.total_cents, itens: modelo.data.itens.length },
   });
