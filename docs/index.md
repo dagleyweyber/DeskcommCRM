@@ -85,6 +85,12 @@ Detalham schema SQL e payloads exatos. **Consulte antes de modelar qualquer cois
 | [`doctrine/separacao-fala-e-operacao.md`](doctrine/separacao-fala-e-operacao.md) | Vocabulário interno nunca vaza para o cliente |
 | [`doctrine/packaging.md`](doctrine/packaging.md) | **Doutrina de Packaging — a LEI.** 7 invariantes + política de canais + checklist de release (item 15 do DoD) |
 | [`adr/0001-packaging-e-distribuicao.md`](adr/0001-packaging-e-distribuicao.md) | ADR do packaging: namespace, os 3 packages, e o que foi recusado |
+| [`adr/0002-modulos-clinica-contexto-do-crm.md`](adr/0002-modulos-clinica-contexto-do-crm.md) | **Módulos Clínica:** contexto medido do CRM e adaptações da spec (vale sobre a spec) |
+| [`adr/0003-modulos-contrataveis-por-organizacao.md`](adr/0003-modulos-contrataveis-por-organizacao.md) | Módulo contratado por org: `organization_modules` e as 4 travas (banco, API, tela, jobs) |
+| [`adr/0004-rede-acima-das-organizacoes.md`](adr/0004-rede-acima-das-organizacoes.md) | Loja = organização; rede/franquia como camada opcional acima |
+| [`adr/0005-estoque-em-public-com-prefixo.md`](adr/0005-estoque-em-public-com-prefixo.md) | Estoque em `public` com prefixo `estoque_`, isolado por lint e invariante |
+| [`adr/0006-assinatura-eletronica-propria.md`](adr/0006-assinatura-eletronica-propria.md) | Assinatura eletrônica própria: garantias, limites e gate de liberação |
+| [`specs/clinica/SPEC-modulo-clinica-estetica.md`](specs/clinica/SPEC-modulo-clinica-estetica.md) | Spec original dos módulos Clínica (v1.0, 2026-12-02); adaptada pelos ADRs 0002–0006 |
 | [`architecture/agent-turn.html`](architecture/agent-turn.html) | Diagrama do turno do agente (inbound → guardrails → outbound) |
 | [`research/architecture-diagrams.md`](research/architecture-diagrams.md) | Diagramas de arquitetura |
 | [`research/reference-synthesis.md`](research/reference-synthesis.md) | Arquitetura herdada da referência WAHA |

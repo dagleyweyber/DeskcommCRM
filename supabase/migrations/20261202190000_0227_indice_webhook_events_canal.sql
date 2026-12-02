@@ -1,4 +1,4 @@
--- 0226 — índice na FK webhook_events_log.channel_session_id.
+-- 0227 — índice na FK webhook_events_log.channel_session_id.
 --
 -- 2026-12-02: excluir uma conexão de WhatsApp SEM histórico falhava na tela. A
 -- exclusão é um DELETE em `channel_sessions`; `webhook_events_log.channel_session_id`

@@ -1,5 +1,6 @@
 import { NavHub } from "@/components/shell/NavHub";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
+import { modulosAtivosDaOrg } from "@/lib/clinica/modulos/server";
 
 export const dynamic = "force-dynamic";
 
@@ -23,12 +24,14 @@ export const dynamic = "force-dynamic";
 export default async function SettingsHubPage() {
   const user = await requireAuth();
   const activeOrg = await resolveActiveOrg(user);
+  const modules = activeOrg ? await modulosAtivosDaOrg(activeOrg.orgId) : [];
 
   return (
     <NavHub
       group="organizacao"
       isPlatformAdmin={user.is_platform_admin}
       role={activeOrg?.role ?? null}
+      modules={modules}
       title="Configurações"
       subtitle="Sua conta, os dados da empresa e quem tem acesso ao quê."
     />

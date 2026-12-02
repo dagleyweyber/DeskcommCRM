@@ -163,6 +163,10 @@ o summary do job. Se você mexeu em UI fora desse subconjunto, a prova é sua.
 - Nunca logue segredo, token, CPF, telefone ou e-mail. Sentry tem `beforeSend` que
   higieniza — não confie nele como única camada.
 - Não commite screenshot/dump com dado real de cliente.
+- **Módulos Clínica** (`lib/clinica/**`, tabelas `clinica_*`/`estoque_*`): siga a seção
+  "Módulos Clínica" do `CLAUDE.md` e os ADRs 0002–0006 em `docs/adr/`. Em resumo: módulo
+  contratado por org com 4 travas (RLS com `fn_org_has_module`, `requireModule`, navegação,
+  jobs), migrations só aditivas, saldos em livro-razão e `can()` para ações sensíveis.
 
 ## Packaging — se você tocou `Dockerfile*`, `docker-compose*.yml` ou `hostgator-setup-kit/`
 
