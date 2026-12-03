@@ -1,0 +1,244 @@
+/**
+ * Venda — acesso ao banco (servidor).
+ *
+ * Toda função recebe o client da SESSÃO de quem chama e o `orgId` do gate
+ * (`exigirClinica`), nunca do body. A escrita é só por função do banco
+ * (migration 0229): ela confere sessão, módulo, papel e org de novo — a rota
+ * é a primeira trava, o banco a última.
+ *
+ * O CPF chega em claro só até aqui: vira HMAC + AES-256-GCM antes de sair do
+ * processo (lib/contacts/cpf). Nunca vai para log, audit ou resposta.
+ */
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import { cifrarCpfBytes, hashCpf } from "@/lib/contacts/cpf";
+
+import type { StatusVenda, Venda, VendaCriada, VendaInput, VendaResumo } from "./index";
+
+type Resultado<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message?: string } };
+
+/** Mensagem para cada erro nomeado das funções da 0229 (lida por `falhaDoBanco`). */
+export const MENSAGENS_VENDA: Record<string, string> = {
+  duplicado: "Este CPF já está cadastrado em outro contato desta clínica.",
+  clinica_venda_sem_documento: "Informe o CPF e a data de nascimento do cliente.",
+  clinica_venda_documento_incompleto: "Informe o CPF e a data de nascimento do cliente.",
+  clinica_venda_cpf_divergente:
+    "Este contato já tem outro CPF cadastrado. Confira o número ou corrija pela ficha do contato.",
+  clinica_venda_nascimento_divergente:
+    "Este contato já tem outra data de nascimento. Confira ou corrija pela ficha do contato.",
+  clinica_venda_nascimento_invalido: "Data de nascimento inválida.",
+  clinica_venda_contato_invalido: "Contato não encontrado (ou anonimizado).",
+  clinica_venda_lead_invalido: "O negócio informado não é deste contato.",
+  clinica_venda_sem_itens: "Adicione ao menos um pacote ou produto.",
+  clinica_venda_itens_demais: "Itens demais numa venda só (máximo 50).",
+  clinica_venda_quantidade_invalida: "Quantidade inválida.",
+  clinica_venda_item_indisponivel: "Algum item foi arquivado ou não está à venda. Atualize a página.",
+  clinica_venda_item_tipo_invalido: "Item inválido.",
+  clinica_venda_desconto_invalido: "Desconto inválido.",
+  clinica_venda_desconto_maior_que_total: "O desconto não pode ser maior que o valor da venda.",
+  clinica_venda_sem_pagamento: "Informe a forma de pagamento.",
+  clinica_venda_pagamentos_demais: "No máximo 10 formas de pagamento por venda.",
+  clinica_venda_pagamento_nao_fecha: "A soma dos pagamentos precisa ser igual ao total da venda.",
+  clinica_venda_sem_chave: "Pedido sem chave de idempotência.",
+  clinica_venda_nao_encontrada: "Venda não encontrada.",
+  clinica_venda_estado_invalido: "Esta venda já mudou de situação. Atualize a página.",
+  clinica_motivo_obrigatorio: "Escreva o motivo (mínimo 5 caracteres).",
+  clinica_desconto_acima_do_seu_limite: "Este desconto passa do seu limite. Peça ao dono da clínica para aprovar.",
+  clinica_sem_permissao: "Seu papel não permite esta ação.",
+  clinica_modulo_inativo: "Módulo não contratado.",
+};
+
+// ---------------------------------------------------------------------------
+// Criar
+// ---------------------------------------------------------------------------
+
+export async function criarVenda(
+  sb: SupabaseClient,
+  orgId: string,
+  input: VendaInput,
+): Promise<Resultado<VendaCriada>> {
+  const documento: Record<string, string> = {};
+  if (input.documento?.cpf) {
+    documento.cpf_hash = hashCpf(input.documento.cpf);
+    documento.cpf_cifrado_hex = cifrarCpfBytes(input.documento.cpf).toString("hex");
+  }
+  if (input.documento?.nascimento) documento.nascimento = input.documento.nascimento;
+
+  const dados = {
+    idempotency_key: input.idempotency_key,
+    contact_id: input.contact_id,
+    lead_id: input.lead_id ?? null,
+    observacoes: input.observacoes ?? null,
+    documento,
+    itens: input.itens,
+    desconto: input.desconto ?? { tipo: "valor", valor: 0 },
+    pagamentos: input.pagamentos,
+  };
+
+  const { data, error } = await sb.rpc("fn_clinica_criar_venda", { p_org: orgId, p_dados: dados });
+  if (error) return { ok: false, error };
+  return { ok: true, data: data as VendaCriada };
+}
+
+// ---------------------------------------------------------------------------
+// Aprovar / cancelar
+// ---------------------------------------------------------------------------
+
+export async function aprovarDesconto(
+  sb: SupabaseClient,
+  orgId: string,
+  vendaId: string,
+  motivo: string,
+): Promise<Resultado<{ id: string; status: StatusVenda }>> {
+  const { data, error } = await sb.rpc("fn_clinica_aprovar_desconto_venda", {
+    p_org: orgId,
+    p_venda: vendaId,
+    p_motivo: motivo,
+  });
+  if (error) return { ok: false, error };
+  return { ok: true, data: data as { id: string; status: StatusVenda } };
+}
+
+export async function cancelarVenda(
+  sb: SupabaseClient,
+  orgId: string,
+  vendaId: string,
+  motivo: string,
+): Promise<Resultado<{ id: string; status: StatusVenda }>> {
+  const { data, error } = await sb.rpc("fn_clinica_cancelar_venda", {
+    p_org: orgId,
+    p_venda: vendaId,
+    p_motivo: motivo,
+  });
+  if (error) return { ok: false, error };
+  return { ok: true, data: data as { id: string; status: StatusVenda } };
+}
+
+// ---------------------------------------------------------------------------
+// Leitura
+// ---------------------------------------------------------------------------
+
+const COLUNAS_RESUMO =
+  "id, contact_id, lead_id, vendedor_user_id, status, subtotal_cents, desconto_cents, total_cents, currency, created_at, confirmada_em, cancelada_em, contacts(name, display_name)";
+
+type ContatoEmbutido = { name: string | null; display_name: string | null } | null;
+
+function nomeDoContato(c: ContatoEmbutido): string | null {
+  return c?.display_name || c?.name || null;
+}
+
+function paraResumo(r: Record<string, unknown>): VendaResumo {
+  const { contacts, ...resto } = r as Record<string, unknown> & { contacts: ContatoEmbutido };
+  return { ...(resto as unknown as VendaResumo), contato_nome: nomeDoContato(contacts) };
+}
+
+export async function listarVendas(
+  sb: SupabaseClient,
+  orgId: string,
+  filtro: { status?: StatusVenda; contactId?: string; limite?: number },
+): Promise<Resultado<VendaResumo[]>> {
+  let q = sb
+    .from("clinica_vendas")
+    .select(COLUNAS_RESUMO)
+    .eq("organization_id", orgId)
+    .order("created_at", { ascending: false })
+    .limit(Math.min(filtro.limite ?? 100, 200));
+  if (filtro.status) q = q.eq("status", filtro.status);
+  if (filtro.contactId) q = q.eq("contact_id", filtro.contactId);
+  const { data, error } = await q;
+  if (error) return { ok: false, error };
+  return { ok: true, data: (data ?? []).map((r) => paraResumo(r as Record<string, unknown>)) };
+}
+
+export async function lerVenda(sb: SupabaseClient, orgId: string, id: string): Promise<Resultado<Venda | null>> {
+  const { data, error } = await sb
+    .from("clinica_vendas")
+    .select(
+      `${COLUNAS_RESUMO}, origem, observacoes, desconto_aprovado_por, desconto_aprovado_em, desconto_motivo,
+       cancelada_por, cancelamento_motivo,
+       itens:clinica_venda_itens(id, tipo, pacote_modelo_id, produto_id, descricao, quantidade, preco_unitario_cents, subtotal_cents, desconto_cents, total_cents, snapshot, posicao),
+       pagamentos:clinica_venda_pagamentos(id, forma, valor_cents, parcelas, primeiro_vencimento, observacao, posicao)`,
+    )
+    .eq("organization_id", orgId)
+    .eq("id", id)
+    .maybeSingle();
+  if (error) return { ok: false, error };
+  if (!data) return { ok: true, data: null };
+  const bruto = data as unknown as Record<string, unknown> & {
+    itens: Venda["itens"];
+    pagamentos: Venda["pagamentos"];
+  };
+  const venda = {
+    ...paraResumo(bruto),
+    itens: [...(bruto.itens ?? [])].sort((a, b) => a.posicao - b.posicao),
+    pagamentos: [...(bruto.pagamentos ?? [])].sort((a, b) => a.posicao - b.posicao),
+  } as Venda;
+  return { ok: true, data: venda };
+}
+
+// ---------------------------------------------------------------------------
+// Contexto da tela "Nova venda"
+// ---------------------------------------------------------------------------
+
+export interface ContextoNovaVenda {
+  contato: { id: string; nome: string; tem_cpf: boolean; nascimento: string | null; telefone: string | null };
+  lead: { id: string; titulo: string; origem: string } | null;
+}
+
+/** O que a tela precisa saber do contato antes de vender (sem o CPF em si). */
+export async function contextoNovaVenda(
+  sb: SupabaseClient,
+  orgId: string,
+  contactId: string,
+): Promise<Resultado<ContextoNovaVenda | null>> {
+  const { data: c, error } = await sb
+    .from("contacts")
+    .select("id, name, display_name, cpf_hash, birthdate, phone_number, is_anonymized, is_merged_into")
+    .eq("organization_id", orgId)
+    .eq("id", contactId)
+    .maybeSingle();
+  if (error) return { ok: false, error };
+  const contato = c as
+    | {
+        id: string;
+        name: string | null;
+        display_name: string | null;
+        cpf_hash: string | null;
+        birthdate: string | null;
+        phone_number: string | null;
+        is_anonymized: boolean;
+        is_merged_into: string | null;
+      }
+    | null;
+  if (!contato || contato.is_anonymized || contato.is_merged_into) return { ok: true, data: null };
+
+  const { data: l, error: errLead } = await sb
+    .from("crm_leads")
+    .select("id, title, source")
+    .eq("organization_id", orgId)
+    .eq("contact_id", contactId)
+    .eq("status", "open")
+    .order("updated_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (errLead) return { ok: false, error: errLead };
+  const lead = l as { id: string; title: string; source: string } | null;
+
+  return {
+    ok: true,
+    data: {
+      contato: {
+        id: contato.id,
+        nome: contato.display_name || contato.name || "Sem nome",
+        tem_cpf: !!contato.cpf_hash,
+        nascimento: contato.birthdate,
+        telefone: contato.phone_number,
+      },
+      lead: lead ? { id: lead.id, titulo: lead.title, origem: lead.source } : null,
+    },
+  };
+}
+
+// Consumidor do event_log: exposto por aqui porque fora do módulo só se importa
+// `index` ou `server` (fronteira do ADR-0002, regra do ESLint).
+export { clinicaVendaLeadGanhoHandler } from "./lead-ganho.handler";
