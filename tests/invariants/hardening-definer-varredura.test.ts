@@ -149,6 +149,37 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "grava movimento 'ajuste' e recusa saldo negativo (R-PAC-09). Migration 0232.",
   },
   {
+    fn: "fn_clinica_sessao_registrar(uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/sessoes com a sessão do usuário. clinica_sessoes e o livro-razão não têm " +
+      "escrita para authenticated; a função confere atendente+, módulo, org, pacote (ativo, não vencido, " +
+      "não congelado), saldo, agendamento e idempotência (R-PAC-03/04/05/06). Migration 0233.",
+  },
+  {
+    fn: "fn_clinica_sessao_marcar_pedido(uuid,uuid,uuid,uuid,uuid,text)",
+    razao:
+      "A mesma rota grava o pedido de confirmação enviado (ou a falha), com a sessão do usuário. Confere " +
+      "papel, org e que a conversa é do contato da sessão. Migration 0233.",
+  },
+  {
+    fn: "fn_clinica_sessao_confirmar_presencial(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/sessoes/[id]/presencial com a sessão do usuário, depois de subir o PNG. " +
+      "Confere papel, org e que o objeto existe no bucket com o nome do hash. Migration 0233.",
+  },
+  {
+    fn: "fn_clinica_sessao_override(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/sessoes/[id]/confirmar com a sessão do usuário. Gerente+, motivo, estado " +
+      "(R-PAC-12). Migration 0233.",
+  },
+  {
+    fn: "fn_clinica_sessao_estornar(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/sessoes/[id]/estornar com a sessão do usuário. Gerente+, motivo; devolve a " +
+      "sessão ao saldo por movimento 'estorno' (R-PAC-07). Migration 0233.",
+  },
+  {
     fn: "fn_log_event(uuid,text,jsonb)",
     razao:
       "Chamada de dentro dos triggers de domínio; o grant a authenticated foi " +

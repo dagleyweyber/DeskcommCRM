@@ -145,3 +145,101 @@ export interface PacoteDetalhe extends PacoteDoCliente {
   movimentos: MovimentoDoPacote[];
   eventos: EventoDoPacote[];
 }
+
+// ===========================================================================
+// Sessões (Fase 3b — migration 0233)
+// ===========================================================================
+
+export const STATUS_SESSAO = ["pendente", "confirmada", "contestada", "estornada"] as const;
+export type StatusSessao = (typeof STATUS_SESSAO)[number];
+
+export const TIPOS_SESSAO = ["realizada", "falta"] as const;
+export type TipoSessao = (typeof TIPOS_SESSAO)[number];
+
+export const METODOS_CONFIRMACAO_SESSAO = ["whatsapp", "presencial", "gerencia"] as const;
+export type MetodoConfirmacaoSessao = (typeof METODOS_CONFIRMACAO_SESSAO)[number];
+
+export const ROTULO_STATUS_SESSAO: Record<StatusSessao, string> = {
+  pendente: "Aguardando confirmação",
+  confirmada: "Confirmada",
+  contestada: "Contestada pelo cliente",
+  estornada: "Estornada",
+};
+
+export const ROTULO_METODO_CONFIRMACAO: Record<MetodoConfirmacaoSessao, string> = {
+  whatsapp: "pelo cliente no WhatsApp",
+  presencial: "pelo cliente, assinando na clínica",
+  gerencia: "pela gerência",
+};
+
+/** Pendente há mais que isso vai para a fila da gerência (calculado, não gravado). */
+export const HORAS_SEM_CONFIRMACAO = 24;
+
+export const registrarSessaoSchema = z
+  .object({
+    idempotency_key: z.uuid(),
+    saldo_id: z.uuid(),
+    tipo: z.enum(TIPOS_SESSAO),
+    appointment_id: z.uuid().nullish(),
+    profissional_user_id: z.uuid().nullish(),
+    /** Como o cliente confirma: pedido pelo WhatsApp (número escolhido) ou presencial (assinatura na tela). */
+    confirmacao: z.discriminatedUnion("modo", [
+      z.object({ modo: z.literal("whatsapp"), canal_id: z.uuid() }).strict(),
+      z.object({ modo: z.literal("presencial") }).strict(),
+    ]),
+  })
+  .strict();
+export type RegistrarSessaoInput = z.infer<typeof registrarSessaoSchema>;
+
+/** PNG da assinatura em base64 (data URL do canvas). Limite folgado de 300 KB. */
+export const presencialSchema = z
+  .object({ assinatura_png: z.string().regex(/^data:image\/png;base64,[A-Za-z0-9+/=]+$/).max(400_000) })
+  .strict();
+
+export interface Sessao {
+  id: string;
+  pacote_id: string;
+  saldo_id: string;
+  servico_nome: string;
+  contact_id: string;
+  contato_nome: string;
+  appointment_id: string | null;
+  tipo: TipoSessao;
+  consome: boolean;
+  status: StatusSessao;
+  realizada_em: string;
+  pedido_enviado_em: string | null;
+  pedido_erro: string | null;
+  confirmacao_metodo: MetodoConfirmacaoSessao | null;
+  confirmada_em: string | null;
+  contestada_em: string | null;
+  estornada_em: string | null;
+  estorno_motivo: string | null;
+  created_at: string;
+}
+
+/** Vai para a fila da gerência? Contestada sempre; pendente depois de 24 h. */
+export function precisaDaGerencia(s: Pick<Sessao, "status" | "created_at">, agora: Date = new Date()): boolean {
+  if (s.status === "contestada") return true;
+  return s.status === "pendente" && agora.getTime() - new Date(s.created_at).getTime() > HORAS_SEM_CONFIRMACAO * 3_600_000;
+}
+
+/** Texto do pedido de confirmação (envio pela conexão por QR; a oficial usa modelo aprovado). */
+export function textoPedidoConfirmacao(d: {
+  nome: string;
+  servico: string;
+  quando: string;
+  clinica: string;
+  saldo: number;
+  total: number;
+  falta: boolean;
+}): string {
+  const primeiro = d.nome.trim().split(/\s+/)[0] || "tudo bem";
+  const evento = d.falta ? `a falta na sessão de ${d.servico} de ${d.quando}` : `sua sessão de ${d.servico} de ${d.quando}`;
+  return [
+    `Olá, ${primeiro}! A ${d.clinica} registrou ${evento}.`,
+    `Saldo do pacote: ${d.saldo} de ${d.total} sessões.`,
+    "",
+    "Responda *SIM* para confirmar ou *NÃO* se não reconhece.",
+  ].join("\n");
+}
