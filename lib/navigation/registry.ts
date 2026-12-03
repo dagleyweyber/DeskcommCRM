@@ -214,6 +214,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     sidebar: true,
     module: "clinica_pacotes",
   },
+  {
+    href: "/app/clinica/contratos",
+    label: "Modelos de contrato",
+    description: "Texto do contrato com variáveis, versões publicadas e prévia em PDF.",
+    icon: FileText,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+  },
 
   // ---- CRM — o funil ----
   {

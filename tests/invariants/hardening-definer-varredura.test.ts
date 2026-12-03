@@ -99,6 +99,19 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "papel ≥ gerente, motivo e estado. Migration 0229.",
   },
   {
+    fn: "fn_clinica_publicar_modelo_contrato(uuid,uuid)",
+    razao:
+      "POST /api/v1/clinica/contratos/modelos/[id]/publicar com a sessão do usuário. " +
+      "Confere papel = dono; a policy de versões barra status publicada para quem escreve direto. Migration 0230.",
+  },
+  {
+    fn: "fn_clinica_registrar_contrato(uuid,uuid,uuid,uuid,text,integer)",
+    razao:
+      "POST /api/v1/clinica/vendas/[id]/contrato com a sessão do usuário, depois de subir o PDF. " +
+      "clinica_contratos não tem INSERT para authenticated; a função confere papel, venda, versão " +
+      "publicada e que o objeto <org>/<venda>/<sha256>.pdf existe no bucket. Migration 0230.",
+  },
+  {
     fn: "fn_log_event(uuid,text,jsonb)",
     razao:
       "Chamada de dentro dos triggers de domínio; o grant a authenticated foi " +
