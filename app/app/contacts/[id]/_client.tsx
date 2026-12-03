@@ -1,8 +1,11 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
-import { ShieldCheck, PencilSimple } from "@/lib/ui/icons";
+import { ShieldCheck, PencilSimple, Receipt } from "@/lib/ui/icons";
+import { temModulo } from "@/lib/clinica/modulos";
+import { can } from "@/lib/clinica/permissoes";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -51,6 +54,10 @@ export function ContactDetailClient({ contactId }: Props) {
   const isAdmin =
     user.is_platform_admin ||
     (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin);
+  const podeVender =
+    !!activeOrg &&
+    temModulo(activeOrg.modules ?? [], "clinica_pacotes") &&
+    (user.is_platform_admin || can({ role: activeOrg.role }, "venda.criar"));
 
   // Uma decisão, um lugar (lib/contacts/rotulo-do-contato.ts). Esta tela era
   // uma das DUAS que ignoravam o telefone: contato com número e sem nome
@@ -91,10 +98,22 @@ export function ContactDetailClient({ contactId }: Props) {
           </div>
         </div>
         {!contact.is_anonymized && (
-          <Button variant="outline" onClick={() => setEditOpen(true)}>
-            <PencilSimple size={16} weight="bold" aria-hidden />
-            <span>Editar</span>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {/* Módulo Clínica (ADR-0003): o botão só existe para org que contratou
+                e papel que vende. Quem decide de fato é a API e o banco. */}
+            {podeVender && (
+              <Button asChild>
+                <Link href={`/app/clinica/vendas/nova?contato=${contactId}`}>
+                  <Receipt size={16} weight="bold" aria-hidden />
+                  <span>Nova venda</span>
+                </Link>
+              </Button>
+            )}
+            <Button variant="outline" onClick={() => setEditOpen(true)}>
+              <PencilSimple size={16} weight="bold" aria-hidden />
+              <span>Editar</span>
+            </Button>
+          </div>
         )}
       </header>
 

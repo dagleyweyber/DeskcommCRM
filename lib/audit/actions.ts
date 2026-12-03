@@ -332,4 +332,9 @@ export type AuditAction =
   | "clinica_pacote_modelo.created"
   | "clinica_pacote_modelo.updated"
   | "clinica_pacote_modelo.archived"
-  | "clinica_pacote_modelo.restored";
+  | "clinica_pacote_modelo.restored"
+  // Venda da clínica (migration 0229). Aprovar desconto e cancelar são ações
+  // sensíveis (spec §10): metadata leva o motivo. CPF nunca entra em metadata.
+  | "clinica_venda.created"
+  | "clinica_venda.discount_approved"
+  | "clinica_venda.cancelled";

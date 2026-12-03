@@ -78,27 +78,40 @@ export async function lerCorpo<T>(
   }
 }
 
-/** Erro do PostgREST/Postgres → resposta HTTP sem vazar detalhe interno. */
+/**
+ * Erro do PostgREST/Postgres → resposta HTTP sem vazar detalhe interno.
+ *
+ * `mensagens` aceita as chaves genéricas (`duplicado`, `invalido`) e o NOME do
+ * erro levantado pelas funções do módulo (`raise exception 'clinica_…'`): o
+ * PostgREST devolve esse nome em `message`, e só a mensagem amigável mapeada
+ * sai na resposta — nunca o texto do banco.
+ */
 export function falhaDoBanco(
   error: { code?: string; message?: string },
   requestId: string,
   mensagens: Partial<Record<string, string>> = {},
 ): Response {
+  const nomeado = error.message ? mensagens[error.message.trim()] : undefined;
   if (error.code === "23505") {
-    return fail("state_conflict", mensagens.duplicado ?? "Já existe um registro com estes dados.", 409, {
+    return fail("state_conflict", nomeado ?? mensagens.duplicado ?? "Já existe um registro com estes dados.", 409, {
       requestId,
     });
   }
   if (error.code === "42501") {
-    return fail("forbidden_role", "Seu papel não permite esta ação.", 403, { requestId });
+    return fail("forbidden_role", nomeado ?? "Seu papel não permite esta ação.", 403, { requestId });
   }
-  if (error.code === "23514" || error.code === "23503") {
-    return fail("validation_failed", mensagens.invalido ?? "Dados inválidos para esta operação.", 422, {
+  if (error.code === "55000") {
+    return fail("state_conflict", nomeado ?? "Este registro mudou de situação. Atualize a página.", 409, {
+      requestId,
+    });
+  }
+  if (error.code === "23514" || error.code === "23503" || error.code === "22023") {
+    return fail("validation_failed", nomeado ?? mensagens.invalido ?? "Dados inválidos para esta operação.", 422, {
       requestId,
     });
   }
   if (error.code === "P0002") {
-    return fail("not_found", "Registro não encontrado.", 404, { requestId });
+    return fail("not_found", nomeado ?? "Registro não encontrado.", 404, { requestId });
   }
   return fail("internal_error", "Erro ao gravar. Tente de novo.", 500, { requestId });
 }

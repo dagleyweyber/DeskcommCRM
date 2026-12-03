@@ -205,6 +205,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     sidebar: true,
     module: "clinica_pacotes",
   },
+  {
+    href: "/app/clinica/vendas",
+    label: "Vendas da clínica",
+    description: "Pacotes e produtos vendidos: situação, aprovação de desconto e cancelamento.",
+    icon: Receipt,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+  },
 
   // ---- CRM — o funil ----
   {

@@ -237,6 +237,25 @@ const PARES: Array<{
     arquivo: "lib/automations/estados-do-envio.ts",
     simbolo: "ESTADOS_DO_ENVIO",
   },
+  {
+    // lib/clinica/vendas/index.ts → STATUS_VENDA (tupla `as const`; o Zod do filtro usa z.enum direto).
+    tabela: "clinica_vendas",
+    coluna: "status",
+    arquivo: "lib/clinica/vendas/index.ts",
+    simbolo: "STATUS_VENDA",
+  },
+  {
+    tabela: "clinica_venda_itens",
+    coluna: "tipo",
+    arquivo: "lib/clinica/vendas/index.ts",
+    simbolo: "TIPOS_ITEM_VENDA",
+  },
+  {
+    tabela: "clinica_venda_pagamentos",
+    coluna: "forma",
+    arquivo: "lib/clinica/vendas/index.ts",
+    simbolo: "FORMAS_PAGAMENTO",
+  },
 ];
 
 /** Tira um nível de parênteses externos, se ele envolver a expressão inteira. */

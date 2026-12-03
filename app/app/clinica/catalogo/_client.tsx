@@ -3,6 +3,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
+import { CampoReais } from "@/components/clinica/CampoReais";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -43,7 +44,7 @@ import {
   type Produto,
   type Unidade,
 } from "@/lib/clinica/catalogo";
-import { formatCentsBRL, parseReaisToCents } from "@/lib/money";
+import { formatCentsBRL } from "@/lib/money";
 
 interface Props {
   podeEditar: boolean;
@@ -68,50 +69,6 @@ export function CatalogoClient({ podeEditar, podeConfigurar }: Props) {
         <RegrasTab podeConfigurar={podeConfigurar} />
       </TabsContent>
     </Tabs>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Campo de valor em reais (aceita "249,90", "249.90", "1.234,56")
-// ---------------------------------------------------------------------------
-
-function CampoReais({
-  id,
-  cents,
-  onChange,
-  disabled,
-}: {
-  id: string;
-  cents: number | null;
-  onChange: (cents: number | null) => void;
-  disabled?: boolean;
-}) {
-  const [texto, setTexto] = useState(cents === null ? "" : (cents / 100).toFixed(2).replace(".", ","));
-  const [invalido, setInvalido] = useState(false);
-  return (
-    <Input
-      id={id}
-      inputMode="decimal"
-      placeholder="0,00"
-      value={texto}
-      disabled={disabled}
-      aria-invalid={invalido}
-      className={invalido ? "border-destructive" : undefined}
-      onChange={(e) => setTexto(e.target.value)}
-      onBlur={() => {
-        if (texto.trim() === "") {
-          setInvalido(false);
-          onChange(null);
-          return;
-        }
-        const c = parseReaisToCents(texto);
-        setInvalido(c === null);
-        if (c !== null) {
-          onChange(c);
-          setTexto((c / 100).toFixed(2).replace(".", ","));
-        }
-      }}
-    />
   );
 }
 
