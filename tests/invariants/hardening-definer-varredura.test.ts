@@ -112,6 +112,19 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "publicada e que o objeto <org>/<venda>/<sha256>.pdf existe no bucket. Migration 0230.",
   },
   {
+    fn: "fn_clinica_contrato_enviar(uuid,uuid,uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/contratos/[id]/enviar com a sessão do usuário. As tabelas de assinatura " +
+      "não têm escrita para authenticated; a função confere papel, contrato, número conectado da org " +
+      "e conversa do mesmo contato. Recebe só o HASH do token. Migration 0231.",
+  },
+  {
+    fn: "fn_clinica_contrato_envio_resultado(uuid,uuid,uuid,text)",
+    razao:
+      "A mesma rota de envio grava o id da mensagem ou o erro, com a sessão do usuário. Confere papel " +
+      "e org; o trigger de guarda impede reescrever evidência. Migration 0231.",
+  },
+  {
     fn: "fn_log_event(uuid,text,jsonb)",
     razao:
       "Chamada de dentro dos triggers de domínio; o grant a authenticated foi " +

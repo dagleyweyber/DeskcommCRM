@@ -1,0 +1,131 @@
+/**
+ * Assinatura do contrato — vocabulário, validação e textos. Puro (sem banco):
+ * a tela da clínica, a página pública e o servidor usam o mesmo código.
+ *
+ * PROVA DE AUTORIA (ADR-0006, emenda 2026-12-03): o cliente MANDA um código do
+ * próprio WhatsApp para a conversa da clínica; o banco procura essa mensagem
+ * recebida. Não é a clínica que envia um código ao cliente — esse código ficaria
+ * no WhatsApp da clínica e no inbox, legível para a equipe.
+ */
+import { z } from "zod";
+
+import { isValidCpf } from "@/lib/schemas/contacts";
+
+// ---------------------------------------------------------------------------
+// Vocabulário (pareado com os CHECKs da 0231)
+// ---------------------------------------------------------------------------
+
+export const STATUS_ASSINATURA = ["ativo", "assinado", "substituido", "cancelado"] as const;
+export type StatusAssinatura = (typeof STATUS_ASSINATURA)[number];
+
+/** Provedores que enviam o link. `zernio` (canal intermediado) fica de fora por ora. */
+export const PROVEDORES_ASSINATURA = ["waha", "meta_cloud"] as const;
+export type ProvedorAssinatura = (typeof PROVEDORES_ASSINATURA)[number];
+
+/** Estado do link como a página pública o vê. */
+export type EstadoDoLink = "ativo" | "assinado" | "substituido" | "expirado" | "invalido";
+
+/** Modelo da Meta para o envio pela API oficial (texto em docs/specs/clinica/templates-whatsapp.md). */
+export const TEMPLATE_LINK_ASSINATURA = { nome: "clinica_contrato_para_assinar", idioma: "pt_BR" } as const;
+
+/** Token do link: 32 bytes em base64url = 43 caracteres. */
+export const RE_TOKEN = /^[A-Za-z0-9_-]{43}$/;
+
+// ---------------------------------------------------------------------------
+// Entrada
+// ---------------------------------------------------------------------------
+
+export const enviarContratoSchema = z.object({ canal_id: z.uuid() }).strict();
+
+export const conferirDocumentoSchema = z
+  .object({
+    cpf: z.string().refine(isValidCpf, "CPF inválido."),
+    nascimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Data inválida."),
+  })
+  .strict();
+
+export const assinarSchema = z
+  .object({
+    /** O texto exato da cláusula que a pessoa viu e marcou. O banco compara com a versão. */
+    aceite_texto: z.string().min(10).max(4000),
+    concordo: z.literal(true),
+  })
+  .strict();
+
+// ---------------------------------------------------------------------------
+// Textos
+// ---------------------------------------------------------------------------
+
+export function primeiroNome(nome: string): string {
+  const n = nome.trim().split(/\s+/)[0] ?? "";
+  return n.length > 0 ? n : "tudo bem";
+}
+
+/** Mensagem com o link (envio pela conexão por QR, onde não há modelo da Meta). */
+export function textoDoLink(d: {
+  nome: string;
+  clinica: string;
+  resumo: string;
+  url: string;
+  expiraEm: string;
+}): string {
+  return [
+    `Olá, ${primeiroNome(d.nome)}! Seu contrato com a ${d.clinica} está pronto para assinatura.`,
+    "",
+    `Ele inclui: ${d.resumo}.`,
+    "",
+    "Para ler e assinar pelo celular, acesse:",
+    d.url,
+    "",
+    `O link é pessoal e vale até ${d.expiraEm}. Se você não reconhece este contrato, ignore esta mensagem.`,
+  ].join("\n");
+}
+
+/** O que o cliente manda do WhatsApp dele para confirmar (pré-preenchido no wa.me). */
+export function textoDeConfirmacao(codigoContrato: string, codigo: string): string {
+  return `Confirmo que estou assinando o contrato ${codigoContrato}. Código: ${codigo}`;
+}
+
+/** wa.me só aceita dígitos; sem número conhecido, a página orienta a responder na conversa. */
+export function linkWhatsApp(telefoneClinica: string | null, texto: string): string | null {
+  const digitos = (telefoneClinica ?? "").replace(/\D/g, "");
+  if (digitos.length < 10) return null;
+  return `https://wa.me/${digitos}?text=${encodeURIComponent(texto)}`;
+}
+
+/** CPF mascarado para o relatório: ***.982.247-** */
+export function cpfMascarado(cpfFormatado: string): string {
+  const d = cpfFormatado.replace(/\D/g, "");
+  if (d.length !== 11) return "***";
+  return `***.${d.slice(3, 6)}.${d.slice(6, 9)}-**`;
+}
+
+// ---------------------------------------------------------------------------
+// Leitura (tela da clínica)
+// ---------------------------------------------------------------------------
+
+export interface PedidoDeAssinatura {
+  id: string;
+  status: StatusAssinatura;
+  canal_provider: ProvedorAssinatura;
+  channel_session_id: string;
+  expira_em: string;
+  envio_erro: string | null;
+  envio_mensagem_id: string | null;
+  visualizado_em: string | null;
+  documento_conferido_em: string | null;
+  telefone_confirmado_em: string | null;
+  assinado_em: string | null;
+  codigo_verificacao: string | null;
+  pdf_assinado_sha256: string | null;
+  created_at: string;
+}
+
+export interface CanalParaEnvio {
+  id: string;
+  nome: string;
+  provider: string;
+  conectado: boolean;
+  /** Por que não dá para enviar por este número (null = pode). */
+  bloqueio: string | null;
+}

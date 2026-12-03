@@ -171,15 +171,22 @@ export const ROTULO_STATUS_CONTRATO: Record<StatusContrato, string> = {
 export const STATUS_VERSAO_CONTRATO = ["rascunho", "publicada"] as const;
 export type StatusVersaoContrato = (typeof STATUS_VERSAO_CONTRATO)[number];
 
+/** Pareado com o CHECK de clinica_contrato_eventos.tipo (0230, ampliado na 0231). */
 export const TIPOS_EVENTO_CONTRATO = [
   "gerado",
   "cancelado",
   "enviado",
+  "envio_falhou",
   "visualizado",
   "codigo_enviado",
+  "documento_conferido",
+  "confirmacao_solicitada",
+  "telefone_confirmado",
   "assinado",
+  "copia_enviada",
   "expirado",
 ] as const;
+export type TipoEventoContrato = (typeof TIPOS_EVENTO_CONTRATO)[number];
 
 // ---------------------------------------------------------------------------
 // Leitura
