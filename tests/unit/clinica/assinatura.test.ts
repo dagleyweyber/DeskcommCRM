@@ -6,6 +6,7 @@ import {
   conferirDocumentoSchema,
   cpfMascarado,
   linkWhatsApp,
+  mesmoNumero,
   primeiroNome,
   textoDeConfirmacao,
   textoDoLink,
@@ -58,5 +59,16 @@ describe("validação da página pública", () => {
     expect(assinarSchema.safeParse({ ...base, concordo: true }).success).toBe(true);
     expect(assinarSchema.safeParse({ ...base, concordo: false }).success).toBe(false);
     expect(assinarSchema.safeParse({ ...base, documento_sha256: "x", concordo: true }).success).toBe(false);
+  });
+});
+
+describe("mesmoNumero (cliente = número da clínica)", () => {
+  it("mesmo número com e sem +55 e com o nono dígito", () => {
+    expect(mesmoNumero("+55 84 99999-9030", "5584999999030")).toBe(true);
+    expect(mesmoNumero("+5584999999030", "558499999030")).toBe(true);
+  });
+  it("números diferentes ou ausentes", () => {
+    expect(mesmoNumero("+5584999999030", "+5584999999031")).toBe(false);
+    expect(mesmoNumero(null, "+5584999999030")).toBe(false);
   });
 });

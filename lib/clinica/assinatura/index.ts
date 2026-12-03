@@ -91,6 +91,17 @@ export function linkWhatsApp(telefoneClinica: string | null, texto: string): str
   return `https://wa.me/${digitos}?text=${encodeURIComponent(texto)}`;
 }
 
+/**
+ * O cliente e o número da clínica são o MESMO WhatsApp? (compara os 8 últimos
+ * dígitos: cobre +55 e o nono dígito). Aí a confirmação nunca chegaria como
+ * mensagem recebida — e não deve: mensagem do número da clínica não prova autoria.
+ */
+export function mesmoNumero(a: string | null | undefined, b: string | null | undefined): boolean {
+  const da = (a ?? "").replace(/\D/g, "");
+  const db = (b ?? "").replace(/\D/g, "");
+  return da.length >= 8 && db.length >= 8 && da.slice(-8) === db.slice(-8);
+}
+
 /** CPF mascarado para o relatório: ***.982.247-** */
 export function cpfMascarado(cpfFormatado: string): string {
   const d = cpfFormatado.replace(/\D/g, "");
@@ -123,6 +134,8 @@ export interface PedidoDeAssinatura {
 export interface CanalParaEnvio {
   id: string;
   nome: string;
+  /** Telefone do próprio número da clínica (para barrar envio ao mesmo número). */
+  telefone: string | null;
   /** O canal só envia fora da conversa com modelo aprovado (capabilitiesOf). */
   exige_modelo: boolean;
   conectado: boolean;

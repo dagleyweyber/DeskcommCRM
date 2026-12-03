@@ -233,6 +233,7 @@ function ConferirDocumento({ base, bloqueado, aoConfirmar }: { base: string; blo
 function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: () => void }) {
   const [pedido, setPedido] = useState<{ codigo: string; texto: string; whatsapp: string | null } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
+  const [demorando, setDemorando] = useState(false);
   const confirmou = useRef(false);
 
   useEffect(() => {
@@ -263,7 +264,12 @@ function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: (
         aoConfirmar();
       }
     }, 3000);
-    return () => clearInterval(id);
+    // Passou 1 minuto sem chegar: mostra o que conferir (o erro mais comum é mandar de outro número).
+    const aviso = setTimeout(() => setDemorando(true), 60_000);
+    return () => {
+      clearInterval(id);
+      clearTimeout(aviso);
+    };
   }, [pedido, base, aoConfirmar]);
 
   if (erro) return <p className="text-sm text-error-fg">{erro}</p>;
@@ -288,6 +294,12 @@ function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: (
       <p className="text-center text-xs text-muted-foreground" role="status">
         Aguardando a sua mensagem… esta tela avança sozinha quando ela chegar.
       </p>
+      {demorando && (
+        <p className="rounded-md bg-warning-bg p-3 text-sm text-warning-fg">
+          Ainda não recebemos. Confira se a mensagem saiu do <strong>seu</strong> WhatsApp — o número que recebeu o link —
+          para o número da clínica, e se o código está igual ao de cima.
+        </p>
+      )}
     </div>
   );
 }

@@ -34,6 +34,7 @@ import {
   TEMPLATE_LINK_ASSINATURA,
   cpfMascarado,
   linkWhatsApp,
+  mesmoNumero,
   primeiroNome,
   textoDeConfirmacao,
   textoDoLink,
@@ -59,6 +60,8 @@ export const MENSAGENS_ASSINATURA: Record<string, string> = {
   clinica_assinatura_nao_encontrada: "Pedido de assinatura não encontrado.",
   clinica_modelo_nao_aprovado: "O modelo de mensagem para a API oficial ainda não está aprovado na Meta. Use um número conectado por QR code.",
   clinica_contato_sem_telefone: "O contato não tem telefone de WhatsApp.",
+  clinica_mesmo_numero:
+    "O telefone do cliente é o mesmo deste número da clínica. Envie por outro número: a confirmação precisa sair do WhatsApp do cliente.",
   clinica_sem_permissao: "Seu papel não permite esta ação.",
   clinica_modulo_inativo: "Módulo não contratado.",
 };
@@ -156,6 +159,7 @@ export async function canaisParaEnvio(sb: SupabaseClient, orgId: string): Promis
         return {
           id: c.id,
           nome: c.display_name,
+          telefone: c.phone_number,
           exige_modelo: modelo,
           conectado,
           bloqueio,
@@ -217,6 +221,9 @@ export async function enviarParaAssinatura(
     .maybeSingle();
   const contato = ct as { name: string | null; display_name: string | null; phone_number: string | null } | null;
   if (!contato?.phone_number) return { ok: false, error: { code: "23514", message: "clinica_contato_sem_telefone" } };
+  if (mesmoNumero(contato.phone_number, canal.telefone)) {
+    return { ok: false, error: { code: "23514", message: "clinica_mesmo_numero" } };
+  }
 
   const [venda, clinica] = await Promise.all([lerVenda(sb, ctx.orgId, contrato.venda_id), dadosDaClinica(sb, ctx.orgId)]);
   if (!venda.ok) return venda;
