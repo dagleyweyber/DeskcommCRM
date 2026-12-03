@@ -82,7 +82,7 @@ export function ModelosContratoClient({ podeEditar }: { podeEditar: boolean }) {
               <li key={m.id}>
                 <Link
                   href={`/app/clinica/contratos/${m.id}`}
-                  className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
+                  className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                 >
                   <span className="min-w-0 flex-1 truncate font-medium">{m.nome}</span>
                   {publicada ? (

@@ -253,7 +253,7 @@ function Formulario({
                   type="button"
                   disabled={!podeEditar}
                   onClick={() => inserirVariavel(v.chave)}
-                  className="block w-full rounded px-2 py-1 text-left hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent"
+                  className="block w-full rounded px-2 py-1 text-left hover:bg-muted focus-visible:bg-muted focus-visible:outline-none disabled:cursor-default disabled:hover:bg-transparent"
                 >
                   <code className="text-xs">{`{{${v.chave}}}`}</code>
                   <span className="block text-xs text-muted-foreground">{v.descricao}</span>
@@ -292,7 +292,7 @@ function Formulario({
                     key={v.id}
                     type="button"
                     onClick={() => setVerVersao(v)}
-                    className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:outline-none"
+                    className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                   >
                     Versão {v.versao}
                     <span className="block text-xs text-muted-foreground">{dataHora(v.publicada_em ?? v.updated_at)}</span>

@@ -119,7 +119,7 @@ function EscolherContato({ aoEscolher }: { aoEscolher: (id: string) => void }) {
                   <button
                     type="button"
                     onClick={() => aoEscolher(c.id)}
-                    className="flex w-full flex-wrap justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
+                    className="flex w-full flex-wrap justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
                   >
                     <span className="font-medium">{rotuloDoContato(c)}</span>
                     <span className="text-muted-foreground">{c.phone_number ?? c.email ?? ""}</span>
