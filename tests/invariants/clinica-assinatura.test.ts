@@ -349,12 +349,12 @@ describe("assinar", () => {
 describe("módulo suspenso (trava 4, ADR-0003)", () => {
   it("link já enviado deixa de abrir e de assinar enquanto o módulo estiver suspenso", () => {
     const p = pedidoAtivo();
-    sql(`update public.organization_modules set status = 'suspended' where organization_id = '${ORG}' and module = 'clinica_pacotes';`);
+    sql(`update public.organization_modules set status = 'suspended', suspended_at = now() where organization_id = '${ORG}' and module = 'clinica_pacotes';`);
     try {
       expect(publico(`select public.fn_clinica_assinatura_abrir('${p.token}');`).estado).toBe("invalido");
       expect(conferir(p.token).motivo).toBe("link_invalido");
     } finally {
-      sql(`update public.organization_modules set status = 'active' where organization_id = '${ORG}' and module = 'clinica_pacotes';`);
+      sql(`update public.organization_modules set status = 'active', suspended_at = null where organization_id = '${ORG}' and module = 'clinica_pacotes';`);
     }
     expect(publico(`select public.fn_clinica_assinatura_abrir('${p.token}');`).estado).toBe("ativo");
   });
