@@ -174,6 +174,20 @@ describe("registrar: débito no registro e idempotência", () => {
     expect(registrar(saldo, { appointment_id: ag }).status).toBe("pendente");
   });
 
+  it("0234: sessão com agendamento emite clinica_sessao.registrada (o handler atualiza a Agenda); sem agendamento, não", () => {
+    const { saldo } = saldoNovo();
+    const ag = agendamento();
+    const a = registrar(saldo, { appointment_id: ag, tipo: "falta" });
+    expect(
+      sql(`select count(*) || '|' || max(payload ->> 'appointment_id') || '|' || max(payload ->> 'tipo') || '|' || max(payload ->> 'registrado_por')
+             from public.event_log where event_type = 'clinica_sessao.registrada' and entity_id = '${a.id}';`),
+    ).toBe(`1|${ag}|falta|${ATENDENTE}`);
+    const b = registrar(saldoNovo().saldo);
+    expect(sql(`select count(*) from public.event_log where event_type = 'clinica_sessao.registrada' and entity_id = '${b.id}';`)).toBe("0");
+    // A sessão não escreve no agendamento: quem muda o status é o handler, pelo caminho da Agenda.
+    expect(sql(`select status from public.calendar_appointments where id = '${ag}';`)).not.toBe("no_show");
+  });
+
   it("agendamento de outro serviço é recusado", () => {
     const { saldo } = saldoNovo();
     expect(registrarErro(saldo, { appointment_id: agendamento(OUTRO_SERV) })).toContain("clinica_sessao_servico_diferente");

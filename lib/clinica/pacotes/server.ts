@@ -175,3 +175,4 @@ export {
   listarSessoes,
   registrarSessao,
 } from "./sessoes";
+export { CLINICA_SESSAO_AGENDA_KEY, clinicaSessaoAgendaHandler } from "./agenda.handler";
