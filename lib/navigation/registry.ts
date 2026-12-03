@@ -215,6 +215,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     module: "clinica_pacotes",
   },
   {
+    href: "/app/clinica/pacotes",
+    label: "Pacotes dos clientes",
+    description: "Saldo de sessões por cliente, validade, congelamento e histórico.",
+    icon: ClipboardText,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+  },
+  {
     href: "/app/clinica/contratos",
     label: "Modelos de contrato",
     description: "Texto do contrato com variáveis, versões publicadas e prévia em PDF.",

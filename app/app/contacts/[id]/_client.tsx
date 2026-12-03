@@ -6,6 +6,7 @@ import { ptBR } from "date-fns/locale";
 import { ShieldCheck, PencilSimple, Receipt } from "@/lib/ui/icons";
 import { temModulo } from "@/lib/clinica/modulos";
 import { can } from "@/lib/clinica/permissoes";
+import { PacotesDoContato } from "@/components/clinica/PacotesDoContato";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -54,10 +55,8 @@ export function ContactDetailClient({ contactId }: Props) {
   const isAdmin =
     user.is_platform_admin ||
     (activeOrg && ROLE_RANK[activeOrg.role] >= ROLE_RANK.admin);
-  const podeVender =
-    !!activeOrg &&
-    temModulo(activeOrg.modules ?? [], "clinica_pacotes") &&
-    (user.is_platform_admin || can({ role: activeOrg.role }, "venda.criar"));
+  const temClinica = !!activeOrg && temModulo(activeOrg.modules ?? [], "clinica_pacotes");
+  const podeVender = temClinica && (user.is_platform_admin || can({ role: activeOrg.role }, "venda.criar"));
 
   // Uma decisão, um lugar (lib/contacts/rotulo-do-contato.ts). Esta tela era
   // uma das DUAS que ignoravam o telefone: contato com número e sem nome
@@ -133,6 +132,7 @@ export function ContactDetailClient({ contactId }: Props) {
         <TabsList>
           <TabsTrigger value="overview">Visão geral</TabsTrigger>
           <TabsTrigger value="timeline">Timeline</TabsTrigger>
+          {temClinica && <TabsTrigger value="pacotes">Pacotes</TabsTrigger>}
           {isAdmin && <TabsTrigger value="lgpd">LGPD</TabsTrigger>}
         </TabsList>
 
@@ -196,6 +196,13 @@ export function ContactDetailClient({ contactId }: Props) {
         <TabsContent value="timeline" className="mt-4">
           <TimelineView contactId={contactId} />
         </TabsContent>
+
+        {/* Módulo Clínica (ADR-0003): a aba só existe para a org que contratou. */}
+        {temClinica && (
+          <TabsContent value="pacotes" className="mt-4">
+            <PacotesDoContato contactId={contactId} />
+          </TabsContent>
+        )}
 
         {isAdmin && (
           <TabsContent value="lgpd" className="mt-4">

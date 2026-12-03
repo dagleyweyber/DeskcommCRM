@@ -20685,6 +20685,7 @@ set search_path to 'public'
 as $$
 declare
   v record;
+  v_fuso text;
   v_dias integer;
   v_aplicados integer;
 begin
@@ -20698,7 +20699,10 @@ begin
     raise exception 'clinica_pacote_estado_invalido' using errcode = '55000';
   end if;
 
-  v_dias := greatest(0, ceil(extract(epoch from (now() - v.congelado_desde)) / 86400.0)::integer);
+  -- Dias de CALENDÁRIO no fuso da clínica: congelou segunda e descongelou terça = 1;
+  -- no mesmo dia = 0 (arredondar horas para cima daria um dia a mais de graça).
+  select coalesce(nullif(timezone, ''), 'America/Sao_Paulo') into v_fuso from public.organizations where id = p_org;
+  v_dias := greatest(0, (now() at time zone v_fuso)::date - (v.congelado_desde at time zone v_fuso)::date);
   v_aplicados := case when v.max_congelamento_dias is null then v_dias
                       else least(v_dias, greatest(0, v.max_congelamento_dias - v.dias_congelados)) end;
 
