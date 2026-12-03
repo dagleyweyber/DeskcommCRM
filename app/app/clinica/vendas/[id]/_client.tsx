@@ -70,7 +70,7 @@ export function VendaDetalheClient({ id, podeAprovar, podeCancelar }: Props) {
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight">Venda para {venda.contato_nome ?? "Sem nome"}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Venda para {venda.contato_nome}</h1>
             <BadgeStatusVenda status={venda.status} />
           </div>
           <p className="text-sm text-muted-foreground">

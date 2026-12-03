@@ -67,7 +67,7 @@ export function VendasClient({ podeVender }: { podeVender: boolean }) {
                 href={`/app/clinica/vendas/${v.id}`}
                 className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none"
               >
-                <span className="min-w-0 flex-1 truncate font-medium">{v.contato_nome ?? "Sem nome"}</span>
+                <span className="min-w-0 flex-1 truncate font-medium">{v.contato_nome}</span>
                 <span className="text-sm text-muted-foreground">
                   {format(new Date(v.created_at), "dd/MM/yyyy HH:mm", { locale: ptBR })}
                 </span>

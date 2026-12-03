@@ -204,7 +204,8 @@ export interface VendaPagamento {
 export interface VendaResumo {
   id: string;
   contact_id: string;
-  contato_nome: string | null;
+  /** Rótulo pronto (rotuloDoContato): nome, telefone ou "Sem nome". */
+  contato_nome: string;
   lead_id: string | null;
   vendedor_user_id: string | null;
   status: StatusVenda;

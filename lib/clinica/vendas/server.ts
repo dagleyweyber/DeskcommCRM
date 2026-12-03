@@ -12,6 +12,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { cifrarCpfBytes, hashCpf } from "@/lib/contacts/cpf";
+import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 import type { StatusVenda, Venda, VendaCriada, VendaInput, VendaResumo } from "./index";
 
@@ -119,17 +120,13 @@ export async function cancelarVenda(
 // ---------------------------------------------------------------------------
 
 const COLUNAS_RESUMO =
-  "id, contact_id, lead_id, vendedor_user_id, status, subtotal_cents, desconto_cents, total_cents, currency, created_at, confirmada_em, cancelada_em, contacts(name, display_name)";
+  "id, contact_id, lead_id, vendedor_user_id, status, subtotal_cents, desconto_cents, total_cents, currency, created_at, confirmada_em, cancelada_em, contacts(name, display_name, phone_number)";
 
-type ContatoEmbutido = { name: string | null; display_name: string | null } | null;
-
-function nomeDoContato(c: ContatoEmbutido): string | null {
-  return c?.display_name || c?.name || null;
-}
+type ContatoEmbutido = { name: string | null; display_name: string | null; phone_number: string | null } | null;
 
 function paraResumo(r: Record<string, unknown>): VendaResumo {
   const { contacts, ...resto } = r as Record<string, unknown> & { contacts: ContatoEmbutido };
-  return { ...(resto as unknown as VendaResumo), contato_nome: nomeDoContato(contacts) };
+  return { ...(resto as unknown as VendaResumo), contato_nome: rotuloDoContato(contacts) };
 }
 
 export async function listarVendas(
@@ -229,7 +226,7 @@ export async function contextoNovaVenda(
     data: {
       contato: {
         id: contato.id,
-        nome: contato.display_name || contato.name || "Sem nome",
+        nome: rotuloDoContato(contato),
         tem_cpf: !!contato.cpf_hash,
         nascimento: contato.birthdate,
         telefone: contato.phone_number,
