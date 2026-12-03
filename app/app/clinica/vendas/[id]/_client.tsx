@@ -1,9 +1,10 @@
 "use client";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -20,7 +21,13 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useContratosDaVenda, useGerarContrato, useModelosContrato } from "@/hooks/clinica/useContratos";
+import {
+  useAssinaturaDoContrato,
+  useContratosDaVenda,
+  useEnviarContrato,
+  useGerarContrato,
+  useModelosContrato,
+} from "@/hooks/clinica/useContratos";
 import { useAprovarDesconto, useCancelarVenda, useVenda } from "@/hooks/clinica/useVendas";
 import { ROTULO_STATUS_CONTRATO, versoesDoModelo } from "@/lib/clinica/contratos";
 import {
@@ -433,11 +440,7 @@ function CartaoContrato({ venda, podeGerar }: { venda: Venda; podeGerar: boolean
           </p>
         )}
 
-        {vivo?.status === "gerado" && (
-          <p className="text-xs text-muted-foreground">
-            O envio para o cliente assinar pelo WhatsApp chega na próxima etapa do módulo. Por enquanto, baixe e confira o PDF.
-          </p>
-        )}
+        {vivo && podeGerar && <SecaoAssinatura contratoId={vivo.id} contratoStatus={vivo.status} vendaAberta={venda.status === "aguardando_contrato"} />}
 
         {anteriores.length > 0 && (
           <details className="text-xs text-muted-foreground">
@@ -454,5 +457,131 @@ function CartaoContrato({ venda, podeGerar }: { venda: Venda; podeGerar: boolean
         )}
       </CardContent>
     </Card>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Envio para assinatura (Fase 2d)
+// ---------------------------------------------------------------------------
+
+function SecaoAssinatura({
+  contratoId,
+  contratoStatus,
+  vendaAberta,
+}: {
+  contratoId: string;
+  contratoStatus: string;
+  vendaAberta: boolean;
+}) {
+  const qc = useQueryClient();
+  const { data } = useAssinaturaDoContrato(contratoId);
+  const enviar = useEnviarContrato(contratoId);
+  const [canalEscolhido, setCanalEscolhido] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const canais = data?.canais ?? [];
+  const pedido = data?.pedidos[0] ?? null;
+  const assinado = pedido?.status === "assinado";
+  const disponiveis = canais.filter((c) => !c.bloqueio);
+  const canalId = canalEscolhido ?? pedido?.channel_session_id ?? disponiveis[0]?.id ?? null;
+  const podeEnviar = vendaAberta && !assinado && ["gerado", "enviado", "visualizado"].includes(contratoStatus);
+
+  // O cliente assina do celular dele: quando a tela percebe, a venda (confirmada) atualiza também.
+  useEffect(() => {
+    if (assinado) void qc.invalidateQueries({ queryKey: ["clinica", "vendas"] });
+  }, [assinado, qc]);
+
+  function onEnviar() {
+    if (!canalId) return;
+    setErro(null);
+    enviar.mutate(canalId, {
+      onSuccess: (r) =>
+        r.enviado
+          ? toast.success(pedido ? "Novo link enviado (o anterior deixou de valer)" : "Contrato enviado para assinatura")
+          : setErro(`O link foi criado, mas a mensagem não saiu: ${r.erro ?? "erro desconhecido"}. Tente reenviar.`),
+      onError: (e) => setErro(e instanceof Error ? e.message : "Não foi possível enviar."),
+    });
+  }
+
+  return (
+    <div className="space-y-3 rounded-md border p-3">
+      <p className="font-medium">Assinatura pelo cliente</p>
+
+      {pedido && (
+        <ol className="space-y-1 text-xs">
+          <Etapa feito={!!pedido.envio_mensagem_id} falhou={!!pedido.envio_erro} texto={`Link enviado em ${dataHora(pedido.created_at)} (vale até ${dataHora(pedido.expira_em)})`} />
+          <Etapa feito={!!pedido.visualizado_em} texto="Cliente abriu o contrato" />
+          <Etapa feito={!!pedido.documento_conferido_em} texto="CPF e nascimento conferidos" />
+          <Etapa feito={!!pedido.telefone_confirmado_em} texto="Confirmou pelo próprio WhatsApp" />
+          <Etapa feito={assinado} texto={assinado && pedido.assinado_em ? `Assinado em ${dataHora(pedido.assinado_em)}` : "Assinatura"} />
+        </ol>
+      )}
+      {pedido?.envio_erro && <p className="text-xs text-error-fg">Falha no envio: {pedido.envio_erro}</p>}
+      {pedido && !assinado && pedido.status === "ativo" && new Date(pedido.expira_em) < new Date() && (
+        <p className="text-xs text-warning-fg">O link venceu. Reenvie para gerar um novo.</p>
+      )}
+
+      {assinado ? (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button asChild>
+            <a href={`/api/v1/clinica/contratos/${contratoId}/pdf-assinado`}>Baixar contrato assinado</a>
+          </Button>
+          {pedido?.codigo_verificacao && (
+            <span className="text-xs text-muted-foreground">
+              Código de verificação <code>{pedido.codigo_verificacao}</code>
+            </span>
+          )}
+        </div>
+      ) : podeEnviar ? (
+        canais.length === 0 ? (
+          <p className="text-xs text-muted-foreground">
+            Nenhum número de WhatsApp nesta clínica.{" "}
+            <Link href="/app/connections" className="underline underline-offset-2">
+              Conectar um número
+            </Link>
+          </p>
+        ) : (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="canal-assinatura">Enviar pelo número</Label>
+              <Select value={canalId ?? undefined} onValueChange={setCanalEscolhido}>
+                <SelectTrigger id="canal-assinatura" className="w-72">
+                  <SelectValue placeholder="Escolha o número" />
+                </SelectTrigger>
+                <SelectContent>
+                  {canais.map((c) => (
+                    <SelectItem key={c.id} value={c.id} disabled={!!c.bloqueio}>
+                      {c.nome}
+                      {c.exige_modelo ? " · API oficial" : " · QR code"}
+                      {c.bloqueio ? ` — ${c.bloqueio}` : ""}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button onClick={onEnviar} disabled={!canalId || enviar.isPending}>
+              {enviar.isPending ? "Enviando…" : pedido ? "Reenviar link" : "Enviar para assinatura"}
+            </Button>
+          </div>
+        )
+      ) : null}
+
+      {erro && (
+        <p role="alert" className="rounded-md bg-error-bg p-2 text-error-fg">
+          {erro}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Etapa({ feito, falhou, texto }: { feito: boolean; falhou?: boolean; texto: string }) {
+  return (
+    <li className={feito ? "text-foreground" : falhou ? "text-error-fg" : "text-muted-foreground"}>
+      <span aria-hidden className="mr-1">
+        {feito ? "✓" : falhou ? "✕" : "○"}
+      </span>
+      {texto}
+    </li>
   );
 }

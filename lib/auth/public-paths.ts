@@ -25,6 +25,14 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/team\/accept-invite\/.+$/,
   // Botão de link da campanha (app/l/[codigo]): quem clica é o paciente, sem sessão.
   /^\/l\/[A-Za-z0-9]+$/,
+  // Assinatura do contrato (Módulos Clínica, ADR-0006): quem assina é o cliente,
+  // sem sessão. O token (43 chars base64url) é a credencial; as rotas conferem o
+  // hash no banco e têm limite por IP. Formato exato — nada de sub-path livre.
+  /^\/assinar\/[A-Za-z0-9_-]{43}$/,
+  /^\/api\/v1\/assinatura\/[A-Za-z0-9_-]{43}(\/(pdf|pdf-assinado|documento|confirmacao|assinar))?$/,
+  // Verificação pública de contrato assinado (código de 12 hex ou upload do PDF).
+  /^\/verificar(\/[0-9A-F]{12})?$/,
+  /^\/api\/v1\/verificar$/,
   /^\/account-suspended$/,
 ];
 

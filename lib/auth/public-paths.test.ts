@@ -25,3 +25,20 @@ describe("isPublicPath", () => {
     expect(isPublicPath("/api/v1/system/version")).toBe(false);
   });
 });
+
+describe("assinatura e verificação de contrato (Módulos Clínica)", () => {
+  const token = "A".repeat(40) + "b_-";
+  it("libera a página e as rotas do link com token no formato exato", () => {
+    expect(isPublicPath(`/assinar/${token}`)).toBe(true);
+    expect(isPublicPath(`/api/v1/assinatura/${token}`)).toBe(true);
+    expect(isPublicPath(`/api/v1/assinatura/${token}/assinar`)).toBe(true);
+    expect(isPublicPath("/verificar/0123456789AB")).toBe(true);
+    expect(isPublicPath("/api/v1/verificar")).toBe(true);
+  });
+  it("token fora do formato e sub-path desconhecido não passam", () => {
+    expect(isPublicPath("/assinar/curto")).toBe(false);
+    expect(isPublicPath(`/api/v1/assinatura/${token}/qualquer`)).toBe(false);
+    expect(isPublicPath(`/assinar/${token}/x`)).toBe(false);
+    expect(isPublicPath("/verificar/abc")).toBe(false);
+  });
+});

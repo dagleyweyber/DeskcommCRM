@@ -171,15 +171,22 @@ export const ROTULO_STATUS_CONTRATO: Record<StatusContrato, string> = {
 export const STATUS_VERSAO_CONTRATO = ["rascunho", "publicada"] as const;
 export type StatusVersaoContrato = (typeof STATUS_VERSAO_CONTRATO)[number];
 
+/** Pareado com o CHECK de clinica_contrato_eventos.tipo (0230, ampliado na 0231). */
 export const TIPOS_EVENTO_CONTRATO = [
   "gerado",
   "cancelado",
   "enviado",
+  "envio_falhou",
   "visualizado",
   "codigo_enviado",
+  "documento_conferido",
+  "confirmacao_solicitada",
+  "telefone_confirmado",
   "assinado",
+  "copia_enviada",
   "expirado",
 ] as const;
+export type TipoEventoContrato = (typeof TIPOS_EVENTO_CONTRATO)[number];
 
 // ---------------------------------------------------------------------------
 // Leitura
@@ -235,9 +242,9 @@ export function versoesDoModelo(m: Pick<ModeloContrato, "versoes">): {
 export const CLAUSULA_ACEITE_EXEMPLO =
   "As partes reconhecem como válida a assinatura deste contrato por meio eletrônico, " +
   "nos termos do art. 10, § 2º, da Medida Provisória nº 2.200-2/2001, e concordam que a " +
-  "identificação do CONTRATANTE por código enviado ao seu WhatsApp, a conferência do CPF e " +
-  "da data de nascimento e o registro de data, hora e endereço IP comprovam a autoria e a " +
-  "integridade deste documento.";
+  "conferência do CPF e da data de nascimento do CONTRATANTE, a mensagem enviada do WhatsApp " +
+  "do CONTRATANTE à CONTRATADA com o código de confirmação e o registro de data, hora e " +
+  "endereço IP comprovam a autoria e a integridade deste documento.";
 
 export const CORPO_EXEMPLO = `# Contrato de prestação de serviços estéticos
 

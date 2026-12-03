@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
+import type { CanalParaEnvio, PedidoDeAssinatura } from "@/lib/clinica/assinatura";
 import type { Contrato, ModeloContrato, RascunhoContrato } from "@/lib/clinica/contratos";
 
 const RAIZ = ["clinica", "contratos"] as const;
@@ -106,4 +107,35 @@ export async function abrirPreviaContrato(dados: RascunhoContrato): Promise<void
     aba?.close();
     throw e;
   }
+}
+
+// ---- Assinatura (Fase 2d) ----
+
+export function useAssinaturaDoContrato(contratoId: string | null) {
+  return useQuery({
+    queryKey: [...RAIZ, "assinatura", contratoId] as const,
+    enabled: !!contratoId,
+    // O cliente assina do celular dele: a tela da clínica acompanha sozinha.
+    refetchInterval: 15_000,
+    queryFn: () =>
+      apiClient
+        .get<{ data: { canais: CanalParaEnvio[]; pedidos: PedidoDeAssinatura[] } }>(
+          `/api/v1/clinica/contratos/${encodeURIComponent(contratoId ?? "")}/assinatura`,
+        )
+        .then((r) => r.data),
+  });
+}
+
+export function useEnviarContrato(contratoId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (canalId: string) =>
+      apiClient
+        .post<{ data: { assinatura_id: string; expira_em: string; enviado: boolean; erro: string | null } }>(
+          `/api/v1/clinica/contratos/${encodeURIComponent(contratoId)}/enviar`,
+          { canal_id: canalId },
+        )
+        .then((r) => r.data),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: RAIZ }),
+  });
 }
