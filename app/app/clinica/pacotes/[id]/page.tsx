@@ -25,6 +25,8 @@ export default async function PacoteDetalhePage({ params }: { params: Promise<{ 
           congelar: admin || can(ator, "pacote.congelar"),
           prorrogar: admin || can(ator, "pacote.prorrogar"),
           ajustar: admin || can(ator, "pacote.ajustar_saldo"),
+          registrar: admin || can(ator, "sessao.registrar"),
+          decidir: admin || can(ator, "sessao.estornar"),
         }}
       />
     </div>

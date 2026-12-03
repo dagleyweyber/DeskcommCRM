@@ -162,3 +162,16 @@ export const ajustarSaldo = (sb: SupabaseClient, orgId: string, saldoId: string,
     p_quantidade: quantidade,
     p_motivo: motivo,
   });
+
+// Sessões (Fase 3b): fora do módulo só se importa `index` ou `server` (ADR-0002).
+export {
+  CLINICA_SESSAO_RESPOSTA_KEY,
+  MENSAGENS_SESSAO,
+  TEMPLATE_CONFIRMAR_SESSAO,
+  canaisParaConfirmacao,
+  clinicaSessaoRespostaHandler,
+  confirmarPresencial,
+  decidirSessao,
+  listarSessoes,
+  registrarSessao,
+} from "./sessoes";

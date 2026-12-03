@@ -224,6 +224,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     module: "clinica_pacotes",
   },
   {
+    href: "/app/clinica/sessoes",
+    label: "Sessões a confirmar",
+    description: "Sessões contestadas pelo cliente ou sem confirmação há mais de 24 h: confirmar ou estornar.",
+    icon: ListChecks,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+  },
+  {
     href: "/app/clinica/contratos",
     label: "Modelos de contrato",
     description: "Texto do contrato com variáveis, versões publicadas e prévia em PDF.",

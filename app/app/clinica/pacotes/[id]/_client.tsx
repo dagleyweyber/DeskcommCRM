@@ -22,7 +22,9 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { useAcaoPacote, usePacote } from "@/hooks/clinica/usePacotes";
+import { ListaDeSessoes } from "@/components/clinica/ListaDeSessoes";
+import { RegistrarSessao } from "@/components/clinica/RegistrarSessao";
+import { useAcaoPacote, usePacote, useSessoes } from "@/hooks/clinica/usePacotes";
 import { ROTULO_EVENTO_PACOTE, ROTULO_MOVIMENTO, type PacoteDetalhe } from "@/lib/clinica/pacotes";
 import { formatCentsBRL } from "@/lib/money";
 
@@ -32,12 +34,13 @@ type Dialogo = "congelar" | "descongelar" | "prorrogar" | "ajustar" | null;
 
 interface Props {
   id: string;
-  pode: { congelar: boolean; prorrogar: boolean; ajustar: boolean };
+  pode: { congelar: boolean; prorrogar: boolean; ajustar: boolean; registrar: boolean; decidir: boolean };
 }
 
 export function PacoteDetalheClient({ id, pode }: Props) {
   const { data: p, isLoading, isError } = usePacote(id);
   const [dialogo, setDialogo] = useState<Dialogo>(null);
+  const [registrando, setRegistrando] = useState(false);
 
   if (isLoading) return <Skeleton className="h-72 w-full max-w-4xl" />;
   if (isError || !p) return <Card className="max-w-4xl p-6 text-center text-sm text-error-fg">Pacote não encontrado.</Card>;
@@ -105,6 +108,21 @@ export function PacoteDetalheClient({ id, pode }: Props) {
           </p>
         </CardContent>
       </Card>
+
+      <Card>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0">
+          <CardTitle className="text-base">Sessões</CardTitle>
+          {pode.registrar && (p.situacao === "ativo" || p.situacao === "vencendo") && (
+            <Button size="sm" onClick={() => setRegistrando(true)}>
+              Registrar sessão
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          <SessoesDoPacote pacoteId={p.id} podeDecidir={pode.decidir} />
+        </CardContent>
+      </Card>
+      <RegistrarSessao contactId={p.contact_id} aberto={registrando} aoFechar={() => setRegistrando(false)} />
 
       <Card>
         <CardHeader>
@@ -263,4 +281,10 @@ function DialogoAcao({ pacote, dialogo, aoFechar }: { pacote: PacoteDetalhe; dia
       </DialogContent>
     </Dialog>
   );
+}
+
+function SessoesDoPacote({ pacoteId, podeDecidir }: { pacoteId: string; podeDecidir: boolean }) {
+  const { data, isLoading } = useSessoes({ pacoteId });
+  if (isLoading) return <Skeleton className="h-16 w-full" />;
+  return <ListaDeSessoes sessoes={data ?? []} podeDecidir={podeDecidir} />;
 }

@@ -353,4 +353,10 @@ export type AuditAction =
   | "clinica_pacote.frozen"
   | "clinica_pacote.unfrozen"
   | "clinica_pacote.extended"
-  | "clinica_pacote.balance_adjusted";
+  | "clinica_pacote.balance_adjusted"
+  // Sessões (migration 0233). A confirmação pelo WhatsApp é do cliente (sem
+  // usuário): fica na própria sessão (evidência) e no livro-razão.
+  | "clinica_sessao.registered"
+  | "clinica_sessao.confirmed_in_person"
+  | "clinica_sessao.override_confirmed"
+  | "clinica_sessao.reversed";
