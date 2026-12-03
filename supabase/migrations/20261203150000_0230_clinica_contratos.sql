@@ -285,7 +285,7 @@ create or replace function public.fn_clinica_contrato_evento_imutavel()
 returns trigger
 language plpgsql
 set search_path to 'public'
-as $
+as $$
 begin
   -- Exceção única: DELETE em cascata da org inteira (a org já não existe).
   if tg_op = 'DELETE'
@@ -294,7 +294,7 @@ begin
   end if;
   raise exception 'clinica_contrato_evento_imutavel' using errcode = '55000';
 end;
-$;
+$$;
 
 revoke execute on function public.fn_clinica_contrato_evento_imutavel() from public, anon;
 
