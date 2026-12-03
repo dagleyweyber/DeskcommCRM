@@ -125,6 +125,30 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "e org; o trigger de guarda impede reescrever evidência. Migration 0231.",
   },
   {
+    fn: "fn_clinica_pacote_congelar(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/pacotes/[id]/congelar com a sessão do usuário. Pacotes não têm escrita " +
+      "para authenticated; a função confere gerente+, módulo, org, motivo e estado (R-PAC-06). Migration 0232.",
+  },
+  {
+    fn: "fn_clinica_pacote_descongelar(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/pacotes/[id]/descongelar com a sessão do usuário. Gerente+, motivo; a " +
+      "validade só avança pelos dias congelados até o máximo do pacote. Migration 0232.",
+  },
+  {
+    fn: "fn_clinica_pacote_prorrogar(uuid,uuid,integer,text)",
+    razao:
+      "POST /api/v1/clinica/pacotes/[id]/prorrogar com a sessão do usuário. Gerente+, motivo, dias " +
+      "1..3650 (R-PAC-05). Migration 0232.",
+  },
+  {
+    fn: "fn_clinica_pacote_ajustar(uuid,uuid,integer,text)",
+    razao:
+      "POST /api/v1/clinica/pacotes/saldos/[id]/ajustar com a sessão do usuário. Gerente+, motivo; " +
+      "grava movimento 'ajuste' e recusa saldo negativo (R-PAC-09). Migration 0232.",
+  },
+  {
     fn: "fn_log_event(uuid,text,jsonb)",
     razao:
       "Chamada de dentro dos triggers de domínio; o grant a authenticated foi " +
