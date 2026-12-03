@@ -36,6 +36,7 @@ const ESPERADO: Record<AcaoClinica, Record<"viewer" | "agent" | "manager" | "adm
   "estoque.inventario": { viewer: false, agent: false, manager: true, admin: true },
   "estoque.compra": { viewer: false, agent: false, manager: true, admin: true },
   "catalogo.editar": { viewer: false, agent: false, manager: true, admin: true },
+  "contrato_modelo.editar": { viewer: false, agent: false, manager: true, admin: true },
   "contrato_modelo.publicar": { viewer: false, agent: false, manager: false, admin: true },
   "clinica.configurar": { viewer: false, agent: false, manager: false, admin: true },
 };

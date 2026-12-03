@@ -24,6 +24,7 @@ export default async function VendaDetalhePage({ params }: { params: Promise<{ i
         id={id}
         podeAprovar={admin || can(ator, "desconto.acima_limite")}
         podeCancelar={admin || can(ator, "venda.cancelar")}
+        podeGerarContrato={admin || can(ator, "contrato.gerar")}
       />
     </div>
   );

@@ -337,4 +337,12 @@ export type AuditAction =
   // sensíveis (spec §10): metadata leva o motivo. CPF nunca entra em metadata.
   | "clinica_venda.created"
   | "clinica_venda.discount_approved"
-  | "clinica_venda.cancelled";
+  | "clinica_venda.cancelled"
+  // Contrato da clínica (migration 0230). `downloaded` existe porque o PDF tem
+  // CPF: baixar é acesso a dado pessoal (LGPD) e fica registrado.
+  | "clinica_contrato_modelo.draft_saved"
+  | "clinica_contrato_modelo.published"
+  | "clinica_contrato_modelo.archived"
+  | "clinica_contrato_modelo.restored"
+  | "clinica_contrato.generated"
+  | "clinica_contrato.downloaded";

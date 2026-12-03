@@ -17,9 +17,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { useContratosDaVenda, useGerarContrato, useModelosContrato } from "@/hooks/clinica/useContratos";
 import { useAprovarDesconto, useCancelarVenda, useVenda } from "@/hooks/clinica/useVendas";
+import { ROTULO_STATUS_CONTRATO, versoesDoModelo } from "@/lib/clinica/contratos";
 import {
   ROTULO_FORMA_PAGAMENTO,
   parcelasDoPagamento,
@@ -38,9 +41,10 @@ interface Props {
   id: string;
   podeAprovar: boolean;
   podeCancelar: boolean;
+  podeGerarContrato: boolean;
 }
 
-export function VendaDetalheClient({ id, podeAprovar, podeCancelar }: Props) {
+export function VendaDetalheClient({ id, podeAprovar, podeCancelar, podeGerarContrato }: Props) {
   const { data: venda, isLoading, isError } = useVenda(id);
   const [acao, setAcao] = useState<"aprovar" | "cancelar" | null>(null);
 
@@ -93,6 +97,10 @@ export function VendaDetalheClient({ id, podeAprovar, podeCancelar }: Props) {
       </header>
 
       <AvisoDaSituacao venda={venda} />
+
+      {(venda.status === "aguardando_contrato" || venda.itens.some((i) => i.tipo === "pacote")) && (
+        <CartaoContrato venda={venda} podeGerar={podeGerarContrato} />
+      )}
 
       <Card>
         <CardHeader>
@@ -320,5 +328,131 @@ function DialogoMotivo({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Contrato da venda (Fase 2c)
+// ---------------------------------------------------------------------------
+
+function CartaoContrato({ venda, podeGerar }: { venda: Venda; podeGerar: boolean }) {
+  const { data: contratos, isLoading } = useContratosDaVenda(venda.id);
+  const { data: modelos } = useModelosContrato();
+  const gerar = useGerarContrato(venda.id);
+  const [versaoEscolhida, setVersaoEscolhida] = useState<string | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+
+  const publicados = (modelos ?? [])
+    .map((m) => ({ modelo: m, publicada: versoesDoModelo(m).publicada }))
+    .filter((x): x is { modelo: typeof x.modelo; publicada: NonNullable<typeof x.publicada> } => x.publicada !== null);
+  const versaoId = versaoEscolhida ?? publicados[0]?.publicada.id ?? null;
+  const vivo = (contratos ?? []).find((c) => c.status !== "cancelado" && c.status !== "expirado");
+  const anteriores = (contratos ?? []).filter((c) => c !== vivo);
+  const podeGerarAgora = podeGerar && venda.status === "aguardando_contrato" && (!vivo || vivo.status === "gerado");
+
+  function onGerar() {
+    if (!versaoId) return;
+    setErro(null);
+    gerar.mutate(versaoId, {
+      onSuccess: () => toast.success(vivo ? "Contrato gerado de novo" : "Contrato gerado"),
+      onError: (e) => setErro(e instanceof Error ? e.message : "Não foi possível gerar o contrato."),
+    });
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Contrato</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {isLoading ? (
+          <Skeleton className="h-10 w-full" />
+        ) : vivo ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <p className="font-medium">
+                {vivo.modelo_nome ?? "Contrato"} (versão {vivo.versao ?? "?"}) · {ROTULO_STATUS_CONTRATO[vivo.status]}
+              </p>
+              <p className="text-muted-foreground">
+                Gerado em {dataHora(vivo.created_at)} · código de integridade{" "}
+                <code className="text-xs">{vivo.pdf_sha256.slice(0, 12)}…</code>
+              </p>
+            </div>
+            {podeGerar && (
+              <Button asChild variant="outline">
+                <a href={`/api/v1/clinica/contratos/${vivo.id}/pdf`}>Baixar PDF</a>
+              </Button>
+            )}
+          </div>
+        ) : (
+          <p className="text-muted-foreground">Nenhum contrato gerado para esta venda.</p>
+        )}
+
+        {podeGerarAgora &&
+          (publicados.length === 0 ? (
+            <p className="text-muted-foreground">
+              Não há modelo de contrato publicado.{" "}
+              <Link href="/app/clinica/contratos" className="underline underline-offset-2">
+                Criar ou publicar um modelo
+              </Link>
+              .
+            </p>
+          ) : (
+            <div className="flex flex-wrap items-end gap-3">
+              {publicados.length > 1 && (
+                <div className="space-y-1">
+                  <Label htmlFor="modelo-contrato">Modelo</Label>
+                  <Select value={versaoId ?? undefined} onValueChange={setVersaoEscolhida}>
+                    <SelectTrigger id="modelo-contrato" className="w-72">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {publicados.map(({ modelo, publicada }) => (
+                        <SelectItem key={publicada.id} value={publicada.id}>
+                          {modelo.nome} (versão {publicada.versao})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+              <Button onClick={onGerar} disabled={!versaoId || gerar.isPending} variant={vivo ? "outline" : "default"}>
+                {gerar.isPending ? "Gerando…" : vivo ? "Gerar de novo" : "Gerar contrato"}
+              </Button>
+              {vivo && (
+                <p className="w-full text-xs text-muted-foreground">
+                  Gerar de novo cancela o contrato atual (ele fica no histórico). Use se a venda ou o modelo mudou.
+                </p>
+              )}
+            </div>
+          ))}
+
+        {erro && (
+          <p role="alert" className="rounded-md bg-error-bg p-2 text-error-fg">
+            {erro}
+          </p>
+        )}
+
+        {vivo?.status === "gerado" && (
+          <p className="text-xs text-muted-foreground">
+            O envio para o cliente assinar pelo WhatsApp chega na próxima etapa do módulo. Por enquanto, baixe e confira o PDF.
+          </p>
+        )}
+
+        {anteriores.length > 0 && (
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">Contratos anteriores ({anteriores.length})</summary>
+            <ul className="mt-1 space-y-1">
+              {anteriores.map((c) => (
+                <li key={c.id}>
+                  {dataHora(c.created_at)} · {ROTULO_STATUS_CONTRATO[c.status]}
+                  {c.cancelado_motivo ? ` — ${c.cancelado_motivo}` : ""}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </CardContent>
+    </Card>
   );
 }
