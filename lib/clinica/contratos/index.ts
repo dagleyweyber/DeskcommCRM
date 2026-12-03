@@ -242,9 +242,9 @@ export function versoesDoModelo(m: Pick<ModeloContrato, "versoes">): {
 export const CLAUSULA_ACEITE_EXEMPLO =
   "As partes reconhecem como válida a assinatura deste contrato por meio eletrônico, " +
   "nos termos do art. 10, § 2º, da Medida Provisória nº 2.200-2/2001, e concordam que a " +
-  "identificação do CONTRATANTE por código enviado ao seu WhatsApp, a conferência do CPF e " +
-  "da data de nascimento e o registro de data, hora e endereço IP comprovam a autoria e a " +
-  "integridade deste documento.";
+  "conferência do CPF e da data de nascimento do CONTRATANTE, a mensagem enviada do WhatsApp " +
+  "do CONTRATANTE à CONTRATADA com o código de confirmação e o registro de data, hora e " +
+  "endereço IP comprovam a autoria e a integridade deste documento.";
 
 export const CORPO_EXEMPLO = `# Contrato de prestação de serviços estéticos
 

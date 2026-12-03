@@ -18,10 +18,6 @@ import { isValidCpf } from "@/lib/schemas/contacts";
 export const STATUS_ASSINATURA = ["ativo", "assinado", "substituido", "cancelado"] as const;
 export type StatusAssinatura = (typeof STATUS_ASSINATURA)[number];
 
-/** Provedores que enviam o link. `zernio` (canal intermediado) fica de fora por ora. */
-export const PROVEDORES_ASSINATURA = ["waha", "meta_cloud"] as const;
-export type ProvedorAssinatura = (typeof PROVEDORES_ASSINATURA)[number];
-
 /** Estado do link como a página pública o vê. */
 export type EstadoDoLink = "ativo" | "assinado" | "substituido" | "expirado" | "invalido";
 
@@ -48,6 +44,8 @@ export const assinarSchema = z
   .object({
     /** O texto exato da cláusula que a pessoa viu e marcou. O banco compara com a versão. */
     aceite_texto: z.string().min(10).max(4000),
+    /** SHA-256 do PDF que a página mostrou. O banco recusa se não for o do contrato. */
+    documento_sha256: z.string().regex(/^[0-9a-f]{64}$/),
     concordo: z.literal(true),
   })
   .strict();
@@ -107,7 +105,8 @@ export function cpfMascarado(cpfFormatado: string): string {
 export interface PedidoDeAssinatura {
   id: string;
   status: StatusAssinatura;
-  canal_provider: ProvedorAssinatura;
+  /** Cópia de channel_sessions.provider — só para exibir; decisão é por capabilitiesOf. */
+  canal_provider: string;
   channel_session_id: string;
   expira_em: string;
   envio_erro: string | null;
@@ -124,8 +123,25 @@ export interface PedidoDeAssinatura {
 export interface CanalParaEnvio {
   id: string;
   nome: string;
-  provider: string;
+  /** O canal só envia fora da conversa com modelo aprovado (capabilitiesOf). */
+  exige_modelo: boolean;
   conectado: boolean;
   /** Por que não dá para enviar por este número (null = pode). */
   bloqueio: string | null;
+}
+
+/** O que a página pública mostra. Sem CPF, sem dado além do necessário. */
+export interface VisaoDoLink {
+  estado: EstadoDoLink;
+  clinica: string;
+  primeiro_nome: string;
+  codigo_contrato: string;
+  expira_em: string;
+  documento_conferido: boolean;
+  documento_bloqueado: boolean;
+  telefone_confirmado: boolean;
+  clausula: string;
+  documento_sha256: string;
+  assinado_em: string | null;
+  codigo_verificacao: string | null;
 }

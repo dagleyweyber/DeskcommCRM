@@ -36,3 +36,28 @@ Clicksign ou ICP-Brasil possam entrar depois por organização sem reescrita.
 
 A liberação para clínica real (fora da Ads Pro Company) exige os três itens acima resolvidos
 ou aceitos por escrito pelo dono do produto.
+
+## Emenda (2026-12-03) — prova de autoria pelo WhatsApp DO CLIENTE
+
+A tabela acima previa **OTP enviado pela clínica** ao WhatsApp do cliente. Na implementação
+(Fase 2d, migration 0231) isso foi invertido, por segurança:
+
+- O código sairia do WhatsApp **da clínica** — pela conexão por QR (o próprio celular da
+  clínica) ou pela API oficial — e ficaria gravado na conversa do inbox. Qualquer pessoa da
+  equipe o leria; como ela também conhece CPF e nascimento (foi ela que cadastrou), poderia
+  assinar pelo cliente. O OTP não provaria autoria contra a parte mais interessada.
+- **Agora:** a página mostra um código de 6 dígitos e o **cliente o envia do próprio WhatsApp**
+  para a conversa da clínica (botão `wa.me` já preenchido). O banco procura sozinho a mensagem
+  **recebida** (`direction = 'inbound'`) na conversa do pedido, depois do pedido
+  (`fn_clinica_assinatura_checar_confirmacao`). Ninguém da clínica consegue mandar mensagem a
+  partir do número do cliente; nada que o navegador envie é aceito como prova.
+- Consequências: não há modelo de **autenticação** da Meta (só o de link, para a API oficial);
+  pela API oficial, a mensagem do cliente abre a janela de 24 h e a cópia assinada pode ir como
+  documento. O id da mensagem de confirmação entra nas evidências.
+- Segredos (hash do token, código) ficam em `clinica_contrato_assinatura_segredos`, **sem
+  policy e sem grant** — nenhum papel da clínica lê. As funções da página pública só o service
+  role executa, sempre a partir do hash do token, e exigem o módulo ativo.
+- PDF final = **bytes do original intactos** + página "Relatório de assinatura" anexada com
+  `pdf-lib` (regerar o contrato mudaria o hash aceito). Código de verificação + QR para
+  `/verificar/<código>`; verificação por arquivo calcula o SHA-256 no navegador.
+- Só o cliente assina; a clínica é a emissora do documento.

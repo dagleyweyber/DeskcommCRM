@@ -48,7 +48,9 @@ create table if not exists public.clinica_contrato_assinaturas (
   contact_id uuid not null references public.contacts(id),
   channel_session_id uuid not null references public.channel_sessions(id),
   conversation_id uuid not null references public.conversations(id),
-  canal_provider text not null check (canal_provider in ('waha', 'meta_cloud')),
+  -- Provider do canal usado, copiado de channel_sessions (vocabulário aberto: a doutrina de canal
+  -- proíbe o módulo de nomear providers; quem decide o que o canal permite é capabilitiesOf).
+  canal_provider text not null,
   status text not null default 'ativo' check (status in ('ativo', 'assinado', 'substituido', 'cancelado')),
   expira_em timestamptz not null,
   envio_mensagem_id uuid,
@@ -220,9 +222,6 @@ begin
   if v_canal.status <> 'WORKING' then
     raise exception 'clinica_canal_desconectado' using errcode = '55000';
   end if;
-  if v_canal.provider not in ('waha', 'meta_cloud') then
-    raise exception 'clinica_canal_invalido' using errcode = '23514';
-  end if;
 
   if not exists (
     select 1 from public.conversations
@@ -322,6 +321,7 @@ begin
     into v
     from public.clinica_contrato_assinatura_segredos s
     join public.clinica_contrato_assinaturas a on a.id = s.assinatura_id
+    join public.organization_modules om on om.organization_id = a.organization_id and om.module = 'clinica_pacotes' and om.status = 'active'
     join public.clinica_contratos c on c.id = a.contrato_id
    where s.token_hash = p_token_hash
    for update of a;
@@ -392,6 +392,7 @@ begin
     into v
     from public.clinica_contrato_assinatura_segredos s
     join public.clinica_contrato_assinaturas a on a.id = s.assinatura_id
+    join public.organization_modules om on om.organization_id = a.organization_id and om.module = 'clinica_pacotes' and om.status = 'active'
     join public.contacts ct on ct.id = a.contact_id
    where s.token_hash = p_token_hash
    for update of a;
@@ -443,6 +444,7 @@ begin
     into v
     from public.clinica_contrato_assinatura_segredos s
     join public.clinica_contrato_assinaturas a on a.id = s.assinatura_id
+    join public.organization_modules om on om.organization_id = a.organization_id and om.module = 'clinica_pacotes' and om.status = 'active'
    where s.token_hash = p_token_hash
    for update of a;
   if not found or v.status <> 'ativo' or v.expira_em <= now() then
@@ -488,6 +490,7 @@ begin
     into v
     from public.clinica_contrato_assinatura_segredos s
     join public.clinica_contrato_assinaturas a on a.id = s.assinatura_id
+    join public.organization_modules om on om.organization_id = a.organization_id and om.module = 'clinica_pacotes' and om.status = 'active'
    where s.token_hash = p_token_hash
    for update of a;
   if not found or v.status <> 'ativo' or v.expira_em <= now() then
@@ -550,6 +553,7 @@ begin
     into v
     from public.clinica_contrato_assinatura_segredos s
     join public.clinica_contrato_assinaturas a on a.id = s.assinatura_id
+    join public.organization_modules om on om.organization_id = a.organization_id and om.module = 'clinica_pacotes' and om.status = 'active'
     join public.clinica_contratos c on c.id = a.contrato_id
     join public.clinica_contrato_modelo_versoes mv on mv.id = c.modelo_versao_id
    where s.token_hash = p_token_hash

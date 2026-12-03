@@ -6,8 +6,8 @@ Idioma: **Português (BR) — `pt_BR`**.
 
 | Fase | Nome do template | Categoria | Para quê |
 |---|---|---|---|
-| 2d | `clinica_codigo_assinatura` | Autenticação | Código de 6 dígitos para assinar o contrato |
-| 2d | `clinica_contrato_para_assinar` | Utilidade | Link de assinatura do contrato |
+| ~~2d~~ | ~~`clinica_codigo_assinatura`~~ | ~~Autenticação~~ | **Não é mais necessário** (ADR-0006, emenda 2026-12-03: o cliente é quem envia o código) |
+| 2d | `clinica_contrato_para_assinar` | Utilidade | Link de assinatura — **só para envio pela API oficial**; pela conexão por QR o link vai em texto livre |
 | 3 | `clinica_confirmar_sessao` | Utilidade | Pedido de confirmação da sessão realizada (botão) |
 | 3 | `clinica_saldo_atualizado` | Utilidade | Saldo depois da sessão confirmada |
 

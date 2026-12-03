@@ -345,4 +345,7 @@ export type AuditAction =
   | "clinica_contrato_modelo.archived"
   | "clinica_contrato_modelo.restored"
   | "clinica_contrato.generated"
-  | "clinica_contrato.downloaded";
+  | "clinica_contrato.downloaded"
+  // Envio do link de assinatura (migration 0231). A assinatura em si é do
+  // cliente, sem usuário: a trilha dela fica em clinica_contrato_eventos.
+  | "clinica_contrato.sent";
