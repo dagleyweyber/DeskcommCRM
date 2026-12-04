@@ -611,10 +611,11 @@ export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     return fail("internal_error", enriquecidos.erro, 500, { requestId });
   }
 
+  const leadsEnriquecidos = enriquecidos.leads;
   const board: BoardData = {
     pipeline: pipeline as Pipeline,
     stages: (stages ?? []) as Stage[],
-    leads: enriquecidos.leads,
+    leads: leadsEnriquecidos,
   };
 
   return ok(board, { requestId });
