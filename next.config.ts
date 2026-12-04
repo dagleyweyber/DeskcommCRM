@@ -15,6 +15,13 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // typedRoutes moved out of experimental in Next 15.5+
   typedRoutes: true,
+  // A versão do build, inlined no bundle do browser e do servidor — o MESMO
+  // valor nos dois, porque vem do ambiente do build (ARG APP_VERSION do
+  // Dockerfile). Ver lib/versao/build.ts. Fora da imagem do CI fica "dev", e a
+  // recarga automática se desliga.
+  env: {
+    DESKCOMM_VERSAO_DO_BUILD: process.env.APP_VERSION || "dev",
+  },
   experimental: {
     optimizePackageImports: ["@phosphor-icons/react", "lucide-react", "date-fns"],
   },
