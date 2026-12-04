@@ -21349,6 +21349,38 @@ select s.organization_id, 'clinica_sessao.registrada', 'clinica_sessao', s.id,
       where e.event_type = 'clinica_sessao.registrada' and e.entity_id = s.id
    );
 
+-- ---- tabela publicada no Realtime não é acessível por anon (migration 0235) ----
+--
+-- Assinatura `anon` em `postgres_changes` fazia o `realtime.apply_rls` rodar a
+-- RLS como anon, cair em `permission denied for function fn_is_platform_admin`
+-- e abortar o lote INTEIRO — a atualização ao vivo de todo mundo. Sem SELECT,
+-- o apply_rls responde "401" só para a assinatura anônima. Ver a migration.
+--
+-- Fica aqui, logo antes da VARREDURA de funções, por dois motivos: o corpo do
+-- dump re-concede `GRANT ALL ... TO anon` a cada `update.sh`, e precisa ser
+-- desfeito DEPOIS dele; e tem que rodar depois de todo `alter publication ...
+-- add table` do apêndice. Bloco novo que publicar tabela entra ACIMA deste.
+-- Vigiado por tests/invariants/realtime-sem-anon.test.ts.
+do $$
+declare
+  t record;
+begin
+  if to_regrole('anon') is null
+     or not exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    return;
+  end if;
+
+  for t in
+    select pt.schemaname, pt.tablename
+      from pg_publication_tables pt
+     where pt.pubname = 'supabase_realtime'
+       and pt.schemaname = 'public'
+  loop
+    execute format('revoke all on table %I.%I from anon', t.schemaname, t.tablename);
+  end loop;
+end
+$$;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ ESTE BLOCO É, DE PROPÓSITO, O ÚLTIMO DO ARQUIVO. Apêndice novo entra ANTES
