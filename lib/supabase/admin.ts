@@ -18,6 +18,7 @@
 
 import { createClient as createSupabaseClient, type SupabaseClient } from "@supabase/supabase-js";
 import { env } from "@/lib/env";
+import { PRAZO_POSTGREST_MS } from "@/lib/supabase/limites";
 
 let _admin: SupabaseClient | null = null;
 
@@ -35,6 +36,8 @@ export function createAdminClient(): SupabaseClient {
         "X-Client-Info": "deskcomm-crm/admin",
       },
     },
+    // Banco fora do ar = falha rápida, não requisição pendurada. Ver limites.ts.
+    db: { timeout: PRAZO_POSTGREST_MS },
   });
 
   return _admin;
