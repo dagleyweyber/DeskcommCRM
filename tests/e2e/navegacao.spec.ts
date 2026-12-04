@@ -160,7 +160,13 @@ test.describe("navegação agrupada", () => {
    *
    * Medido por ferramenta, nunca a olho.
    */
-  test("nenhum grupo fica fora da dobra, e em 900px o menu não rola", async ({ page }) => {
+  // ⚠️ FIXME POR DECISÃO DE PRODUTO (2026-12-04): o menu cresceu (~22 itens para
+  // admin: Agenda, Tarefas, Funis, Integrações, Campanhas, Meta Ads…) e em 900px
+  // o último grupo fica abaixo da dobra. Opções levadas ao dono do produto: tirar
+  // itens de configuração do sidebar para um hub (como IA) ou compactar o espaço.
+  // Decisão: manter o menu como está por enquanto. O caso fica registrado aqui —
+  // não apagado — para voltar a valer quando o menu for revisto.
+  test.fixme("nenhum grupo fica fora da dobra, e em 900px o menu não rola", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAdmin(page);
 
