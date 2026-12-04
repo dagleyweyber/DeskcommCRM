@@ -47,13 +47,18 @@ let estadoAtual: Record<string, unknown>;
 
 /**
  * Client de mentira, do tamanho exato do que `patchContactHandler` usa:
- * um SELECT de pré-condição, um UPDATE com retorno, e `rpc` para o evento.
+ * um SELECT de pré-condição, a busca de gêmeo pelo telefone (0236 — aqui
+ * ninguém mais tem o número), um UPDATE com retorno, e `rpc` para o evento.
  */
 function clienteFalso(): unknown {
+  const semGemeo = { then: (r: (v: unknown) => unknown) => r({ data: [], error: null }) };
   return {
     from: () => ({
       select: () => ({
-        eq: () => ({ maybeSingle: async () => ({ data: estadoAtual, error: null }) }),
+        eq: () => ({
+          maybeSingle: async () => ({ data: estadoAtual, error: null }),
+          is: () => ({ in: () => ({ ...semGemeo, neq: () => semGemeo }) }),
+        }),
       }),
       update: (patch: Record<string, unknown>) => ({
         eq: () => ({
