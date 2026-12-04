@@ -56,7 +56,24 @@ describe("o canal volta sozinho", () => {
   });
 
   it("só força quando VEIO de uma queda — a primeira assinatura não busca à toa", () => {
-    expect(FONTE).toMatch(/if \(tentativas > 0\) \{/);
+    expect(FONTE).toMatch(/if \(houveQueda\) \{\s*\n\s*houveQueda = false;\s*\n\s*handler\(\{ tipo: "reassinado" \}\)/);
+  });
+
+  it("o recuo NÃO zera no primeiro SUBSCRIBED — só depois de o canal ficar de pé", () => {
+    // Zerar na hora era o laço de 2026-12-03: assina → cai → 1 s → assina → cai,
+    // e cada volta recarregava o board inteiro.
+    expect(FONTE).toMatch(/estabilidade = setTimeout\(\(\) => \{\s*\n\s*tentativas = 0;/);
+    expect(FONTE).not.toMatch(/tentativas > 0\) \{\s*\n\s*tentativas = 0;/);
+  });
+
+  it("sem token do usuário NÃO assina — nunca mais canal anônimo por prazo estourado", () => {
+    expect(FONTE).toMatch(/if \(!autenticou\) \{[\s\S]{0,120}agendarRetomada\(\);[\s\S]{0,40}return;/);
+    expect(FONTE).not.toMatch(/Promise\.race/);
+  });
+
+  it("o client do browser usa a NOSSA fonte de token no Realtime", () => {
+    const browser = readFileSync("lib/supabase/browser.ts", "utf8");
+    expect(browser).toMatch(/realtime: \{ accessToken: \(\) => obterTokenRealtime\(\) \}/);
   });
 
   it("descarta o canal velho que responde tarde", () => {

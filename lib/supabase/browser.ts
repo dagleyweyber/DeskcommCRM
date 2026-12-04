@@ -9,6 +9,8 @@
 
 import { createBrowserClient } from "@supabase/ssr";
 
+import { obterTokenRealtime } from "@/lib/supabase/realtime-token";
+
 let _client: ReturnType<typeof createBrowserClient> | null = null;
 
 export function createClient() {
@@ -38,6 +40,10 @@ export function createClient() {
       sameSite: "strict",
       path: "/",
     },
+    // A fonte do token do Realtime é NOSSA, não a do supabase-js: a dele lê a
+    // sessão do browser, não acha (cookie httpOnly) e devolve a anon key — que o
+    // heartbeat empurrava para todos os canais. Ver `realtime-token.ts`.
+    realtime: { accessToken: () => obterTokenRealtime() },
   });
   return _client;
 }

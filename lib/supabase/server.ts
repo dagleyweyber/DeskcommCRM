@@ -9,6 +9,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookieSecure } from "@/lib/supabase/cookie-secure";
 import { cookies } from "next/headers";
 import { env } from "@/lib/env";
+import { PRAZO_POSTGREST_MS } from "@/lib/supabase/limites";
 
 export async function createClient() {
   const cookieStore = await cookies();
@@ -37,5 +38,7 @@ export async function createClient() {
       secure: cookieSecure(),
       path: "/",
     },
+    // Banco fora do ar = falha rápida, não requisição pendurada. Ver limites.ts.
+    db: { timeout: PRAZO_POSTGREST_MS },
   });
 }

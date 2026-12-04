@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { createClient } from "@/lib/supabase/browser";
+import { obterTokenRealtime } from "@/lib/supabase/realtime-token";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 
 export type RealtimeStatus =
@@ -24,99 +25,47 @@ export interface UseRealtimeChannelOpts {
 }
 
 /**
- * Autentica o socket do Realtime com o token da sessão (uma vez por client).
+ * Autenticação do socket do Realtime — NUNCA anônima.
  *
- * `setAuth` é do SOCKET, não do canal: vale para todos os canais criados
- * depois. A promise fica memoizada para N hooks não dispararem N requisições.
+ * O token vem de `obterTokenRealtime` (lib/supabase/realtime-token.ts), que é
+ * também a fonte configurada no client do browser (`realtime.accessToken`):
+ * o realtime-js a consulta a cada heartbeat e a cada (re)conexão, e ela renova
+ * o token antes de expirar. Aqui só garantimos que o socket JÁ TEM o token do
+ * usuário antes de assinar.
  *
- * ⚠️ A MEMO SÓ SOBREVIVE AO SUCESSO. Esta é a linha que faltava, e o defeito que
- * ela conserta foi medido em produção-de-desenvolvimento: uma assinatura de
- * `crm_leads` ANÔNIMA (claims.sub nulo) no mesmo socket em que `conversations`
- * estava autenticada. Com RLS por `auth.uid()`, anônimo devolve ZERO linhas: o
- * canal responde SUBSCRIBED e nunca entrega nada — morte silenciosa, a pior
- * forma, porque a tela parece viva.
- *
- * A versão anterior tinha TRÊS saídas e só UMA limpava a memo:
- *   catch { realtimeAuth = null }  → exceção se curava sozinha
- *   if (!res.ok) return            → 401/500: memo FICAVA, setAuth nunca corria
- *   if (token) setAuth(token)      → corpo sem token: memo FICAVA, idem
- *
- * E havia uma SEGUNDA janela, achada depois pelo tipo de retorno: `setAuth`
- * é assíncrono, e chamá-lo sem `await` fazia a promessa memoizada resolver
- * antes de o token estar no socket. Quem assinasse nesse intervalo assinava
- * anônimo — o mesmo sintoma, por outro caminho.
- *
- * Ou seja: UM ÚNICO 401 transitório — sessão ainda estabelecendo, cookie em
- * renovação — deixava TODOS os canais criados depois anônimos pelo resto
- * daquele carregamento. E a recuperação estava escrita justamente para o
- * caminho BARULHENTO, que era o que menos precisava dela.
- *
- * A REGRA GERAL, que vale para qualquer memoização: o critério não é "deu
- * erro?" — é **o resultado memoizado é o resultado DESEJADO?**. Sucesso parcial
- * memoizado é pior que erro memoizado, porque erro alguém repete.
+ * ⚠️ HISTÓRICO, para não voltar: a versão anterior chamava `setAuth(token)` uma
+ * vez e, se a rota demorasse mais de 1,5 s, ASSINAVA ANÔNIMO ("prazo estourado
+ * = canal anônimo"). E mesmo autenticado, o heartbeat trocava o token pela anon
+ * key (a fonte padrão do supabase-js não enxerga o cookie httpOnly). Medido em
+ * produção: 17 de 27 assinaturas anônimas, `apply_rls` falhando em
+ * `fn_is_platform_admin` para o lote inteiro, reassinatura em laço e o board
+ * recarregando até derrubar o banco (2026-12-03). Canal anônimo não entrega
+ * nada e ainda atrapalha os outros: é melhor NÃO assinar e tentar de novo.
  */
-const AUTH_TIMEOUT_MS = 1_500;
-
-let realtimeAuth: Promise<void> | null = null;
-
-/** Só para teste: zera a memo entre casos (ela é módulo-global de propósito). */
-export function __resetRealtimeAuth(): void {
-  realtimeAuth = null;
+export async function autenticarRealtime(supabase: ReturnType<typeof createClient>): Promise<boolean> {
+  try {
+    await obterTokenRealtime();
+    // Sem argumento: o realtime-js consulta a fonte configurada (a nossa) e
+    // empurra o token para o socket e para os canais já assinados.
+    await supabase.realtime.setAuth();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-export function authenticateRealtime(supabase: ReturnType<typeof createClient>): Promise<void> {
-  realtimeAuth ??= (async () => {
-    // `autenticou` é o ÚNICO critério de guardar a memo. Não "não deu exceção",
-    // não "a resposta chegou": chamou `setAuth` ou não chamou.
-    let autenticou = false;
-    try {
-      const res = await fetch("/api/v1/auth/realtime-token", { credentials: "include" });
-      if (res.ok) {
-        const body = (await res.json()) as { data?: { access_token?: string } };
-        const token = body.data?.access_token;
-        if (token) {
-          // ⚠️ O `await` NÃO É DECORATIVO: `setAuth` devolve `Promise<void>`.
-          //
-          // Sem ele, `autenticou` virava true quando a CHAMADA saía, não quando
-          // o token era APLICADO ao socket — e a promessa memoizada resolvia
-          // antes disso. Como quem assina espera essa promessa, o `subscribe`
-          // podia correr com o socket ainda anônimo, e uma assinatura anônima
-          // com RLS por `auth.uid()` recebe ZERO linhas em silêncio.
-          //
-          // A dúvida era: "o conserto garante que setAuth seja CHAMADO, não que
-          // tenha EFEITO". O tipo de retorno respondeu — havia mesmo uma janela,
-          // e esperar por ela custa uma palavra. É cerca, não medição.
-          await supabase.realtime.setAuth(token);
-          autenticou = true;
-        }
-      }
-    } catch {
-      // engolido de propósito: ver a degradação abaixo
-    }
-    if (!autenticou) {
-      // Sem token o canal segue anônimo e a UI continua funcionando por refetch,
-      // só perde o tempo real — derrubar a tela por causa disso seria pior.
-      // MAS A DEGRADAÇÃO VALE SÓ ATÉ A PRÓXIMA TENTATIVA, e é esta linha que faz
-      // a próxima tentativa existir. Sem ela, "temporário" virava permanente
-      // pelo resto do carregamento.
-      realtimeAuth = null;
-    }
-  })();
-  return realtimeAuth;
+/** Recuo da próxima tentativa: exponencial, com teto e jitter (as abas não voltam juntas). */
+export function esperaDaTentativa(tentativas: number, aleatorio: () => number = Math.random): number {
+  const teto = Math.min(30_000, 1_000 * 2 ** tentativas);
+  return Math.round(teto / 2 + aleatorio() * (teto / 2));
 }
 
 /**
- * Espera o token, mas com teto: assinar 1,5s depois é aceitável; NÃO assinar
- * porque a rota está lenta (ou não existe, como no jsdom dos testes) deixaria a
- * tela sem realtime para sempre. Prazo estourado = canal anônimo, que é o
- * comportamento de antes desta correção, não uma regressão nova.
+ * Quanto tempo o canal precisa ficar de pé para o recuo voltar ao início.
+ * Zerar no primeiro SUBSCRIBED era o laço: assina → cai → espera 1 s → assina
+ * → cai… e cada volta forçava o consumidor a recarregar tudo.
  */
-function esperarAuth(supabase: ReturnType<typeof createClient>): Promise<void> {
-  return Promise.race([
-    authenticateRealtime(supabase),
-    new Promise<void>((resolve) => setTimeout(resolve, AUTH_TIMEOUT_MS)),
-  ]);
-}
+export const ESTAVEL_MS = 60_000;
 
 export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
   status: RealtimeStatus;
@@ -192,16 +141,34 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
     let active: RealtimeChannel | null = null;
     let cancelado = false;
     let tentativas = 0;
+    // Caiu desde a última entrega garantida? Decide se a volta força a busca do
+    // que passou — separado de `tentativas`, que agora só zera com estabilidade.
+    let houveQueda = false;
     let retomada: ReturnType<typeof setTimeout> | null = null;
+    let estabilidade: ReturnType<typeof setTimeout> | null = null;
     setStatus("connecting");
+
+    const agendarRetomada = () => {
+      if (cancelado) return;
+      houveQueda = true;
+      if (estabilidade) clearTimeout(estabilidade);
+      estabilidade = null;
+      const espera = esperaDaTentativa(tentativas);
+      tentativas++;
+      if (retomada) clearTimeout(retomada);
+      retomada = setTimeout(() => {
+        if (cancelado) return;
+        if (active) supabase.removeChannel(active);
+        montar();
+      }, espera);
+    };
 
     /**
      * Monta o canal do zero e assina.
      *
      * DO ZERO, e não `subscribe()` de novo no mesmo objeto: um canal que entrou
      * em erro não volta — o socket já derrubou a topologia dele, e reassinar o
-     * mesmo objeto devolve SUBSCRIBED sem nunca mais entregar. Morte silenciosa,
-     * a mesma classe de defeito que a memo de auth já tinha aqui.
+     * mesmo objeto devolve SUBSCRIBED sem nunca mais entregar.
      */
     const montar = () => {
       if (cancelado) return;
@@ -222,14 +189,17 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
       if (broadcast) novo = novo.on("broadcast", { event: broadcast.event }, handler);
       active = novo;
 
-      // O token tem de chegar ANTES do subscribe: assinar primeiro e autenticar
-      // depois deixa o canal anônimo para sempre — ele responde "Subscribed to
-      // PostgreSQL" e nunca entrega evento, porque a RLS filtra do outro lado.
-      void esperarAuth(supabase).then(() => {
+      void autenticarRealtime(supabase).then((autenticou) => {
         if (cancelado || active !== novo) return;
+        // Sem token do usuário NÃO assina (anônimo não entrega e derruba o lote
+        // dos outros). A tela segue pelo refetch de segurança até voltar.
+        if (!autenticou) {
+          setStatus("connecting");
+          agendarRetomada();
+          return;
+        }
         novo.subscribe((s) => {
           if (cancelado || active !== novo) return;
-          // s is one of "SUBSCRIBED" | "CHANNEL_ERROR" | "TIMED_OUT" | "CLOSED"
           const map: Record<string, RealtimeStatus> = {
             SUBSCRIBED: "subscribed",
             CHANNEL_ERROR: "channel_error",
@@ -239,34 +209,23 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
           setStatus(map[s] ?? "connecting");
 
           if (s === "SUBSCRIBED") {
-            // Voltou depois de ter caído. O que aconteceu enquanto ele estava
-            // morto NÃO vai chegar — o Realtime não guarda nada para entregar
-            // depois. Uma entrega sintética força quem escuta a buscar de novo,
-            // e é ela que fecha o buraco de verdade: sem isso o canal volta a
-            // funcionar para o PRÓXIMO evento e a tela segue sem o anterior.
-            if (tentativas > 0) {
-              tentativas = 0;
+            // Voltou de uma queda: o Realtime não guarda o que passou, então
+            // força UMA busca. Quem consome agrupa essas buscas (useBoard).
+            if (houveQueda) {
+              houveQueda = false;
               handler({ tipo: "reassinado" });
             }
+            // O recuo só volta ao início se o canal FICAR de pé.
+            if (estabilidade) clearTimeout(estabilidade);
+            estabilidade = setTimeout(() => {
+              tentativas = 0;
+              estabilidade = null;
+            }, ESTAVEL_MS);
             return;
           }
 
           if (s === "CHANNEL_ERROR" || s === "TIMED_OUT" || s === "CLOSED") {
-            // Antes daqui não havia NADA: o estado era anotado e o canal ficava
-            // morto até a pessoa recarregar a página. Foi o sintoma relatado —
-            // "às vezes preciso atualizar para a mensagem aparecer".
-            //
-            // Recuo exponencial com teto de 30s: reconectar em rajada contra um
-            // socket que caiu por sobrecarga piora a sobrecarga, e o teto evita
-            // que uma queda longa deixe a espera em minutos.
-            const espera = Math.min(30_000, 1_000 * 2 ** tentativas);
-            tentativas++;
-            if (retomada) clearTimeout(retomada);
-            retomada = setTimeout(() => {
-              if (cancelado) return;
-              if (active) supabase.removeChannel(active);
-              montar();
-            }, espera);
+            agendarRetomada();
           }
         });
       });
@@ -277,6 +236,7 @@ export function useRealtimeChannel(opts: UseRealtimeChannelOpts): {
     return () => {
       cancelado = true;
       if (retomada) clearTimeout(retomada);
+      if (estabilidade) clearTimeout(estabilidade);
       if (active) {
         supabase.removeChannel(active);
         active = null;
