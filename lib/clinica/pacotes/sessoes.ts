@@ -319,12 +319,21 @@ export async function tratarRespostaDoCliente(row: EventRow, admin: SupabaseClie
   if (ativo === null) return r("error", "falha_ao_ler_modulo");
   if (!ativo) return r("skipped", "modulo_inativo");
 
-  // Atalho barato: sem pedido pendente nesta conversa, nada a fazer.
+  // Atalho barato: sem pedido pendente nesta conversa — ou numa EQUIVALENTE (a
+  // mesma pessoa no mesmo número da clínica, com o celular gravado com/sem o 9;
+  // migration 0236) —, nada a fazer. Olhar só a conversa exata descartava o SIM
+  // que chegava pelo gêmeo do contato.
+  const conversa = p.conversation_id ?? "";
+  const { data: equivalentes, error: errEq } = await admin.rpc("fn_conversas_equivalentes" as never, {
+    p_conversation: conversa,
+  } as never);
+  if (errEq) return r("error", errEq.message);
+  const conversas = Array.isArray(equivalentes) && equivalentes.length > 0 ? (equivalentes as string[]) : [conversa];
   const { count, error: errCount } = await admin
     .from("clinica_sessoes")
     .select("id", { count: "exact", head: true })
     .eq("organization_id", row.organization_id)
-    .eq("pedido_conversation_id", p.conversation_id ?? "")
+    .in("pedido_conversation_id", conversas)
     .eq("status", "pendente");
   if (errCount) return r("error", errCount.message);
   if (!count) return r("skipped", "sem_pedido_pendente");

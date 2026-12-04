@@ -44,7 +44,7 @@ function sqlLiteral(v: unknown): string {
 type QResult = { data: unknown; error: { message: string; code?: string } | null };
 type RowResult = { data: Record<string, unknown> | null; error: { message: string; code?: string } | null };
 
-type FilterOp = "eq" | "is";
+type FilterOp = "eq" | "is" | "in" | "neq";
 interface Filter {
   op: FilterOp;
   col: string;
@@ -102,6 +102,18 @@ class FakeQuery implements PromiseLike<QResult> {
     return this;
   }
 
+  // `acharContatoPorTelefone` (0236) procura o telefone em qualquer forma do
+  // nono dígito: `.in("phone_number", variantes)`.
+  in(col: string, vals: unknown[]): this {
+    this.filters.push({ op: "in", col, val: vals });
+    return this;
+  }
+
+  neq(col: string, val: unknown): this {
+    this.filters.push({ op: "neq", col, val });
+    return this;
+  }
+
   order(col: string, opts: { ascending: boolean }): this {
     this.orderCol = col;
     this.orderAsc = opts.ascending;
@@ -115,9 +127,15 @@ class FakeQuery implements PromiseLike<QResult> {
 
   private buildWhere(): string {
     if (!this.filters.length) return "";
-    const clauses = this.filters.map((f) =>
-      f.op === "is" ? `${f.col} is ${f.val === null ? "null" : sqlLiteral(f.val)}` : `${f.col} = ${sqlLiteral(f.val)}`,
-    );
+    const clauses = this.filters.map((f) => {
+      if (f.op === "is") return `${f.col} is ${f.val === null ? "null" : sqlLiteral(f.val)}`;
+      if (f.op === "in") {
+        const vals = f.val as unknown[];
+        return vals.length ? `${f.col} in (${vals.map(sqlLiteral).join(", ")})` : "false";
+      }
+      if (f.op === "neq") return `${f.col} <> ${sqlLiteral(f.val)}`;
+      return `${f.col} = ${sqlLiteral(f.val)}`;
+    });
     return ` where ${clauses.join(" and ")}`;
   }
 

@@ -21349,6 +21349,681 @@ select s.organization_id, 'clinica_sessao.registrada', 'clinica_sessao', s.id,
       where e.event_type = 'clinica_sessao.registrada' and e.entity_id = s.id
    );
 
+-- ---- celular com e sem o nono dígito é a mesma pessoa (migration 0236) ----
+-- 0236 — o mesmo celular COM e SEM o nono dígito é a mesma pessoa.
+--
+-- ─── O defeito (medido em produção, 2026-12-04) ─────────────────────────────
+--
+-- O WhatsApp identifica celulares brasileiros antigos SEM o 9 (55 84 9646-6335),
+-- e as pessoas digitam COM o 9 (55 84 99646-6335). `lib/channels/phone-variants.ts`
+-- já tratava isso para a BUSCA no TypeScript (envio, importação, Belle), mas o
+-- banco comparava o telefone EXATO em três lugares:
+--
+--   - `fn_upsert_wa_contact` (todo inbound do WhatsApp por QR) e
+--     `fn_upsert_wa_contact_bsuid` (API oficial): a pessoa já cadastrada com o 9
+--     (Belle, formulário, landing) que escrevia pelo WhatsApp virava um SEGUNDO
+--     contato. 206 pares em 6 clínicas — 144 nascidos exatamente aqui.
+--   - `fn_clinica_assinatura_checar_confirmacao`: procurava o código só na
+--     conversa para onde o link foi enviado. A resposta da cliente caía na
+--     conversa do gêmeo e a assinatura nunca concluía (Ads Pro, 2026-12-04).
+--   - `fn_clinica_sessoes_processar_resposta`: o mesmo, para o SIM/NÃO da sessão.
+--
+-- ─── O conserto ─────────────────────────────────────────────────────────────
+--
+-- `fn_telefone_variantes` espelha `phoneLookupVariants` (mesma regra prudente:
+-- só celular brasileiro gera variante; fixo e estrangeiro não). Um invariante
+-- compara as duas implementações caso a caso.
+--
+-- `fn_conversas_equivalentes(conversa)` = as conversas da MESMA pessoa no MESMO
+-- número da clínica: mesmo contato, contato fundido nele (ou ele no outro), ou
+-- contato com o mesmo celular em outra forma. Assinatura e sessão passam a
+-- aceitar a resposta vinda de qualquer uma delas. O canal (número da clínica) e
+-- a organização continuam travados — não amplia quem pode confirmar, só deixa
+-- de perder a confirmação legítima.
+--
+-- Os upserts de contato passam a reencontrar a pessoa por qualquer variante
+-- (a forma exata tem preferência). Assinaturas das funções NÃO mudam.
+
+create or replace function public.fn_telefone_variantes(p_raw text)
+returns text[]
+language plpgsql
+immutable
+set search_path = public
+as $$
+declare
+  d text := regexp_replace(coalesce(p_raw, ''), '\D', '', 'g');
+  v_ddd text;
+  v_local text;
+begin
+  if d = '' then
+    return '{}'::text[];
+  end if;
+  -- Fora do Brasil o nono dígito não existe.
+  if left(d, 2) <> '55' then
+    return array['+' || d];
+  end if;
+  v_ddd := substr(d, 3, 2);
+  v_local := substr(d, 5);
+  if length(v_ddd) <> 2 or v_ddd !~ '^[1-9][0-9]$' then
+    return array['+' || d];
+  end if;
+  -- 12 dígitos: celular antigo sem o 9 (local começando em 6-9) → devolve o 9.
+  if length(v_local) = 8 then
+    if v_local !~ '^[6-9]' then
+      return array['+' || d];
+    end if;
+    return array['+' || d, '+55' || v_ddd || '9' || v_local];
+  end if;
+  -- 13 dígitos: 9 + celular → remove o 9 só se o que sobra também é celular
+  -- (um 9 grudado num fixo geraria o fixo REAL de outra pessoa).
+  if length(v_local) = 9 and left(v_local, 1) = '9' and substr(v_local, 2) ~ '^[6-9]' then
+    return array['+' || d, '+55' || v_ddd || substr(v_local, 2)];
+  end if;
+  return array['+' || d];
+end;
+$$;
+
+revoke execute on function public.fn_telefone_variantes(text) from public, anon, authenticated;
+grant execute on function public.fn_telefone_variantes(text) to service_role;
+
+create or replace function public.fn_conversas_equivalentes(p_conversation uuid)
+returns uuid[]
+language sql
+stable
+set search_path = public
+as $$
+  with base as (
+    select cv.organization_id, cv.channel_session_id, cv.contact_id, ct.phone_number,
+           coalesce(ct.is_merged_into, ct.id) as raiz
+      from public.conversations cv
+      join public.contacts ct on ct.id = cv.contact_id
+     where cv.id = p_conversation
+  ),
+  pessoas as (
+    select c.id
+      from public.contacts c, base b
+     where c.organization_id = b.organization_id
+       and (c.id = b.contact_id
+            or coalesce(c.is_merged_into, c.id) = b.raiz
+            or (b.phone_number is not null
+                and c.phone_number = any (public.fn_telefone_variantes(b.phone_number))))
+  )
+  select coalesce(
+    (select array_agg(cv.id)
+       from public.conversations cv, base b
+      where cv.organization_id = b.organization_id
+        and cv.channel_session_id is not distinct from b.channel_session_id
+        and coalesce(cv.is_group, false) = false
+        and cv.contact_id in (select id from pessoas)),
+    array[p_conversation]);
+$$;
+
+revoke execute on function public.fn_conversas_equivalentes(uuid) from public, anon, authenticated;
+grant execute on function public.fn_conversas_equivalentes(uuid) to service_role;
+
+-- Inbound do WhatsApp (QR): reencontra a pessoa por QUALQUER variante do
+-- telefone, com preferência pela forma exata. Resto idêntico à versão anterior
+-- (0108/0190): LID primeiro, completar sem sobrescrever, telefone em conflito
+-- vai para `source_metadata` em vez de estourar a unicidade.
+create or replace function public.fn_upsert_wa_contact(
+  p_org uuid, p_kind text, p_phone text, p_lid text, p_chat_id text, p_notify text
+) returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_id uuid;
+  v_conflito text;
+  v_lid text := nullif(regexp_replace(coalesce(p_lid, ''), '@.*$', ''), '');
+  v_phone text := nullif(p_phone, '');
+begin
+  -- A assinatura NÃO muda (grants e invariantes de hardening a citam).
+
+  -- 1 · pela correlação do WhatsApp, que não depende do telefone.
+  if v_lid is not null then
+    select id into v_id from public.contacts
+     where organization_id = p_org and wa_lid = v_lid and is_merged_into is null
+     limit 1;
+  end if;
+
+  -- 2 · pelo telefone EM QUALQUER FORMA (0236). Antes era igualdade exata, e a
+  --     pessoa cadastrada com o 9 que escrevia pelo WhatsApp (que manda sem o 9)
+  --     virava um segundo contato. A forma exata tem preferência.
+  if v_id is null and v_phone is not null then
+    select id into v_id from public.contacts
+     where organization_id = p_org and is_merged_into is null
+       and phone_number = any (public.fn_telefone_variantes(v_phone))
+     order by (phone_number = v_phone) desc, created_at asc
+     limit 1;
+  end if;
+
+  -- 3 · COMPLETA o que falta, nunca sobrescreve. O telefone só sobe para a
+  --     coluna se nenhuma OUTRA pessoa viva da org já o tiver em alguma forma —
+  --     senão vai para `source_metadata.telefone_em_conflito` (fundir é decisão
+  --     de quem opera, nunca do webhook).
+  if v_id is not null and v_phone is not null and exists (
+    select 1 from public.contacts
+     where organization_id = p_org and is_merged_into is null and id <> v_id
+       and phone_number = any (public.fn_telefone_variantes(v_phone))
+  ) then
+    v_conflito := v_phone;
+    v_phone := null;
+  end if;
+
+  if v_id is not null then
+    update public.contacts set
+      phone_number = coalesce(phone_number, v_phone),
+      display_name = coalesce(display_name, nullif(p_notify, '')),
+      source_metadata = source_metadata
+        || case when v_lid is not null then jsonb_build_object('waha_lid', v_lid) else '{}'::jsonb end
+        || case when p_chat_id is not null then jsonb_build_object('waha_chat_id', p_chat_id) else '{}'::jsonb end
+        || case when nullif(p_notify, '') is not null then jsonb_build_object('notify_name', p_notify) else '{}'::jsonb end
+        || case when v_conflito is not null then jsonb_build_object('telefone_em_conflito', v_conflito) else '{}'::jsonb end,
+      updated_at = now()
+    where id = v_id;
+    return v_id;
+  end if;
+
+  insert into public.contacts (organization_id, phone_number, source, consent, tags, source_metadata, display_name)
+  values (p_org, v_phone, 'whatsapp', '{}'::jsonb, '{}'::text[],
+    case when v_lid is not null
+      then jsonb_build_object('waha_lid', v_lid, 'waha_chat_id', p_chat_id, 'notify_name', nullif(p_notify, ''))
+      else jsonb_build_object('waha_chat_id', p_chat_id, 'notify_name', nullif(p_notify, '')) end,
+    nullif(p_notify, ''))
+  returning id into v_id;
+  return v_id;
+end; $$;
+
+revoke execute on function public.fn_upsert_wa_contact(uuid, text, text, text, text, text) from public, anon, authenticated;
+grant execute on function public.fn_upsert_wa_contact(uuid, text, text, text, text, text) to service_role;
+
+-- API oficial (BSUID): a mesma regra de variante na busca por telefone e na
+-- guarda que completa o telefone.
+create or replace function public.fn_upsert_wa_contact_bsuid(p_org uuid, p_bsuid text, p_phone text, p_notify text)
+returns uuid
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_id uuid;
+  v_por_telefone uuid;
+begin
+  if p_bsuid is null or btrim(p_bsuid) = '' then
+    raise exception 'fn_upsert_wa_contact_bsuid: bsuid obrigatorio';
+  end if;
+
+  select id into v_id
+    from public.contacts
+   where organization_id = p_org and wa_bsuid = p_bsuid and is_merged_into is null
+   limit 1;
+  if v_id is not null then
+    if p_phone is not null then
+      update public.contacts c
+         set phone_number = p_phone, updated_at = now()
+       where c.id = v_id
+         and c.phone_number is null
+         and not exists (
+           select 1 from public.contacts o
+            where o.organization_id = p_org and o.is_merged_into is null and o.id <> v_id
+              and o.phone_number = any (public.fn_telefone_variantes(p_phone))
+         );
+    end if;
+    return v_id;
+  end if;
+
+  if p_phone is not null then
+    select id into v_por_telefone
+      from public.contacts
+     where organization_id = p_org and is_merged_into is null
+       and phone_number = any (public.fn_telefone_variantes(p_phone))
+     order by (phone_number = p_phone) desc, created_at asc
+     limit 1;
+    if v_por_telefone is not null then
+      update public.contacts
+         set source_metadata = coalesce(source_metadata, '{}'::jsonb)
+                               || jsonb_build_object('wa_bsuid', p_bsuid),
+             updated_at = now()
+       where id = v_por_telefone;
+      return v_por_telefone;
+    end if;
+  end if;
+
+  begin
+    insert into public.contacts
+      (organization_id, phone_number, source, consent, tags, source_metadata, display_name)
+    values
+      (p_org, p_phone, 'whatsapp', '{}'::jsonb, '{}'::text[],
+       jsonb_build_object('wa_bsuid', p_bsuid, 'notify_name', nullif(p_notify, '')),
+       nullif(p_notify, ''))
+    returning id into v_id;
+  exception when unique_violation then
+    select id into v_id
+      from public.contacts
+     where organization_id = p_org and is_merged_into is null
+       and (wa_bsuid = p_bsuid or (p_phone is not null and phone_number = p_phone))
+     limit 1;
+  end;
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.fn_upsert_wa_contact_bsuid(uuid, text, text, text) from public, anon, authenticated;
+grant execute on function public.fn_upsert_wa_contact_bsuid(uuid, text, text, text) to service_role;
+
+-- Assinatura: o código pode chegar por qualquer conversa EQUIVALENTE (mesma
+-- pessoa, mesmo número da clínica) — não só pela conversa para onde o link foi.
+create or replace function public.fn_clinica_assinatura_checar_confirmacao(p_token_hash text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v record;
+  v_msg uuid;
+begin
+  select a.id, a.organization_id, a.contrato_id, a.status, a.expira_em, a.conversation_id,
+         a.confirmacao_solicitada_em, a.telefone_confirmado_em, s.codigo_confirmacao
+    into v
+    from public.clinica_contrato_assinatura_segredos s
+    join public.clinica_contrato_assinaturas a on a.id = s.assinatura_id
+    join public.organization_modules om on om.organization_id = a.organization_id and om.module = 'clinica_pacotes' and om.status = 'active'
+   where s.token_hash = p_token_hash
+   for update of a;
+  if not found or v.status <> 'ativo' or v.expira_em <= now() then
+    return jsonb_build_object('confirmado', false, 'motivo', 'link_invalido');
+  end if;
+  if v.telefone_confirmado_em is not null then
+    return jsonb_build_object('confirmado', true);
+  end if;
+  if v.codigo_confirmacao is null then
+    return jsonb_build_object('confirmado', false, 'motivo', 'sem_pedido');
+  end if;
+
+  select m.id into v_msg
+    from public.messages m
+   where m.conversation_id = any (public.fn_conversas_equivalentes(v.conversation_id))
+     and m.organization_id = v.organization_id
+     and m.direction = 'inbound'
+     and m.sent_at >= v.confirmacao_solicitada_em - interval '1 minute'
+     and m.body is not null
+     and regexp_replace(m.body, '\D', '', 'g') like '%' || v.codigo_confirmacao || '%'
+   order by m.sent_at asc
+   limit 1;
+
+  if v_msg is null then
+    return jsonb_build_object('confirmado', false, 'motivo', 'aguardando');
+  end if;
+
+  update public.clinica_contrato_assinaturas
+     set telefone_confirmado_em = now(), confirmacao_mensagem_id = v_msg, updated_at = now()
+   where id = v.id;
+  insert into public.clinica_contrato_eventos (organization_id, contrato_id, tipo, payload)
+  values (v.organization_id, v.contrato_id, 'telefone_confirmado', jsonb_build_object('assinatura_id', v.id, 'mensagem_id', v_msg));
+  return jsonb_build_object('confirmado', true);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_assinatura_checar_confirmacao(text) from public, anon, authenticated;
+grant execute on function public.fn_clinica_assinatura_checar_confirmacao(text) to service_role;
+
+
+-- Confirmação de sessão: idem para o SIM/NÃO.
+create or replace function public.fn_clinica_sessoes_processar_resposta(p_mensagem uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_msg record;
+  v_texto text;
+  v_decisao text;
+  v_s record;
+  v_afetadas jsonb := '[]'::jsonb;
+begin
+  select id, organization_id, conversation_id, direction, body, sent_at into v_msg
+    from public.messages where id = p_mensagem;
+  if not found or v_msg.direction <> 'inbound' or v_msg.body is null then
+    return jsonb_build_object('decisao', null, 'sessoes', v_afetadas);
+  end if;
+  if not exists (
+    select 1 from public.organization_modules
+     where organization_id = v_msg.organization_id and module = 'clinica_pacotes' and status = 'active'
+  ) then
+    return jsonb_build_object('decisao', null, 'sessoes', v_afetadas);
+  end if;
+
+  v_texto := lower(btrim(regexp_replace(v_msg.body, '[[:punct:]]', ' ', 'g')));
+  v_decisao := case
+    when v_texto ~ '^(sim|s|1|confirmo|confirmado|ok|isso)( |$)' then 'confirmar'
+    when v_texto ~ '^(nao|não|n|2)( |$)' then 'contestar'
+    else null
+  end;
+  if v_decisao is null then
+    return jsonb_build_object('decisao', null, 'sessoes', v_afetadas);
+  end if;
+
+  for v_s in
+    select s.id, s.pacote_id, s.saldo_id, s.consome
+      from public.clinica_sessoes s
+     where s.organization_id = v_msg.organization_id
+       and s.pedido_conversation_id = any (public.fn_conversas_equivalentes(v_msg.conversation_id))
+       and s.status = 'pendente'
+       and s.pedido_enviado_em is not null
+       and s.pedido_enviado_em <= v_msg.sent_at
+       and s.pedido_enviado_em >= v_msg.sent_at - interval '7 days'
+     for update
+  loop
+    if v_decisao = 'confirmar' then
+      update public.clinica_sessoes
+         set status = 'confirmada', confirmacao_metodo = 'whatsapp', confirmada_em = now(),
+             confirmacao_evidencia = jsonb_build_object('mensagem_id', v_msg.id, 'texto', left(v_msg.body, 200)),
+             updated_at = now()
+       where id = v_s.id;
+    else
+      update public.clinica_sessoes
+         set status = 'contestada', contestada_em = now(),
+             confirmacao_evidencia = jsonb_build_object('mensagem_id', v_msg.id, 'texto', left(v_msg.body, 200)),
+             updated_at = now()
+       where id = v_s.id;
+      -- Contestou: a sessão volta ao saldo enquanto a gerência decide.
+      if v_s.consome then
+        insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, sessao_id)
+        values (v_msg.organization_id, v_s.pacote_id, v_s.saldo_id, 'estorno', 1, 'Cliente contestou pelo WhatsApp', v_s.id);
+      end if;
+    end if;
+    v_afetadas := v_afetadas || jsonb_build_array(v_s.id);
+  end loop;
+
+  return jsonb_build_object('decisao', v_decisao, 'sessoes', v_afetadas, 'conversation_id', v_msg.conversation_id,
+                            'organization_id', v_msg.organization_id);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessoes_processar_resposta(uuid) from public, anon, authenticated;
+grant execute on function public.fn_clinica_sessoes_processar_resposta(uuid) to service_role;
+
+-- ---- funde contatos duplicados pelo nono dígito (migration 0237) ----
+-- Roda a cada update.sh: a função é idempotente (sem par, não faz nada).
+-- 0237 — Funde os contatos duplicados pelo nono dígito (mesma pessoa, dois cadastros).
+--
+-- Até a 0236 o banco comparava telefone EXATO: a pessoa cadastrada com o 9
+-- (Belle, formulário, landing) que escrevia pelo WhatsApp — que manda o celular
+-- antigo SEM o 9 — virava um segundo contato. Medido em 2026-12-04: 206 pares em
+-- 6 organizações; 60 com conversa no mesmo número da clínica; uma assinatura de
+-- contrato que nunca concluía porque a resposta caiu no gêmeo.
+--
+-- A 0236 para de criar gêmeos. Esta migration junta os que já existem — por
+-- decisão do dono do produto (2026-12-04), sem fila de revisão manual.
+--
+-- ─── Regras ──────────────────────────────────────────────────────────────────
+--
+-- Par = dois contatos vivos (não fundidos, não anonimizados) da MESMA org cujos
+-- telefones são variantes um do outro em `fn_telefone_variantes` — só celular
+-- brasileiro; fixo e estrangeiro nunca formam par.
+--
+-- Quem fica: o que tem registro da Clínica (contrato, venda, pacote, sessão —
+-- tabelas com `contact_id` IMUTÁVEL por trigger, de propósito); senão o mais
+-- antigo. Se os dois têm registro da Clínica, o par é PULADO (notice) — decisão
+-- humana.
+--
+-- Pulado também se juntar violaria uma regra de "um por pessoa" que não temos
+-- como resolver sem decidir negócio: dois `lead_state`, dois follow-ups vivos,
+-- dois jobs rodando. (Medido em produção: zero pares nesse caso.)
+--
+-- Conversas: se as duas metades conversaram pelo MESMO número da clínica, as
+-- duas conversas viram UMA (a de atividade mais recente fica; mensagens, notas,
+-- casos, vínculos — todo FK que aponta para a outra — vêm para ela). Negócios
+-- (crm_leads) NÃO são fundidos: dois negócios abertos é decisão comercial.
+--
+-- Todo FK que aponta para `contacts` é repontado, descoberto pelo CATÁLOGO (não
+-- uma lista: a 0108 repontou 7 tabelas, hoje são 29). Exceções: as 4 tabelas
+-- imutáveis da Clínica (o perdedor não tem linhas nelas, pela regra acima) e o
+-- próprio `contacts.is_merged_into`.
+--
+-- O que fica é COMPLETADO com o que falta (nome, e-mail, CPF, nascimento, LID,
+-- BSUID, tags), nunca sobrescrito. O perdedor vira `is_merged_into = quem fica`
+-- — não é apagado; o histórico de quem ele foi continua consultável.
+--
+-- Cada fusão deixa uma linha em `contato_fusoes` (o que foi movido, por tabela,
+-- e a foto do perdedor), só para service role.
+--
+-- Idempotente: na segunda execução não há par (o perdedor já está fundido).
+-- No baseline a chamada roda a cada `update.sh`: um gêmeo que escape (dado
+-- antigo, caminho ainda não coberto) é fundido na próxima atualização.
+
+create table if not exists public.contato_fusoes (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations (id) on delete cascade,
+  contato_que_fica uuid not null references public.contacts (id) on delete cascade,
+  contato_fundido uuid not null references public.contacts (id) on delete cascade,
+  motivo text not null,
+  movidos jsonb not null default '{}'::jsonb,
+  foto_do_fundido jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  constraint contato_fusoes_um_destino unique (contato_fundido)
+);
+
+alter table public.contato_fusoes enable row level security;
+revoke all on public.contato_fusoes from anon, authenticated;
+grant all on public.contato_fusoes to service_role;
+
+-- A fusão é uma função (só service role) para poder ser TESTADA com dados
+-- semeados (tests/invariants/fundir-contatos-nono-digito.test.ts) e rodar de
+-- novo se um gêmeo escapar. A migration a chama uma vez, no fim.
+create or replace function public.fn_fundir_contatos_nono_digito()
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  p record;
+  fk record;
+  cv record;
+  v_fica uuid;
+  v_sai uuid;
+  v_clin_a boolean;
+  v_clin_b boolean;
+  v_n bigint;
+  v_movidos jsonb;
+  v_conv_fica uuid;
+  v_conv_sai uuid;
+  v_fundidos int := 0;
+  v_pulados int := 0;
+  -- Tabelas cujo contact_id é imutável por trigger (Clínica).
+  v_imutaveis text[] := array['clinica_contratos', 'clinica_vendas', 'clinica_pacotes_cliente', 'clinica_sessoes'];
+begin
+  for p in
+    select c13.organization_id as org, c13.id as a, c12.id as b
+      from public.contacts c13
+      join public.contacts c12
+        on c12.organization_id = c13.organization_id
+       and c12.id <> c13.id
+       and c12.phone_number = (public.fn_telefone_variantes(c13.phone_number))[2]
+       and c12.is_merged_into is null
+       and coalesce(c12.is_anonymized, false) = false
+     where c13.is_merged_into is null
+       and coalesce(c13.is_anonymized, false) = false
+       and length(regexp_replace(coalesce(c13.phone_number, ''), '\D', '', 'g')) = 13
+     order by c13.organization_id, c13.created_at
+  loop
+    -- Um dos dois pode ter sido fundido num par anterior desta mesma rodada.
+    if exists (select 1 from public.contacts where id in (p.a, p.b) and is_merged_into is not null) then
+      continue;
+    end if;
+
+    v_clin_a := exists (select 1 from public.clinica_vendas where contact_id = p.a)
+             or exists (select 1 from public.clinica_contratos where contact_id = p.a)
+             or exists (select 1 from public.clinica_pacotes_cliente where contact_id = p.a)
+             or exists (select 1 from public.clinica_sessoes where contact_id = p.a);
+    v_clin_b := exists (select 1 from public.clinica_vendas where contact_id = p.b)
+             or exists (select 1 from public.clinica_contratos where contact_id = p.b)
+             or exists (select 1 from public.clinica_pacotes_cliente where contact_id = p.b)
+             or exists (select 1 from public.clinica_sessoes where contact_id = p.b);
+
+    if v_clin_a and v_clin_b then
+      raise notice '0237: par % / % pulado — os dois têm registros da Clínica', p.a, p.b;
+      v_pulados := v_pulados + 1;
+      continue;
+    elsif v_clin_a then
+      v_fica := p.a; v_sai := p.b;
+    elsif v_clin_b then
+      v_fica := p.b; v_sai := p.a;
+    else
+      select id into v_fica from public.contacts where id in (p.a, p.b) order by created_at asc, id asc limit 1;
+      v_sai := case when v_fica = p.a then p.b else p.a end;
+    end if;
+
+    -- "Um por pessoa" que exigiria decisão de negócio → pula.
+    if (exists (select 1 from public.lead_state where contact_id = v_fica)
+        and exists (select 1 from public.lead_state where contact_id = v_sai))
+       or (exists (select 1 from public.followup_enrollments where contact_id = v_fica
+                    and status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual'))
+           and exists (select 1 from public.followup_enrollments where contact_id = v_sai
+                    and status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual')))
+       or (exists (select 1 from public.job_queue where contact_id = v_fica and status = 'running')
+           and exists (select 1 from public.job_queue where contact_id = v_sai and status = 'running')) then
+      raise notice '0237: par % / % pulado — estado único por pessoa nos dois lados', v_fica, v_sai;
+      v_pulados := v_pulados + 1;
+      continue;
+    end if;
+
+    v_movidos := '{}'::jsonb;
+
+    -- 1 · Conversas no MESMO número da clínica viram uma.
+    for cv in
+      select s.id as conv_sai, f.id as conv_fica_orig,
+             s.last_message_at as lm_sai, f.last_message_at as lm_fica
+        from public.conversations s
+        join public.conversations f
+          on f.organization_id = s.organization_id
+         and f.channel_session_id is not distinct from s.channel_session_id
+         and coalesce(f.is_group, false) = false
+         and f.contact_id = v_fica
+       where s.contact_id = v_sai and coalesce(s.is_group, false) = false
+    loop
+      -- Fica a de atividade mais recente (é a que a equipe está vendo).
+      if coalesce(cv.lm_sai, '-infinity'::timestamptz) > coalesce(cv.lm_fica, '-infinity'::timestamptz) then
+        v_conv_fica := cv.conv_sai; v_conv_sai := cv.conv_fica_orig;
+      else
+        v_conv_fica := cv.conv_fica_orig; v_conv_sai := cv.conv_sai;
+      end if;
+
+      -- Vínculo conversa↔demanda que já existe na que fica não pode duplicar.
+      delete from public.demanda_conversas d
+       where d.conversation_id = v_conv_sai
+         and exists (select 1 from public.demanda_conversas k
+                      where k.demanda_id = d.demanda_id and k.conversation_id = v_conv_fica);
+      -- Só uma execução de IA "rodando" por conversa.
+      if exists (select 1 from public.ai_agent_runs where conversation_id = v_conv_fica and status = 'running' and is_dry_run = false) then
+        update public.ai_agent_runs set status = 'aborted'
+         where conversation_id = v_conv_sai and status = 'running' and is_dry_run = false;
+      end if;
+
+      for fk in
+        select con.conrelid::regclass::text as tabela, a.attname as coluna
+          from pg_constraint con
+          join pg_attribute a on a.attrelid = con.conrelid and a.attnum = any (con.conkey)
+         where con.contype = 'f' and con.confrelid = 'public.conversations'::regclass
+           and array_length(con.conkey, 1) = 1
+      loop
+        execute format('update %s set %I = $1 where %I = $2', fk.tabela, fk.coluna, fk.coluna)
+          using v_conv_fica, v_conv_sai;
+        get diagnostics v_n = row_count;
+        if v_n > 0 then
+          v_movidos := jsonb_set(v_movidos, array['conversa:' || fk.tabela || '.' || fk.coluna],
+                                 to_jsonb(coalesce((v_movidos ->> ('conversa:' || fk.tabela || '.' || fk.coluna))::bigint, 0) + v_n));
+        end if;
+      end loop;
+
+      -- A que fica herda o melhor dos dois.
+      update public.conversations k set
+        last_message_at = greatest(k.last_message_at, d.last_message_at),
+        last_inbound_at = greatest(k.last_inbound_at, d.last_inbound_at),
+        last_outbound_at = greatest(k.last_outbound_at, d.last_outbound_at),
+        last_message_preview = case when coalesce(d.last_message_at, '-infinity'::timestamptz) > coalesce(k.last_message_at, '-infinity'::timestamptz)
+                                    then d.last_message_preview else k.last_message_preview end,
+        unread_count_for_assignee = coalesce(k.unread_count_for_assignee, 0) + coalesce(d.unread_count_for_assignee, 0),
+        tags = (select coalesce(array_agg(distinct t), '{}'::text[]) from unnest(coalesce(k.tags, '{}') || coalesce(d.tags, '{}')) t),
+        metadata = coalesce(d.metadata, '{}'::jsonb) || coalesce(k.metadata, '{}'::jsonb)
+             || jsonb_build_object('conversa_fundida_0237', v_conv_sai),
+        updated_at = now()
+        from public.conversations d
+       where k.id = v_conv_fica and d.id = v_conv_sai;
+
+      -- A foto da conversa que some fica na trilha (desfazer, se um dia precisar).
+      v_movidos := v_movidos || jsonb_build_object('conversa_absorvida:' || v_conv_sai::text,
+        jsonb_build_object('ficou_em', v_conv_fica,
+                           'foto', (select to_jsonb(c) from public.conversations c where c.id = v_conv_sai)));
+      delete from public.conversations where id = v_conv_sai;
+    end loop;
+
+    -- 2 · Libera as unicidades do perdedor (todas valem só com is_merged_into null)
+    --     ANTES de completar quem fica com os dados dele.
+    v_movidos := v_movidos || jsonb_build_object('_foto', (select to_jsonb(c) from public.contacts c where c.id = v_sai));
+    update public.contacts set is_merged_into = v_fica, merged_at = now(), updated_at = now() where id = v_sai;
+
+    -- 3 · Reponta todo FK para contatos (catálogo), menos as imutáveis da Clínica.
+    for fk in
+      select con.conrelid::regclass::text as tabela, a.attname as coluna, c.relname
+        from pg_constraint con
+        join pg_attribute a on a.attrelid = con.conrelid and a.attnum = any (con.conkey)
+        join pg_class c on c.oid = con.conrelid
+       where con.contype = 'f' and con.confrelid = 'public.contacts'::regclass
+         and array_length(con.conkey, 1) = 1
+         and not (c.relname = 'contacts' and a.attname = 'is_merged_into')
+         and c.relname <> 'contato_fusoes'
+         and not (c.relname = any (v_imutaveis))
+    loop
+      if fk.relname = 'contact_field_proposals' then
+        delete from public.contact_field_proposals x
+         where x.contact_id = v_sai and x.status = 'pending'
+           and exists (select 1 from public.contact_field_proposals y
+                        where y.contact_id = v_fica and y.status = 'pending' and y.campo = x.campo);
+      end if;
+      execute format('update %s set %I = $1 where %I = $2', fk.tabela, fk.coluna, fk.coluna)
+        using v_fica, v_sai;
+      get diagnostics v_n = row_count;
+      if v_n > 0 then
+        v_movidos := v_movidos || jsonb_build_object(fk.tabela || '.' || fk.coluna, v_n);
+      end if;
+    end loop;
+
+    -- 4 · Completa quem fica, nunca sobrescreve.
+    update public.contacts f set
+      name = coalesce(f.name, s.name),
+      display_name = coalesce(f.display_name, s.display_name),
+      -- `email_normalized`, `wa_lid` e `wa_bsuid` são colunas GERADAS: o e-mail
+      -- vem de `email`, e LID/BSUID vêm de `source_metadata` (mesclado abaixo,
+      -- com o que fica vencendo).
+      email = coalesce(f.email, s.email),
+      cpf_hash = coalesce(f.cpf_hash, s.cpf_hash),
+      cpf_encrypted = case when f.cpf_hash is null then s.cpf_encrypted else f.cpf_encrypted end,
+      birthdate = coalesce(f.birthdate, s.birthdate),
+      tags = (select coalesce(array_agg(distinct t), '{}'::text[]) from unnest(coalesce(f.tags, '{}') || coalesce(s.tags, '{}')) t),
+      source_metadata = coalesce(s.source_metadata, '{}'::jsonb) || coalesce(f.source_metadata, '{}'::jsonb)
+        || jsonb_build_object('fundido_0237', jsonb_build_object('de', v_sai, 'telefone_alternativo', s.phone_number)),
+      last_activity_at = greatest(f.last_activity_at, s.last_activity_at),
+      updated_at = now()
+      from public.contacts s
+     where f.id = v_fica and s.id = v_sai;
+
+    insert into public.contato_fusoes (organization_id, contato_que_fica, contato_fundido, motivo, movidos, foto_do_fundido)
+    values (p.org, v_fica, v_sai, 'nono_digito_0237', v_movidos - '_foto', coalesce(v_movidos -> '_foto', '{}'::jsonb))
+    on conflict (contato_fundido) do nothing;
+
+    v_fundidos := v_fundidos + 1;
+  end loop;
+
+  raise notice '0237: % pares fundidos, % pulados', v_fundidos, v_pulados;
+  return jsonb_build_object('fundidos', v_fundidos, 'pulados', v_pulados);
+end;
+$$;
+
+revoke execute on function public.fn_fundir_contatos_nono_digito() from public, anon, authenticated;
+grant execute on function public.fn_fundir_contatos_nono_digito() to service_role;
+
+select public.fn_fundir_contatos_nono_digito();
+
 -- ---- tabela publicada no Realtime não é acessível por anon (migration 0235) ----
 --
 -- Assinatura `anon` em `postgres_changes` fazia o `realtime.apply_rls` rodar a

@@ -34,15 +34,29 @@ function evento(payload: Record<string, unknown>, org = ORG): EventRow {
 }
 
 /** Admin falso: organization_modules → `modulo`; count de pendentes → `pendentes`; rpc → `resposta`. */
-function adminFalso(o: { modulo?: { data: unknown; error: unknown }; pendentes?: number; resposta?: unknown; rpcErro?: unknown }) {
-  const rpc = vi.fn(async () => ({ data: o.resposta ?? { decisao: null, sessoes: [] }, error: o.rpcErro ?? null }));
+function adminFalso(o: {
+  modulo?: { data: unknown; error: unknown };
+  pendentes?: number;
+  resposta?: unknown;
+  rpcErro?: unknown;
+  equivalentes?: string[];
+}) {
+  const rpc = vi.fn(async (nome: string, args?: { p_conversation?: string }) =>
+    nome === "fn_conversas_equivalentes"
+      ? { data: o.equivalentes ?? [args?.p_conversation ?? ""], error: null }
+      : { data: o.resposta ?? { decisao: null, sessoes: [] }, error: o.rpcErro ?? null },
+  );
+  const ins: Array<{ tabela: string; coluna: string; valores: unknown }> = [];
   const from = vi.fn((tabela: string) => {
     const q: Record<string, unknown> = {};
     const encadear = () => q;
     Object.assign(q, {
       select: encadear,
       eq: encadear,
-      in: encadear,
+      in: (coluna: string, valores: unknown) => {
+        ins.push({ tabela, coluna, valores });
+        return q;
+      },
       maybeSingle: async () => o.modulo ?? { data: { status: "active" }, error: null },
       then: (r: (v: unknown) => void) =>
         r(
@@ -53,8 +67,10 @@ function adminFalso(o: { modulo?: { data: unknown; error: unknown }; pendentes?:
     });
     return q;
   });
-  return { admin: { from, rpc } as never, rpc };
+  return { admin: { from, rpc } as never, rpc, ins };
 }
+
+const PROCESSAR = "fn_clinica_sessoes_processar_resposta";
 
 beforeEach(() => vi.mocked(sendMessageHandler).mockClear());
 
@@ -83,7 +99,22 @@ describe("handler da resposta do cliente", () => {
     const { admin, rpc } = adminFalso({ pendentes: 0 });
     const r = await tratarRespostaDoCliente(evento({ direction: "inbound", message_id: "m1", conversation_id: "c1" }), admin);
     expect(r).toMatchObject({ status: "skipped", detail: "sem_pedido_pendente" });
-    expect(rpc).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith(PROCESSAR, expect.anything());
+  });
+
+  it("0236: o pedido pendente é procurado nas conversas EQUIVALENTES (gêmeo do nono dígito)", async () => {
+    // O SIM chegou pela conversa c2 (contato gravado sem o 9), mas o pedido foi
+    // enviado pela c1 (contato com o 9). Olhar só a c2 descartava a resposta.
+    const { admin, rpc, ins } = adminFalso({
+      pendentes: 1,
+      equivalentes: ["c2", "c1"],
+      resposta: { decisao: "confirmar", sessoes: ["s1"], conversation_id: "c2" },
+    });
+    const r = await tratarRespostaDoCliente(evento({ direction: "inbound", message_id: "m1", conversation_id: "c2" }), admin);
+    expect(rpc).toHaveBeenCalledWith("fn_conversas_equivalentes", { p_conversation: "c2" });
+    expect(ins).toContainEqual({ tabela: "clinica_sessoes", coluna: "pedido_conversation_id", valores: ["c2", "c1"] });
+    expect(rpc).toHaveBeenCalledWith(PROCESSAR, { p_mensagem: "m1" });
+    expect(r).toMatchObject({ status: "ok", detail: "confirmar" });
   });
 
   it("SIM confirmado pelo banco: devolve o saldo ao cliente na mesma conversa", async () => {
