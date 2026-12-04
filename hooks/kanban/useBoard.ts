@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ehEcoLocal } from "@/lib/kanban/local-echo";
 import { useActiveOrg } from "@/hooks/auth/AuthProvider";
+import { criarAgrupador, type Agrupador } from "@/hooks/realtime/agrupador";
 import { useRealtimeChannel } from "@/hooks/realtime/useRealtimeChannel";
 import { useRefetchDeSeguranca } from "@/hooks/realtime/useRefetchDeSeguranca";
 import { apiClient } from "@/lib/api/client";
@@ -40,6 +41,14 @@ async function fetchBoard(pipelineId: string): Promise<BoardData> {
  */
 const PULSE_MS = 1_200;
 
+/**
+ * No máximo UMA recarga do board por este intervalo, por aba. A primeira
+ * mudança aparece na hora; uma rajada (vários leads mudando, o canal
+ * reassinando) vira uma recarga só no fim da janela. Ver `agrupador.ts` — e
+ * 2026-12-03, quando recargas em laço do board de 1000+ leads derrubaram o banco.
+ */
+export const INTERVALO_RECARGA_BOARD_MS = 3_000;
+
 /** O id do lead dentro do payload do postgres_changes (new, ou old no delete). */
 function idDoEvento(payload: unknown): string | null {
   if (!payload || typeof payload !== "object") return null;
@@ -63,6 +72,21 @@ export function useBoard(pipelineId: string | null) {
   const [pulses, setPulses] = useState<Map<string, number>>(new Map());
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
+  // Uma recarga agrupada por board. O agrupador nasce e morre com o pipeline.
+  const agrupador = useRef<Agrupador | null>(null);
+  useEffect(() => {
+    const a = criarAgrupador(
+      () => void qc.invalidateQueries({ queryKey: ["board", pipelineId] }),
+      INTERVALO_RECARGA_BOARD_MS,
+    );
+    agrupador.current = a;
+    return () => {
+      a.cancelar();
+      agrupador.current = null;
+    };
+  }, [qc, pipelineId]);
+  const recarregar = useCallback(() => agrupador.current?.chamar(), []);
+
   const query = useQuery({
     queryKey,
     queryFn: () => fetchBoard(pipelineId as string),
@@ -71,10 +95,10 @@ export function useBoard(pipelineId: string | null) {
 
   const onChange = useCallback(
     (payload: unknown) => {
-      // Conservative: invalidate the board on any change. Optimistic patches
-      // arrive faster via useMoveCard's onMutate; this just reconciles
-      // cross-user changes within ~250ms.
-      qc.invalidateQueries({ queryKey });
+      // Recarrega o board, AGRUPADO: a primeira mudança na hora, uma rajada
+      // vira uma recarga por INTERVALO_RECARGA_BOARD_MS. O movimento do próprio
+      // usuário já aparece antes, pelo onMutate otimista do useMoveCard.
+      recarregar();
 
       const leadId = idDoEvento(payload);
       // Janela, não marca gasta por evento: uma ação minha chega aqui em DUAS
@@ -109,7 +133,7 @@ export function useBoard(pipelineId: string | null) {
         }, PULSE_MS),
       );
     },
-    [qc, queryKey],
+    [recarregar],
   );
 
   // O STATUS DO CANAL NÃO PODE SER DESCARTADO. `useRealtimeChannel` calcula
@@ -146,7 +170,7 @@ export function useBoard(pipelineId: string | null) {
       pipelineId && orgId
         ? { event: "*", schema: "public", table: "calendar_appointments", filter: `organization_id=eq.${orgId}` }
         : undefined,
-    onChange: () => void qc.invalidateQueries({ queryKey }),
+    onChange: recarregar,
     enabled: Boolean(pipelineId && orgId),
   });
 
