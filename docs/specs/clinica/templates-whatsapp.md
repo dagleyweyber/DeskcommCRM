@@ -70,3 +70,23 @@ Exemplos para a Meta (aba "Amostras"):
 - A aprovação costuma levar de minutos a 2 dias. Rejeição comum: variável sem amostra, ou
   variável no começo/fim do texto. Os textos acima já evitam isso.
 - Sem número oficial ativo na WABA, não há onde submeter: reativar o número da Ads Pro antes.
+
+---
+
+## `clinica_confirmar_sessao` (Utilidade) — Fase 3b, só para a API oficial
+
+Pela conexão por QR o pedido vai em texto livre; este modelo só é necessário para enviar pela
+API oficial. Quem confirma é a **resposta** do cliente (SIM/NÃO), lida no banco.
+
+**Corpo:**
+
+```
+Olá, {{1}}! Registramos sua sessão de {{2}} em {{3}}.
+
+Saldo do pacote: {{4}} de {{5}} sessões.
+
+Responda SIM para confirmar ou NÃO se não reconhece esta sessão.
+```
+
+Exemplos: `{{1}}` = Maria · `{{2}}` = Laser axila · `{{3}}` = 03/12 14:00 · `{{4}}` = 7 · `{{5}}` = 10.
+Sem botão (a resposta em texto é a prova; botão de resposta rápida também chega como texto).

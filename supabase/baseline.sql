@@ -20274,6 +20274,1081 @@ $$;
 revoke execute on function public.fn_clinica_assinatura_registrar_pdf(uuid, text) from public, anon, authenticated;
 grant execute on function public.fn_clinica_assinatura_registrar_pdf(uuid, text) to service_role;
 
+-- ---- pacote do cliente e saldo de sessões: livro-razão e ativação na venda confirmada (migration 0232) ----
+-- Saldo = soma dos movimentos (imutáveis). Ativação por trigger em clinica_vendas.
+-- Entra ANTES da VARREDURA anon.
+
+-- ---------------------------------------------------------------------------
+-- Tabelas
+-- ---------------------------------------------------------------------------
+create table if not exists public.clinica_pacotes_cliente (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  contact_id uuid not null references public.contacts(id),
+  venda_id uuid not null references public.clinica_vendas(id),
+  venda_item_id uuid not null references public.clinica_venda_itens(id),
+  contrato_id uuid references public.clinica_contratos(id),
+  nome text not null,
+  status text not null default 'ativo' check (status in ('ativo', 'congelado', 'cancelado')),
+  ativado_em timestamptz not null,
+  expira_em timestamptz not null,
+  congelavel boolean not null default false,
+  max_congelamento_dias integer check (max_congelamento_dias is null or max_congelamento_dias between 1 and 365),
+  congelado_desde timestamptz,
+  dias_congelados integer not null default 0 check (dias_congelados >= 0),
+  cancelado_em timestamptz,
+  cancelado_motivo text,
+  snapshot jsonb not null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint clinica_pacotes_cliente_congelado_tem_data check ((status = 'congelado') = (congelado_desde is not null)),
+  constraint clinica_pacotes_cliente_cancelado_tem_motivo
+    check (status <> 'cancelado' or (cancelado_em is not null and cancelado_motivo is not null)),
+  constraint clinica_pacotes_cliente_expira_depois check (expira_em > ativado_em)
+);
+
+comment on table public.clinica_pacotes_cliente is
+  'Pacote do cliente (um por item de pacote vendido). Vencido/concluído são calculados. Escrita só por função/trigger. Migration 0232.';
+
+create unique index if not exists uq_clinica_pacotes_cliente_item on public.clinica_pacotes_cliente (venda_item_id);
+create index if not exists idx_clinica_pacotes_cliente_contato on public.clinica_pacotes_cliente (organization_id, contact_id);
+create index if not exists idx_clinica_pacotes_cliente_expira on public.clinica_pacotes_cliente (organization_id, expira_em) where status <> 'cancelado';
+
+create table if not exists public.clinica_pacote_saldos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  pacote_id uuid not null references public.clinica_pacotes_cliente(id),
+  event_type_id uuid references public.calendar_event_types(id) on delete set null,
+  servico_nome text not null,
+  quantidade_contratada integer not null check (quantidade_contratada > 0),
+  valor_unitario_cents bigint not null check (valor_unitario_cents >= 0),
+  posicao integer not null default 0,
+  created_at timestamptz not null default now()
+);
+
+comment on table public.clinica_pacote_saldos is
+  'Serviço de um pacote do cliente: quantidade contratada e valor unitário (com desconto). Saldo = soma dos movimentos. Imutável. Migration 0232.';
+
+create unique index if not exists uq_clinica_pacote_saldos_servico
+  on public.clinica_pacote_saldos (pacote_id, event_type_id) where event_type_id is not null;
+create index if not exists idx_clinica_pacote_saldos_pacote on public.clinica_pacote_saldos (pacote_id, posicao);
+
+create table if not exists public.clinica_pacote_movimentos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  pacote_id uuid not null references public.clinica_pacotes_cliente(id),
+  saldo_id uuid not null references public.clinica_pacote_saldos(id),
+  tipo text not null check (tipo in ('compra', 'consumo', 'estorno', 'ajuste', 'bonus', 'expiracao', 'cancelamento')),
+  quantidade integer not null check (quantidade <> 0),
+  motivo text,
+  sessao_id uuid,
+  criado_por uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  constraint clinica_pacote_movimentos_sinal check (
+    (tipo in ('compra', 'estorno', 'bonus') and quantidade > 0)
+    or (tipo in ('consumo', 'expiracao', 'cancelamento') and quantidade < 0)
+    or tipo = 'ajuste'
+  ),
+  constraint clinica_pacote_movimentos_ajuste_tem_motivo
+    check (tipo not in ('ajuste', 'bonus', 'estorno') or char_length(btrim(coalesce(motivo, ''))) >= 5)
+);
+
+comment on table public.clinica_pacote_movimentos is
+  'Livro-razão de sessões. Saldo = soma. Nunca muda nem some (grant + trigger). Migration 0232.';
+
+create index if not exists idx_clinica_pacote_movimentos_saldo on public.clinica_pacote_movimentos (saldo_id, created_at);
+create index if not exists idx_clinica_pacote_movimentos_pacote on public.clinica_pacote_movimentos (pacote_id, created_at);
+
+create table if not exists public.clinica_pacote_eventos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  pacote_id uuid not null references public.clinica_pacotes_cliente(id),
+  tipo text not null check (tipo in ('ativado', 'congelado', 'descongelado', 'prorrogado', 'ajustado', 'cancelado')),
+  motivo text,
+  payload jsonb not null default '{}'::jsonb,
+  ator_user_id uuid references auth.users(id) on delete set null,
+  ocorrido_em timestamptz not null default now()
+);
+
+comment on table public.clinica_pacote_eventos is
+  'Trilha das decisões sobre o pacote do cliente. Append-only. Migration 0232.';
+
+create index if not exists idx_clinica_pacote_eventos_pacote on public.clinica_pacote_eventos (pacote_id, ocorrido_em);
+
+-- Saldo atual de cada serviço (view com a RLS de quem consulta).
+create or replace view public.clinica_pacote_saldos_atuais
+with (security_invoker = true) as
+select s.id as saldo_id,
+       s.organization_id,
+       s.pacote_id,
+       s.event_type_id,
+       s.servico_nome,
+       s.quantidade_contratada,
+       s.valor_unitario_cents,
+       s.posicao,
+       coalesce(sum(m.quantidade), 0)::integer as saldo,
+       coalesce(-sum(m.quantidade) filter (where m.tipo = 'consumo'), 0)::integer
+         - coalesce(sum(m.quantidade) filter (where m.tipo = 'estorno'), 0)::integer as usadas
+  from public.clinica_pacote_saldos s
+  left join public.clinica_pacote_movimentos m on m.saldo_id = s.id
+ group by s.id;
+
+comment on view public.clinica_pacote_saldos_atuais is
+  'Saldo de cada serviço do pacote = soma dos movimentos (security_invoker: vale a RLS de quem lê). Migration 0232.';
+
+-- ---------------------------------------------------------------------------
+-- Imutabilidade
+-- ---------------------------------------------------------------------------
+-- Livro-razão, saldos e eventos: nunca mudam; somem só na cascata da org inteira.
+create or replace function public.fn_clinica_pacote_append_only()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+begin
+  if tg_op = 'DELETE'
+     and not exists (select 1 from public.organizations o where o.id = old.organization_id) then
+    return old;
+  end if;
+  raise exception 'clinica_pacote_registro_imutavel' using errcode = '55000';
+end;
+$$;
+
+revoke execute on function public.fn_clinica_pacote_append_only() from public, anon;
+
+drop trigger if exists trg_clinica_pacote_movimentos_imutavel on public.clinica_pacote_movimentos;
+create trigger trg_clinica_pacote_movimentos_imutavel
+  before update or delete on public.clinica_pacote_movimentos
+  for each row execute function public.fn_clinica_pacote_append_only();
+
+drop trigger if exists trg_clinica_pacote_saldos_imutavel on public.clinica_pacote_saldos;
+create trigger trg_clinica_pacote_saldos_imutavel
+  before update or delete on public.clinica_pacote_saldos
+  for each row execute function public.fn_clinica_pacote_append_only();
+
+drop trigger if exists trg_clinica_pacote_eventos_imutavel on public.clinica_pacote_eventos;
+create trigger trg_clinica_pacote_eventos_imutavel
+  before update or delete on public.clinica_pacote_eventos
+  for each row execute function public.fn_clinica_pacote_append_only();
+
+-- Pacote: identidade e cópia imutáveis; validade só AUMENTA; estado pela máquina.
+create or replace function public.fn_clinica_pacote_guarda()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+begin
+  if new.organization_id is distinct from old.organization_id
+     or new.contact_id is distinct from old.contact_id
+     or new.venda_id is distinct from old.venda_id
+     or new.venda_item_id is distinct from old.venda_item_id
+     or new.snapshot is distinct from old.snapshot
+     or new.ativado_em is distinct from old.ativado_em
+     or new.congelavel is distinct from old.congelavel
+     or new.max_congelamento_dias is distinct from old.max_congelamento_dias
+     or new.created_at is distinct from old.created_at
+     or new.expira_em < old.expira_em
+     or new.dias_congelados < old.dias_congelados then
+    raise exception 'clinica_pacote_imutavel' using errcode = '55000';
+  end if;
+  if new.status is distinct from old.status and not (
+       (old.status = 'ativo' and new.status in ('congelado', 'cancelado'))
+    or (old.status = 'congelado' and new.status in ('ativo', 'cancelado'))
+  ) then
+    raise exception 'clinica_pacote_transicao_invalida' using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_pacote_guarda() from public, anon;
+
+drop trigger if exists trg_clinica_pacote_guarda on public.clinica_pacotes_cliente;
+create trigger trg_clinica_pacote_guarda
+  before update on public.clinica_pacotes_cliente
+  for each row execute function public.fn_clinica_pacote_guarda();
+
+-- ---------------------------------------------------------------------------
+-- RLS: só leitura para quem tem o módulo. Escrita = funções/trigger.
+-- ---------------------------------------------------------------------------
+alter table public.clinica_pacotes_cliente enable row level security;
+alter table public.clinica_pacote_saldos enable row level security;
+alter table public.clinica_pacote_movimentos enable row level security;
+alter table public.clinica_pacote_eventos enable row level security;
+
+drop policy if exists clinica_pacotes_cliente_select on public.clinica_pacotes_cliente;
+create policy clinica_pacotes_cliente_select on public.clinica_pacotes_cliente for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+drop policy if exists clinica_pacote_saldos_select on public.clinica_pacote_saldos;
+create policy clinica_pacote_saldos_select on public.clinica_pacote_saldos for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+drop policy if exists clinica_pacote_movimentos_select on public.clinica_pacote_movimentos;
+create policy clinica_pacote_movimentos_select on public.clinica_pacote_movimentos for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+drop policy if exists clinica_pacote_eventos_select on public.clinica_pacote_eventos;
+create policy clinica_pacote_eventos_select on public.clinica_pacote_eventos for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+revoke all on public.clinica_pacotes_cliente from anon;
+revoke all on public.clinica_pacote_saldos from anon;
+revoke all on public.clinica_pacote_movimentos from anon;
+revoke all on public.clinica_pacote_eventos from anon;
+revoke all on public.clinica_pacote_saldos_atuais from anon;
+revoke insert, update, delete on public.clinica_pacotes_cliente from authenticated;
+revoke insert, update, delete on public.clinica_pacote_saldos from authenticated;
+revoke insert, update, delete on public.clinica_pacote_movimentos from authenticated;
+revoke insert, update, delete on public.clinica_pacote_eventos from authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Ativação (R-PAC-01)
+-- ---------------------------------------------------------------------------
+-- Cria os pacotes dos itens de pacote de uma venda CONFIRMADA. Idempotente:
+-- item que já tem pacote é pulado (unique em venda_item_id). Valor unitário por
+-- serviço = preço de tabela × (total do item ÷ subtotal do item): o desconto da
+-- venda entra proporcionalmente em cada sessão. Devolve quantos pacotes criou.
+create or replace function public.fn_clinica_ativar_pacotes_da_venda(p_venda uuid)
+returns integer
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_venda record;
+  v_item record;
+  v_contrato uuid;
+  v_pacote uuid;
+  v_saldo uuid;
+  v_serv jsonb;
+  v_ord integer;
+  v_qtd integer;
+  v_valor bigint;
+  v_validade integer;
+  v_criados integer := 0;
+begin
+  select id, organization_id, contact_id, status, coalesce(confirmada_em, now()) as confirmada_em
+    into v_venda
+    from public.clinica_vendas where id = p_venda;
+  if not found or v_venda.status <> 'confirmada' then
+    return 0;
+  end if;
+
+  select id into v_contrato
+    from public.clinica_contratos
+   where venda_id = p_venda and status = 'assinado'
+   order by created_at desc limit 1;
+
+  for v_item in
+    select i.* from public.clinica_venda_itens i
+     where i.venda_id = p_venda and i.tipo = 'pacote'
+       and not exists (select 1 from public.clinica_pacotes_cliente pc where pc.venda_item_id = i.id)
+     order by i.posicao
+  loop
+    v_validade := greatest(1, coalesce((v_item.snapshot ->> 'validade_dias')::integer, 365));
+
+    insert into public.clinica_pacotes_cliente (
+      organization_id, contact_id, venda_id, venda_item_id, contrato_id, nome, status,
+      ativado_em, expira_em, congelavel, max_congelamento_dias, snapshot
+    ) values (
+      v_venda.organization_id, v_venda.contact_id, p_venda, v_item.id, v_contrato,
+      v_item.descricao, 'ativo',
+      v_venda.confirmada_em, v_venda.confirmada_em + make_interval(days => v_validade),
+      coalesce((v_item.snapshot ->> 'congelavel')::boolean, false),
+      nullif(v_item.snapshot ->> 'max_congelamento_dias', '')::integer,
+      v_item.snapshot
+    )
+    on conflict (venda_item_id) do nothing
+    returning id into v_pacote;
+
+    continue when v_pacote is null;
+    v_criados := v_criados + 1;
+
+    for v_serv, v_ord in
+      select value, ordinality from jsonb_array_elements(coalesce(v_item.snapshot -> 'itens', '[]'::jsonb)) with ordinality
+    loop
+      v_qtd := (v_serv ->> 'quantidade')::integer * v_item.quantidade;
+      continue when coalesce(v_qtd, 0) <= 0;
+      v_valor := case when v_item.subtotal_cents > 0
+                      then round((v_serv ->> 'preco_unitario_cents')::numeric * v_item.total_cents / v_item.subtotal_cents)::bigint
+                      else 0 end;
+
+      insert into public.clinica_pacote_saldos (
+        organization_id, pacote_id, event_type_id, servico_nome, quantidade_contratada, valor_unitario_cents, posicao
+      ) values (
+        v_venda.organization_id, v_pacote,
+        (select id from public.calendar_event_types
+          where id = nullif(v_serv ->> 'event_type_id', '')::uuid and organization_id = v_venda.organization_id),
+        coalesce(v_serv ->> 'servico', 'Serviço'), v_qtd, v_valor, (v_ord - 1)::integer
+      )
+      returning id into v_saldo;
+
+      insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade)
+      values (v_venda.organization_id, v_pacote, v_saldo, 'compra', v_qtd);
+    end loop;
+
+    insert into public.clinica_pacote_eventos (organization_id, pacote_id, tipo, payload)
+    values (v_venda.organization_id, v_pacote, 'ativado',
+            jsonb_build_object('venda_id', p_venda, 'contrato_id', v_contrato, 'validade_dias', v_validade));
+  end loop;
+
+  return v_criados;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_ativar_pacotes_da_venda(uuid) from public, anon, authenticated;
+
+create or replace function public.fn_clinica_venda_ativa_pacotes()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  if new.status = 'confirmada' and (tg_op = 'INSERT' or old.status is distinct from 'confirmada') then
+    perform public.fn_clinica_ativar_pacotes_da_venda(new.id);
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_venda_ativa_pacotes() from public, anon, authenticated;
+
+drop trigger if exists trg_clinica_venda_ativa_pacotes on public.clinica_vendas;
+create trigger trg_clinica_venda_ativa_pacotes
+  after insert or update of status on public.clinica_vendas
+  for each row execute function public.fn_clinica_venda_ativa_pacotes();
+
+-- ---------------------------------------------------------------------------
+-- Ações do gerente (motivo obrigatório; audit na rota)
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_pacote_exigir_motivo(p_motivo text)
+returns void
+language plpgsql
+immutable
+set search_path to 'public'
+as $$
+begin
+  if char_length(btrim(coalesce(p_motivo, ''))) < 5 then
+    raise exception 'clinica_motivo_obrigatorio' using errcode = '23514';
+  end if;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_pacote_exigir_motivo(text) from public, anon, authenticated;
+
+-- Congelar (R-PAC-06): só pacote congelável, ativo e dentro da validade.
+create or replace function public.fn_clinica_pacote_congelar(p_org uuid, p_pacote uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v record;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  perform public.fn_clinica_pacote_exigir_motivo(p_motivo);
+  select * into v from public.clinica_pacotes_cliente where id = p_pacote and organization_id = p_org for update;
+  if not found then
+    raise exception 'clinica_pacote_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if not v.congelavel then
+    raise exception 'clinica_pacote_nao_congelavel' using errcode = '23514';
+  end if;
+  if v.status <> 'ativo' or v.expira_em <= now() then
+    raise exception 'clinica_pacote_estado_invalido' using errcode = '55000';
+  end if;
+  if v.max_congelamento_dias is not null and v.dias_congelados >= v.max_congelamento_dias then
+    raise exception 'clinica_pacote_congelamento_esgotado' using errcode = '23514';
+  end if;
+
+  update public.clinica_pacotes_cliente
+     set status = 'congelado', congelado_desde = now(), updated_at = now()
+   where id = p_pacote;
+  insert into public.clinica_pacote_eventos (organization_id, pacote_id, tipo, motivo, ator_user_id)
+  values (p_org, p_pacote, 'congelado', btrim(p_motivo), auth.uid());
+  return jsonb_build_object('id', p_pacote, 'status', 'congelado');
+end;
+$$;
+
+revoke execute on function public.fn_clinica_pacote_congelar(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_clinica_pacote_congelar(uuid, uuid, text) to authenticated;
+
+-- Descongelar: a validade avança pelos dias congelados, até o máximo do pacote.
+create or replace function public.fn_clinica_pacote_descongelar(p_org uuid, p_pacote uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v record;
+  v_fuso text;
+  v_dias integer;
+  v_aplicados integer;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  perform public.fn_clinica_pacote_exigir_motivo(p_motivo);
+  select * into v from public.clinica_pacotes_cliente where id = p_pacote and organization_id = p_org for update;
+  if not found then
+    raise exception 'clinica_pacote_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v.status <> 'congelado' then
+    raise exception 'clinica_pacote_estado_invalido' using errcode = '55000';
+  end if;
+
+  -- Dias de CALENDÁRIO no fuso da clínica: congelou segunda e descongelou terça = 1;
+  -- no mesmo dia = 0 (arredondar horas para cima daria um dia a mais de graça).
+  select coalesce(nullif(timezone, ''), 'America/Sao_Paulo') into v_fuso from public.organizations where id = p_org;
+  v_dias := greatest(0, (now() at time zone v_fuso)::date - (v.congelado_desde at time zone v_fuso)::date);
+  v_aplicados := case when v.max_congelamento_dias is null then v_dias
+                      else least(v_dias, greatest(0, v.max_congelamento_dias - v.dias_congelados)) end;
+
+  update public.clinica_pacotes_cliente
+     set status = 'ativo', congelado_desde = null,
+         dias_congelados = dias_congelados + v_aplicados,
+         expira_em = expira_em + make_interval(days => v_aplicados),
+         updated_at = now()
+   where id = p_pacote;
+  insert into public.clinica_pacote_eventos (organization_id, pacote_id, tipo, motivo, payload, ator_user_id)
+  values (p_org, p_pacote, 'descongelado', btrim(p_motivo),
+          jsonb_build_object('dias_congelado', v_dias, 'dias_somados_a_validade', v_aplicados), auth.uid());
+  return jsonb_build_object('id', p_pacote, 'status', 'ativo', 'dias_somados', v_aplicados);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_pacote_descongelar(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_clinica_pacote_descongelar(uuid, uuid, text) to authenticated;
+
+-- Prorrogar (R-PAC-05): estende a validade; vale também para pacote já vencido.
+create or replace function public.fn_clinica_pacote_prorrogar(p_org uuid, p_pacote uuid, p_dias integer, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v record;
+  v_nova timestamptz;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  perform public.fn_clinica_pacote_exigir_motivo(p_motivo);
+  if p_dias is null or p_dias < 1 or p_dias > 3650 then
+    raise exception 'clinica_pacote_dias_invalidos' using errcode = '23514';
+  end if;
+  select * into v from public.clinica_pacotes_cliente where id = p_pacote and organization_id = p_org for update;
+  if not found then
+    raise exception 'clinica_pacote_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v.status = 'cancelado' then
+    raise exception 'clinica_pacote_estado_invalido' using errcode = '55000';
+  end if;
+
+  -- Vencido: conta a partir de hoje (prorrogar um pacote vencido há meses não
+  -- pode devolver uma validade que já passou).
+  v_nova := greatest(v.expira_em, now()) + make_interval(days => p_dias);
+  update public.clinica_pacotes_cliente set expira_em = v_nova, updated_at = now() where id = p_pacote;
+  insert into public.clinica_pacote_eventos (organization_id, pacote_id, tipo, motivo, payload, ator_user_id)
+  values (p_org, p_pacote, 'prorrogado', btrim(p_motivo),
+          jsonb_build_object('dias', p_dias, 'expira_antes', v.expira_em, 'expira_depois', v_nova), auth.uid());
+  return jsonb_build_object('id', p_pacote, 'expira_em', v_nova);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_pacote_prorrogar(uuid, uuid, integer, text) from public, anon;
+grant execute on function public.fn_clinica_pacote_prorrogar(uuid, uuid, integer, text) to authenticated;
+
+-- Ajustar saldo (R-PAC-09): movimento 'ajuste' com motivo; o saldo nunca fica negativo.
+create or replace function public.fn_clinica_pacote_ajustar(p_org uuid, p_saldo uuid, p_quantidade integer, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v record;
+  v_atual integer;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  perform public.fn_clinica_pacote_exigir_motivo(p_motivo);
+  if p_quantidade is null or p_quantidade = 0 or abs(p_quantidade) > 1000 then
+    raise exception 'clinica_pacote_quantidade_invalida' using errcode = '23514';
+  end if;
+
+  select s.id, s.pacote_id, p.status
+    into v
+    from public.clinica_pacote_saldos s
+    join public.clinica_pacotes_cliente p on p.id = s.pacote_id
+   where s.id = p_saldo and s.organization_id = p_org
+   for update of p;
+  if not found then
+    raise exception 'clinica_pacote_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v.status = 'cancelado' then
+    raise exception 'clinica_pacote_estado_invalido' using errcode = '55000';
+  end if;
+
+  select coalesce(sum(quantidade), 0) into v_atual from public.clinica_pacote_movimentos where saldo_id = p_saldo;
+  if v_atual + p_quantidade < 0 then
+    raise exception 'clinica_pacote_saldo_insuficiente' using errcode = '23514';
+  end if;
+
+  insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, criado_por)
+  values (p_org, v.pacote_id, p_saldo, 'ajuste', p_quantidade, btrim(p_motivo), auth.uid());
+  insert into public.clinica_pacote_eventos (organization_id, pacote_id, tipo, motivo, payload, ator_user_id)
+  values (p_org, v.pacote_id, 'ajustado', btrim(p_motivo),
+          jsonb_build_object('saldo_id', p_saldo, 'quantidade', p_quantidade, 'saldo_antes', v_atual), auth.uid());
+  return jsonb_build_object('saldo_id', p_saldo, 'saldo', v_atual + p_quantidade);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_pacote_ajustar(uuid, uuid, integer, text) from public, anon;
+grant execute on function public.fn_clinica_pacote_ajustar(uuid, uuid, integer, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Vendas já confirmadas antes desta migration: ativa agora (idempotente).
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_id uuid;
+begin
+  for v_id in
+    select v.id from public.clinica_vendas v
+     where v.status = 'confirmada'
+       and exists (select 1 from public.clinica_venda_itens i where i.venda_id = v.id and i.tipo = 'pacote')
+  loop
+    perform public.fn_clinica_ativar_pacotes_da_venda(v_id);
+  end loop;
+end;
+$$;
+
+-- ---- baixa de sessão e confirmação pelo cliente (migration 0233) ----
+-- Débito no registro; confirmação pela RESPOSTA do cliente (inbound) ou presencial; gerência com motivo.
+-- Entra ANTES da VARREDURA anon.
+
+-- ---------------------------------------------------------------------------
+-- Sessões
+-- ---------------------------------------------------------------------------
+create table if not exists public.clinica_sessoes (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  pacote_id uuid not null references public.clinica_pacotes_cliente(id),
+  saldo_id uuid not null references public.clinica_pacote_saldos(id),
+  contact_id uuid not null references public.contacts(id),
+  appointment_id uuid references public.calendar_appointments(id) on delete set null,
+  tipo text not null default 'realizada' check (tipo in ('realizada', 'falta')),
+  consome boolean not null,
+  status text not null default 'pendente' check (status in ('pendente', 'confirmada', 'contestada', 'estornada')),
+  realizada_em timestamptz not null default now(),
+  profissional_user_id uuid references auth.users(id) on delete set null,
+  registrado_por uuid references auth.users(id) on delete set null,
+  idempotency_key uuid not null,
+  pedido_canal_id uuid references public.channel_sessions(id) on delete set null,
+  pedido_conversation_id uuid references public.conversations(id) on delete set null,
+  pedido_enviado_em timestamptz,
+  pedido_mensagem_id uuid,
+  pedido_erro text,
+  confirmacao_metodo text check (confirmacao_metodo is null or confirmacao_metodo in ('whatsapp', 'presencial', 'gerencia')),
+  confirmada_em timestamptz,
+  confirmacao_evidencia jsonb,
+  contestada_em timestamptz,
+  estornada_em timestamptz,
+  estornada_por uuid references auth.users(id) on delete set null,
+  estorno_motivo text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint clinica_sessoes_confirmada_completa
+    check (status <> 'confirmada' or (confirmada_em is not null and confirmacao_metodo is not null and confirmacao_evidencia is not null)),
+  constraint clinica_sessoes_estornada_completa
+    check (status <> 'estornada' or (estornada_em is not null and char_length(btrim(coalesce(estorno_motivo, ''))) >= 5))
+);
+
+comment on table public.clinica_sessoes is
+  'Sessão registrada contra o saldo de um pacote. Débito no registro; confirmação do cliente (WhatsApp/presencial) ou override. Escrita só por função. Migration 0233.';
+
+create unique index if not exists uq_clinica_sessoes_idempotency on public.clinica_sessoes (organization_id, idempotency_key);
+-- R-PAC-03: o mesmo agendamento nunca baixa duas vezes (a estornada libera).
+create unique index if not exists uq_clinica_sessoes_agendamento
+  on public.clinica_sessoes (appointment_id) where appointment_id is not null and status <> 'estornada';
+create index if not exists idx_clinica_sessoes_pacote on public.clinica_sessoes (pacote_id, realizada_em desc);
+create index if not exists idx_clinica_sessoes_fila on public.clinica_sessoes (organization_id, status, created_at)
+  where status in ('pendente', 'contestada');
+create index if not exists idx_clinica_sessoes_conversa_pendente on public.clinica_sessoes (pedido_conversation_id)
+  where status = 'pendente' and pedido_conversation_id is not null;
+
+-- Livro-razão aponta para a sessão (a coluna nasceu na 0232 sem FK).
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'clinica_pacote_movimentos_sessao_fk') then
+    alter table public.clinica_pacote_movimentos
+      add constraint clinica_pacote_movimentos_sessao_fk foreign key (sessao_id) references public.clinica_sessoes(id);
+  end if;
+end;
+$$;
+
+-- Identidade e evidência imutáveis; estado só pela máquina (§5).
+create or replace function public.fn_clinica_sessao_guarda()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+begin
+  if new.organization_id is distinct from old.organization_id
+     or new.pacote_id is distinct from old.pacote_id
+     or new.saldo_id is distinct from old.saldo_id
+     or new.contact_id is distinct from old.contact_id
+     or new.tipo is distinct from old.tipo
+     or new.consome is distinct from old.consome
+     or new.realizada_em is distinct from old.realizada_em
+     or new.idempotency_key is distinct from old.idempotency_key
+     or new.created_at is distinct from old.created_at
+     or (new.appointment_id is distinct from old.appointment_id and new.appointment_id is not null)
+     or (old.confirmada_em is not null and new.confirmada_em is distinct from old.confirmada_em)
+     -- Evidência gravada não muda — exceto quando o gerente decide uma contestada
+     -- (a nova evidência guarda a resposta anterior dentro dela).
+     or (old.confirmacao_evidencia is not null and new.confirmacao_evidencia is distinct from old.confirmacao_evidencia
+         and not (old.status = 'contestada' and new.status = 'confirmada'))
+     or (old.estornada_em is not null and new.estornada_em is distinct from old.estornada_em) then
+    raise exception 'clinica_sessao_imutavel' using errcode = '55000';
+  end if;
+  if new.status is distinct from old.status and not (
+       (old.status = 'pendente' and new.status in ('confirmada', 'contestada', 'estornada'))
+    or (old.status = 'contestada' and new.status in ('confirmada', 'estornada'))
+    or (old.status = 'confirmada' and new.status = 'estornada')
+  ) then
+    raise exception 'clinica_sessao_transicao_invalida' using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessao_guarda() from public, anon;
+
+drop trigger if exists trg_clinica_sessao_guarda on public.clinica_sessoes;
+create trigger trg_clinica_sessao_guarda
+  before update on public.clinica_sessoes
+  for each row execute function public.fn_clinica_sessao_guarda();
+
+alter table public.clinica_sessoes enable row level security;
+
+drop policy if exists clinica_sessoes_select on public.clinica_sessoes;
+create policy clinica_sessoes_select on public.clinica_sessoes for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+revoke all on public.clinica_sessoes from anon;
+revoke insert, update, delete on public.clinica_sessoes from authenticated;
+
+-- Bucket privado da assinatura presencial (imagem). Sem policy: só o servidor.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('clinica-evidencias', 'clinica-evidencias', false, 1048576, array['image/png'])
+on conflict (id) do nothing;
+
+-- ---------------------------------------------------------------------------
+-- Registrar sessão (atendente+)
+-- ---------------------------------------------------------------------------
+-- p_dados: { idempotency_key, saldo_id, tipo: 'realizada'|'falta', appointment_id?,
+--            profissional_user_id? }. Devolve { id, status, consome, saldo, ja_existia }.
+create or replace function public.fn_clinica_sessao_registrar(p_org uuid, p_dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_chave uuid;
+  v_existente record;
+  v_saldo record;
+  v_ag record;
+  v_ag_id uuid;
+  v_tipo text := coalesce(p_dados ->> 'tipo', 'realizada');
+  v_consome boolean;
+  v_atual integer;
+  v_id uuid;
+  v_realizada timestamptz := now();
+  v_constraint text;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+
+  begin
+    v_chave := (p_dados ->> 'idempotency_key')::uuid;
+  exception when others then
+    v_chave := null;
+  end;
+  if v_chave is null then
+    raise exception 'clinica_sessao_sem_chave' using errcode = '22023';
+  end if;
+  if v_tipo not in ('realizada', 'falta') then
+    raise exception 'clinica_sessao_tipo_invalido' using errcode = '22023';
+  end if;
+
+  select id, status into v_existente from public.clinica_sessoes where organization_id = p_org and idempotency_key = v_chave;
+  if found then
+    return jsonb_build_object('id', v_existente.id, 'status', v_existente.status, 'ja_existia', true);
+  end if;
+
+  -- Trava a linha do PACOTE: duas baixas simultâneas não usam o mesmo saldo.
+  select s.id, s.pacote_id, s.event_type_id, p.contact_id, p.status as pacote_status, p.expira_em
+    into v_saldo
+    from public.clinica_pacote_saldos s
+    join public.clinica_pacotes_cliente p on p.id = s.pacote_id
+   where s.id = (p_dados ->> 'saldo_id')::uuid and s.organization_id = p_org
+   for update of p;
+  if not found then
+    raise exception 'clinica_sessao_saldo_invalido' using errcode = 'P0002';
+  end if;
+  if v_saldo.pacote_status = 'congelado' then
+    raise exception 'clinica_sessao_pacote_congelado' using errcode = '55000';     -- R-PAC-06
+  end if;
+  if v_saldo.pacote_status <> 'ativo' then
+    raise exception 'clinica_sessao_pacote_inativo' using errcode = '55000';
+  end if;
+  if v_saldo.expira_em <= now() then
+    raise exception 'clinica_sessao_pacote_vencido' using errcode = '55000';       -- R-PAC-05
+  end if;
+
+  if nullif(p_dados ->> 'appointment_id', '') is not null then
+    select id, contact_id, event_type_id, status, starts_at into v_ag
+      from public.calendar_appointments
+     where id = (p_dados ->> 'appointment_id')::uuid and organization_id = p_org;
+    if not found or v_ag.contact_id <> v_saldo.contact_id then
+      raise exception 'clinica_sessao_agendamento_invalido' using errcode = '23514';
+    end if;
+    if v_ag.status = 'cancelled' then
+      raise exception 'clinica_sessao_agendamento_cancelado' using errcode = '55000';
+    end if;
+    if v_ag.event_type_id is not null and v_saldo.event_type_id is not null and v_ag.event_type_id <> v_saldo.event_type_id then
+      raise exception 'clinica_sessao_servico_diferente' using errcode = '23514';
+    end if;
+    v_realizada := v_ag.starts_at;
+    v_ag_id := v_ag.id;
+  end if;
+
+  -- R-PAC-11: falta só consome se a regra da clínica mandar.
+  v_consome := v_tipo = 'realizada' or coalesce(
+    (select noshow_consome_sessao from public.clinica_configuracoes where organization_id = p_org), false);
+
+  if v_consome then
+    select coalesce(sum(quantidade), 0) into v_atual from public.clinica_pacote_movimentos where saldo_id = v_saldo.id;
+    if v_atual <= 0 then
+      raise exception 'clinica_sessao_sem_saldo' using errcode = '55000';          -- R-PAC-04
+    end if;
+  end if;
+
+  begin
+    insert into public.clinica_sessoes (
+      organization_id, pacote_id, saldo_id, contact_id, appointment_id, tipo, consome, realizada_em,
+      profissional_user_id, registrado_por, idempotency_key
+    ) values (
+      p_org, v_saldo.pacote_id, v_saldo.id, v_saldo.contact_id, v_ag_id, v_tipo, v_consome, v_realizada,
+      nullif(p_dados ->> 'profissional_user_id', '')::uuid, auth.uid(), v_chave
+    )
+    returning id into v_id;
+  exception when unique_violation then
+    get stacked diagnostics v_constraint = constraint_name;
+    if v_constraint = 'uq_clinica_sessoes_idempotency' then
+      select id, status into v_existente from public.clinica_sessoes where organization_id = p_org and idempotency_key = v_chave;
+      return jsonb_build_object('id', v_existente.id, 'status', v_existente.status, 'ja_existia', true);
+    end if;
+    if v_constraint = 'uq_clinica_sessoes_agendamento' then
+      raise exception 'clinica_sessao_agendamento_ja_baixado' using errcode = '23505';   -- R-PAC-03
+    end if;
+    raise;
+  end;
+
+  if v_consome then
+    insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, sessao_id, criado_por)
+    values (p_org, v_saldo.pacote_id, v_saldo.id, 'consumo', -1, v_id, auth.uid());
+  end if;
+
+  select coalesce(sum(quantidade), 0) into v_atual from public.clinica_pacote_movimentos where saldo_id = v_saldo.id;
+  return jsonb_build_object('id', v_id, 'status', 'pendente', 'consome', v_consome, 'saldo', v_atual, 'ja_existia', false);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessao_registrar(uuid, jsonb) from public, anon;
+grant execute on function public.fn_clinica_sessao_registrar(uuid, jsonb) to authenticated;
+
+-- Registra o pedido de confirmação enviado pelo WhatsApp (ou a falha do envio).
+create or replace function public.fn_clinica_sessao_marcar_pedido(
+  p_org uuid, p_sessao uuid, p_canal uuid, p_conversa uuid, p_mensagem uuid, p_erro text
+)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+  if not exists (
+    select 1 from public.conversations c
+      join public.clinica_sessoes s on s.contact_id = c.contact_id
+     where c.id = p_conversa and c.organization_id = p_org and c.channel_session_id = p_canal
+       and s.id = p_sessao and s.organization_id = p_org
+  ) then
+    raise exception 'clinica_conversa_invalida' using errcode = '23514';
+  end if;
+  update public.clinica_sessoes
+     set pedido_canal_id = p_canal, pedido_conversation_id = p_conversa,
+         pedido_enviado_em = case when p_mensagem is not null then now() else pedido_enviado_em end,
+         pedido_mensagem_id = coalesce(p_mensagem, pedido_mensagem_id),
+         pedido_erro = case when p_mensagem is null then left(coalesce(p_erro, 'falha no envio'), 500) else null end,
+         updated_at = now()
+   where id = p_sessao and organization_id = p_org and status = 'pendente';
+  if not found then
+    raise exception 'clinica_sessao_estado_invalido' using errcode = '55000';
+  end if;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessao_marcar_pedido(uuid, uuid, uuid, uuid, uuid, text) from public, anon;
+grant execute on function public.fn_clinica_sessao_marcar_pedido(uuid, uuid, uuid, uuid, uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Resposta do cliente pelo WhatsApp (SÓ service role; chamada pelo handler)
+-- ---------------------------------------------------------------------------
+-- Lê a mensagem NO BANCO: precisa ser recebida (inbound), na conversa de um
+-- pedido pendente e depois do pedido (7 dias no máximo). "SIM" confirma, "NÃO"
+-- contesta (vai para a fila da gerência e devolve o saldo); outra coisa é
+-- ignorada. Devolve as sessões afetadas, para a resposta com o saldo.
+create or replace function public.fn_clinica_sessoes_processar_resposta(p_mensagem uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_msg record;
+  v_texto text;
+  v_decisao text;
+  v_s record;
+  v_afetadas jsonb := '[]'::jsonb;
+begin
+  select id, organization_id, conversation_id, direction, body, sent_at into v_msg
+    from public.messages where id = p_mensagem;
+  if not found or v_msg.direction <> 'inbound' or v_msg.body is null then
+    return jsonb_build_object('decisao', null, 'sessoes', v_afetadas);
+  end if;
+  if not exists (
+    select 1 from public.organization_modules
+     where organization_id = v_msg.organization_id and module = 'clinica_pacotes' and status = 'active'
+  ) then
+    return jsonb_build_object('decisao', null, 'sessoes', v_afetadas);
+  end if;
+
+  v_texto := lower(btrim(regexp_replace(v_msg.body, '[[:punct:]]', ' ', 'g')));
+  v_decisao := case
+    when v_texto ~ '^(sim|s|1|confirmo|confirmado|ok|isso)( |$)' then 'confirmar'
+    when v_texto ~ '^(nao|não|n|2)( |$)' then 'contestar'
+    else null
+  end;
+  if v_decisao is null then
+    return jsonb_build_object('decisao', null, 'sessoes', v_afetadas);
+  end if;
+
+  for v_s in
+    select s.id, s.pacote_id, s.saldo_id, s.consome
+      from public.clinica_sessoes s
+     where s.organization_id = v_msg.organization_id
+       and s.pedido_conversation_id = v_msg.conversation_id
+       and s.status = 'pendente'
+       and s.pedido_enviado_em is not null
+       and s.pedido_enviado_em <= v_msg.sent_at
+       and s.pedido_enviado_em >= v_msg.sent_at - interval '7 days'
+     for update
+  loop
+    if v_decisao = 'confirmar' then
+      update public.clinica_sessoes
+         set status = 'confirmada', confirmacao_metodo = 'whatsapp', confirmada_em = now(),
+             confirmacao_evidencia = jsonb_build_object('mensagem_id', v_msg.id, 'texto', left(v_msg.body, 200)),
+             updated_at = now()
+       where id = v_s.id;
+    else
+      update public.clinica_sessoes
+         set status = 'contestada', contestada_em = now(),
+             confirmacao_evidencia = jsonb_build_object('mensagem_id', v_msg.id, 'texto', left(v_msg.body, 200)),
+             updated_at = now()
+       where id = v_s.id;
+      -- Contestou: a sessão volta ao saldo enquanto a gerência decide.
+      if v_s.consome then
+        insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, sessao_id)
+        values (v_msg.organization_id, v_s.pacote_id, v_s.saldo_id, 'estorno', 1, 'Cliente contestou pelo WhatsApp', v_s.id);
+      end if;
+    end if;
+    v_afetadas := v_afetadas || jsonb_build_array(v_s.id);
+  end loop;
+
+  return jsonb_build_object('decisao', v_decisao, 'sessoes', v_afetadas, 'conversation_id', v_msg.conversation_id,
+                            'organization_id', v_msg.organization_id);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessoes_processar_resposta(uuid) from public, anon, authenticated;
+grant execute on function public.fn_clinica_sessoes_processar_resposta(uuid) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Confirmação presencial (assinatura com o dedo) — atendente+
+-- ---------------------------------------------------------------------------
+-- O servidor sobe o PNG em clinica-evidencias/<org>/<sessao>/<sha256>.png; aqui
+-- o banco confere que o objeto existe com esse nome.
+create or replace function public.fn_clinica_sessao_confirmar_presencial(p_org uuid, p_sessao uuid, p_sha256 text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_path text;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+  if p_sha256 is null or p_sha256 !~ '^[0-9a-f]{64}$' then
+    raise exception 'clinica_sessao_evidencia_invalida' using errcode = '22023';
+  end if;
+  v_path := p_org::text || '/' || p_sessao::text || '/' || p_sha256 || '.png';
+  if not exists (select 1 from storage.objects where bucket_id = 'clinica-evidencias' and name = v_path) then
+    raise exception 'clinica_sessao_evidencia_ausente' using errcode = '23514';
+  end if;
+  update public.clinica_sessoes
+     set status = 'confirmada', confirmacao_metodo = 'presencial', confirmada_em = now(),
+         confirmacao_evidencia = jsonb_build_object('assinatura_path', v_path, 'sha256', p_sha256, 'registrado_por', auth.uid()),
+         updated_at = now()
+   where id = p_sessao and organization_id = p_org and status = 'pendente';
+  if not found then
+    raise exception 'clinica_sessao_estado_invalido' using errcode = '55000';
+  end if;
+  return jsonb_build_object('id', p_sessao, 'status', 'confirmada');
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessao_confirmar_presencial(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_clinica_sessao_confirmar_presencial(uuid, uuid, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Gerência: confirmar sem o cliente (override) e estornar — com motivo
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_sessao_override(p_org uuid, p_sessao uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v record;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  perform public.fn_clinica_pacote_exigir_motivo(p_motivo);
+  select * into v from public.clinica_sessoes where id = p_sessao and organization_id = p_org for update;
+  if not found then
+    raise exception 'clinica_sessao_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if v.status not in ('pendente', 'contestada') then
+    raise exception 'clinica_sessao_estado_invalido' using errcode = '55000';
+  end if;
+  -- Contestada já devolveu o saldo: confirmar de novo debita outra vez.
+  if v.status = 'contestada' and v.consome then
+    if (select coalesce(sum(quantidade), 0) from public.clinica_pacote_movimentos where saldo_id = v.saldo_id) <= 0 then
+      raise exception 'clinica_sessao_sem_saldo' using errcode = '55000';
+    end if;
+    insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, sessao_id, criado_por)
+    values (p_org, v.pacote_id, v.saldo_id, 'consumo', -1, btrim(p_motivo), v.id, auth.uid());
+  end if;
+  update public.clinica_sessoes
+     set status = 'confirmada', confirmacao_metodo = 'gerencia', confirmada_em = now(),
+         confirmacao_evidencia = jsonb_build_object('motivo', btrim(p_motivo), 'por', auth.uid(), 'status_anterior', v.status,
+                                                    'resposta_anterior', v.confirmacao_evidencia),
+         updated_at = now()
+   where id = p_sessao;
+  return jsonb_build_object('id', p_sessao, 'status', 'confirmada');
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessao_override(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_clinica_sessao_override(uuid, uuid, text) to authenticated;
+
+-- Estorno (R-PAC-07): devolve a sessão ao saldo (se ainda não devolvida).
+create or replace function public.fn_clinica_sessao_estornar(p_org uuid, p_sessao uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v record;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  perform public.fn_clinica_pacote_exigir_motivo(p_motivo);
+  select * into v from public.clinica_sessoes where id = p_sessao and organization_id = p_org for update;
+  if not found then
+    raise exception 'clinica_sessao_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if v.status not in ('pendente', 'confirmada', 'contestada') then
+    raise exception 'clinica_sessao_estado_invalido' using errcode = '55000';
+  end if;
+  -- Contestada já devolveu o saldo; as outras devolvem agora (se consumiram).
+  if v.consome and v.status <> 'contestada' then
+    insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, sessao_id, criado_por)
+    values (p_org, v.pacote_id, v.saldo_id, 'estorno', 1, btrim(p_motivo), v.id, auth.uid());
+  end if;
+  update public.clinica_sessoes
+     set status = 'estornada', estornada_em = now(), estornada_por = auth.uid(), estorno_motivo = btrim(p_motivo), updated_at = now()
+   where id = p_sessao;
+  return jsonb_build_object('id', p_sessao, 'status', 'estornada');
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessao_estornar(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_clinica_sessao_estornar(uuid, uuid, text) to authenticated;
+
+-- ---- sessão registrada atualiza a Agenda (migration 0234) ----
+-- Entra ANTES da VARREDURA anon. Trigger só emite no event_log; o handler
+-- clinica-sessao-agenda muda o agendamento pelo caminho da Agenda.
+create or replace function public.fn_clinica_sessao_emite_registrada()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  if new.appointment_id is not null then
+    insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
+    values (
+      new.organization_id,
+      'clinica_sessao.registrada',
+      'clinica_sessao',
+      new.id,
+      jsonb_build_object(
+        'sessao_id', new.id,
+        'appointment_id', new.appointment_id,
+        'tipo', new.tipo,
+        'registrado_por', new.registrado_por
+      )
+    );
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessao_emite_registrada() from public, anon, authenticated;
+
+drop trigger if exists trg_clinica_sessao_emite_registrada on public.clinica_sessoes;
+create trigger trg_clinica_sessao_emite_registrada
+  after insert on public.clinica_sessoes
+  for each row execute function public.fn_clinica_sessao_emite_registrada();
+
+-- Sessões já registradas (antes deste trigger) com agendamento ainda aberto.
+insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
+select s.organization_id, 'clinica_sessao.registrada', 'clinica_sessao', s.id,
+       jsonb_build_object('sessao_id', s.id, 'appointment_id', s.appointment_id, 'tipo', s.tipo, 'registrado_por', s.registrado_por)
+  from public.clinica_sessoes s
+  join public.calendar_appointments a on a.id = s.appointment_id
+ where s.status <> 'estornada'
+   and a.status in ('pending', 'confirmed', 'declined')
+   and not exists (
+     select 1 from public.event_log e
+      where e.event_type = 'clinica_sessao.registrada' and e.entity_id = s.id
+   );
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ ESTE BLOCO É, DE PROPÓSITO, O ÚLTIMO DO ARQUIVO. Apêndice novo entra ANTES

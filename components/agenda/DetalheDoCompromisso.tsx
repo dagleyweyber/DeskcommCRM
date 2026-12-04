@@ -7,6 +7,10 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { showApiError } from "@/components/feedback/ApiErrorToast";
+import { RegistrarSessao } from "@/components/clinica/RegistrarSessao";
+import { useAuth } from "@/hooks/auth/AuthProvider";
+import { temModulo } from "@/lib/clinica/modulos";
+import { can } from "@/lib/clinica/permissoes";
 import { useAlterarAgendamento, useCancelarAgendamento, type CompromissoDaLista } from "@/hooks/agenda/useAgendamentos";
 import { minutosNoDia, minutosParaHhmm } from "@/lib/agenda/grade";
 import { RÓTULO_DO_STATUS, type StatusDoCompromisso } from "@/lib/agenda/tipos";
@@ -50,6 +54,13 @@ export function DetalheDoCompromisso({
   const cancelar = useCancelarAgendamento();
   const [cancelando, setCancelando] = useState(false);
   const [motivo, setMotivo] = useState("");
+  // Módulo Clínica (ADR-0003): o botão só existe para quem contratou e pode registrar.
+  const { user, activeOrg } = useAuth();
+  const [registrandoSessao, setRegistrandoSessao] = useState(false);
+  const podeRegistrarSessao =
+    !!activeOrg &&
+    temModulo(activeOrg.modules ?? [], "clinica_pacotes") &&
+    (user.is_platform_admin || can({ role: activeOrg.role }, "sessao.registrar"));
 
   if (!compromisso) return null;
   const c = compromisso;
@@ -159,6 +170,24 @@ export function DetalheDoCompromisso({
             Este agendamento vem do {sistema}. Para remarcar, cancelar ou mudar o status, faça no {sistema} — a Agenda
             atualiza sozinha{c.external_provider === PROVEDOR ? " em até 10 minutos" : " em poucos segundos"}.
           </p>
+        )}
+
+        {/* Vale também para agendamento importado: a baixa é do pacote (módulo), não do agendamento. */}
+        {podeRegistrarSessao && c.status !== "cancelled" && !cancelando && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
+            <p className="text-xs text-muted-foreground">Pacote do cliente</p>
+            <Button size="sm" variant="outline" onClick={() => setRegistrandoSessao(true)}>
+              Registrar sessão do pacote
+            </Button>
+          </div>
+        )}
+        {podeRegistrarSessao && (
+          <RegistrarSessao
+            contactId={c.contact_id}
+            agendamento={{ id: c.id, event_type_id: c.event_type_id }}
+            aberto={registrandoSessao}
+            aoFechar={() => setRegistrandoSessao(false)}
+          />
         )}
 
         {!encerrado && !cancelando && (

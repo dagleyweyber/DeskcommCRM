@@ -17,6 +17,7 @@ import { metaAdsHierarchyHandler } from "@/lib/meta-ads/hierarchy-handler";
 import { metaCapiStageHandler } from "@/lib/meta-ads/schedule-handler";
 import { clienteExistenteWonHandler } from "@/lib/leads/cliente-existente-won-handler";
 import { clinicaVendaLeadGanhoHandler } from "@/lib/clinica/vendas/server";
+import { clinicaSessaoAgendaHandler, clinicaSessaoRespostaHandler } from "@/lib/clinica/pacotes/server";
 import { followupReactivityHandler } from "@/lib/followup/reactivity.handler";
 import { followupGatilhoEtapaHandler } from "@/lib/followup/gatilho-etapa.handler";
 import { followupGatilhoCasoHandler } from "@/lib/followup/gatilho-caso.handler";
@@ -40,6 +41,8 @@ export function ensureHandlersRegistered(): void {
   registerHandler(metaCapiStageHandler);
   registerHandler(clienteExistenteWonHandler);
   registerHandler(clinicaVendaLeadGanhoHandler);
+  registerHandler(clinicaSessaoRespostaHandler);
+  registerHandler(clinicaSessaoAgendaHandler);
   registerHandler(followupReactivityHandler);
   registerHandler(followupGatilhoEtapaHandler);
   registerHandler(followupGatilhoCasoHandler);

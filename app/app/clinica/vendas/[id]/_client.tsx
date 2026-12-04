@@ -233,14 +233,14 @@ function LinhaItem({ item }: { item: VendaItem }) {
 function AvisoDaSituacao({ venda }: { venda: Venda }) {
   if (venda.status === "aguardando_aprovacao") {
     return (
-      <Card className="border-warning-fg/30 bg-warning-bg p-4 text-sm text-warning-fg">
+      <Card className="border-warning-fg bg-warning-bg p-4 text-sm text-warning-fg">
         O desconto passou do limite de quem vendeu. Um gerente (até o limite dele) ou o dono precisa aprovar.
       </Card>
     );
   }
   if (venda.status === "aguardando_contrato") {
     return (
-      <Card className="border-info-fg/30 bg-info-bg p-4 text-sm text-info-fg">
+      <Card className="border-info-fg bg-info-bg p-4 text-sm text-info-fg">
         Os pacotes só passam a valer depois que o cliente assinar o contrato. O envio do contrato chega na próxima
         etapa do módulo.
         {venda.desconto_aprovado_em && (

@@ -101,8 +101,16 @@ function rotuloDoCanal(provider: string): string {
 // LADO DA CLÍNICA
 // ===========================================================================
 
-/** Números da org para o envio, com o motivo quando um não serve. */
-export async function canaisParaEnvio(sb: SupabaseClient, orgId: string): Promise<Resultado<CanalParaEnvio[]>> {
+/**
+ * Números da org para um envio do módulo, com o motivo quando um não serve.
+ * `modelo` = o modelo da Meta que o canal que exige modelo precisa ter aprovado
+ * (o link da assinatura por padrão; o pedido de confirmação de sessão usa outro).
+ */
+export async function canaisParaEnvio(
+  sb: SupabaseClient,
+  orgId: string,
+  modelo: { nome: string; idioma: string } = TEMPLATE_LINK_ASSINATURA,
+): Promise<Resultado<CanalParaEnvio[]>> {
   // Rótulo e estado pelo helper do próprio domínio de canais (ele sabe montar o
   // nome sem que este módulo conheça colunas de transporte); o provider vem à
   // parte, só para perguntar a capacidade.
@@ -138,8 +146,8 @@ export async function canaisParaEnvio(sb: SupabaseClient, orgId: string): Promis
       .select("channel_session_id")
       .eq("organization_id", orgId)
       .in("channel_session_id", oficiais)
-      .eq("name", TEMPLATE_LINK_ASSINATURA.nome)
-      .eq("language", TEMPLATE_LINK_ASSINATURA.idioma)
+      .eq("name", modelo.nome)
+      .eq("language", modelo.idioma)
       .eq("status", "APPROVED");
     for (const r of (t ?? []) as Array<{ channel_session_id: string }>) aprovados.add(r.channel_session_id);
   }
@@ -150,17 +158,17 @@ export async function canaisParaEnvio(sb: SupabaseClient, orgId: string): Promis
       .filter((c) => exigeModelo(c.provider) !== null)
       .map((c) => {
         const conectado = c.status === "WORKING";
-        const modelo = exigeModelo(c.provider) === true;
+        const exige = exigeModelo(c.provider) === true;
         let bloqueio: string | null = null;
         if (!conectado) bloqueio = "Desconectado";
-        else if (modelo && !aprovados.has(c.id)) {
-          bloqueio = `Modelo "${TEMPLATE_LINK_ASSINATURA.nome}" ainda não aprovado na Meta`;
+        else if (exige && !aprovados.has(c.id)) {
+          bloqueio = `Modelo "${modelo.nome}" ainda não aprovado na Meta`;
         }
         return {
           id: c.id,
           nome: c.display_name,
           telefone: c.phone_number,
-          exige_modelo: modelo,
+          exige_modelo: exige,
           conectado,
           bloqueio,
         };

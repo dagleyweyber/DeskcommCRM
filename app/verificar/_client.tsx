@@ -91,7 +91,7 @@ export function VerificarClient({
 
       {erro && <p role="alert" className="text-sm text-error-fg">{erro}</p>}
       {resultado && (
-        <Card className={resultado.valido ? "border-success-fg/40" : "border-error-fg/40"}>
+        <Card className={resultado.valido ? "border-success-fg" : "border-error-fg"}>
           <CardContent className="space-y-1 pt-6 text-sm" role="status">
             {resultado.valido ? (
               <>

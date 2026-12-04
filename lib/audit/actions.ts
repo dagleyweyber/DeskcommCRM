@@ -348,4 +348,15 @@ export type AuditAction =
   | "clinica_contrato.downloaded"
   // Envio do link de assinatura (migration 0231). A assinatura em si é do
   // cliente, sem usuário: a trilha dela fica em clinica_contrato_eventos.
-  | "clinica_contrato.sent";
+  | "clinica_contrato.sent"
+  // Pacote do cliente (migration 0232): ações do gerente, sempre com motivo.
+  | "clinica_pacote.frozen"
+  | "clinica_pacote.unfrozen"
+  | "clinica_pacote.extended"
+  | "clinica_pacote.balance_adjusted"
+  // Sessões (migration 0233). A confirmação pelo WhatsApp é do cliente (sem
+  // usuário): fica na própria sessão (evidência) e no livro-razão.
+  | "clinica_sessao.registered"
+  | "clinica_sessao.confirmed_in_person"
+  | "clinica_sessao.override_confirmed"
+  | "clinica_sessao.reversed";

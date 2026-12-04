@@ -120,7 +120,7 @@ function Assinado({ base, visao }: { base: string; visao: VisaoDoLink }) {
 
 function Passo({ n, titulo, feito, ativo, children }: { n: number; titulo: string; feito: boolean; ativo: boolean; children?: React.ReactNode }) {
   return (
-    <Card className={ativo ? "border-foreground/30" : feito ? "" : "opacity-60"}>
+    <Card className={ativo ? "border-border-strong" : feito ? "" : "opacity-60"}>
       <CardContent className="space-y-3 pt-5">
         <h2 className="flex items-center gap-2 font-medium">
           <span
@@ -323,7 +323,7 @@ function Assinar({ base, visao, aoAssinar }: { base: string; visao: VisaoDoLink;
 
   return (
     <div className="space-y-3">
-      <blockquote className="rounded-md border bg-muted/40 p-3 text-sm">{visao.clausula}</blockquote>
+      <blockquote className="rounded-md border bg-muted p-3 text-sm">{visao.clausula}</blockquote>
       <label className="flex items-start gap-2 text-sm">
         <input type="checkbox" className="mt-1 size-4" checked={concordo} onChange={(e) => setConcordo(e.target.checked)} />
         <span>Li o contrato e concordo com o texto acima e com a assinatura por meio eletrônico.</span>
