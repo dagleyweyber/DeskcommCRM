@@ -21950,8 +21950,11 @@ begin
         from public.conversations d
        where k.id = v_conv_fica and d.id = v_conv_sai;
 
+      -- A foto da conversa que some fica na trilha (desfazer, se um dia precisar).
+      v_movidos := v_movidos || jsonb_build_object('conversa_absorvida:' || v_conv_sai::text,
+        jsonb_build_object('ficou_em', v_conv_fica,
+                           'foto', (select to_jsonb(c) from public.conversations c where c.id = v_conv_sai)));
       delete from public.conversations where id = v_conv_sai;
-      v_movidos := v_movidos || jsonb_build_object('conversa_absorvida:' || v_conv_sai::text, v_conv_fica);
     end loop;
 
     -- 2 · Libera as unicidades do perdedor (todas valem só com is_merged_into null)
