@@ -137,6 +137,8 @@ describe("0237: fn_fundir_contatos_nono_digito junta os gêmeos", () => {
   const TAREFA = "cccccccc-9237-4000-8000-000000000021";
   const FIXO_A = "cccccccc-9237-4000-8000-000000000031";
   const FIXO_B = "cccccccc-9237-4000-8000-000000000032";
+  const COM_NOME = "cccccccc-9237-4000-8000-000000000041"; // nome cadastrado, sem display_name
+  const APELIDO = "cccccccc-9237-4000-8000-000000000042"; // gêmeo com o apelido do WhatsApp
 
   beforeAll(() => {
     seedGov();
@@ -147,7 +149,11 @@ describe("0237: fn_fundir_contatos_nono_digito junta os gêmeos", () => {
           '{"waha_lid":"99887766"}'::jsonb),
         -- Fixo com e sem um 9 grudado NÃO é par: seriam duas pessoas.
         ('${FIXO_A}', '${GOV_ORG}', 'Fixo', '+558432341234', null, 'manual', now(), '{}'::jsonb),
-        ('${FIXO_B}', '${GOV_ORG}', 'Outro', '+5584932341234', null, 'manual', now(), '{}'::jsonb)
+        ('${FIXO_B}', '${GOV_ORG}', 'Outro', '+5584932341234', null, 'manual', now(), '{}'::jsonb),
+        ('${APELIDO}', '${GOV_ORG}', 'lindomarandrade74', '+558491110041', null, 'whatsapp', now() - interval '1 day', '{}'::jsonb)
+        on conflict do nothing;
+      insert into public.contacts (id, organization_id, name, display_name, phone_number, source, created_at)
+        values ('${COM_NOME}', '${GOV_ORG}', 'Lindomar Andrade', null, '+5584991110041', 'manual', now() - interval '20 days')
         on conflict do nothing;
       insert into public.conversations (id, organization_id, contact_id, channel_session_id, status, last_message_at) values
         ('${CONV_VELHO}', '${GOV_ORG}', '${VELHO}', '${GOV_SESSION}', 'open', now() - interval '10 days'),
@@ -192,6 +198,14 @@ describe("0237: fn_fundir_contatos_nono_digito junta os gêmeos", () => {
              from public.contacts where id = '${VELHO}';`),
     );
     expect(linha).toBe("Maria pelo WhatsApp|maria@nono.test|99887766|+5584991110021");
+  });
+
+  it("0238: quem tem NOME cadastrado continua aparecendo com ele (o apelido do gêmeo não vira o nome visível)", () => {
+    expect(ultima(sql(`select is_merged_into from public.contacts where id = '${APELIDO}';`))).toBe(COM_NOME);
+    const linha = ultima(
+      sql(`select coalesce(display_name, '(vazio)') || '|' || name from public.contacts where id = '${COM_NOME}';`),
+    );
+    expect(linha).toBe("(vazio)|Lindomar Andrade");
   });
 
   it("fixo com um 9 grudado não é tratado como a mesma pessoa", () => {
