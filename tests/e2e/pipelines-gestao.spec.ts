@@ -7,8 +7,8 @@
  * explicadas na tela (arquivar o padrão, arquivar o último).
  *
  * ⚠️ O PRIMEIRO CASO SÓ TEM PODER COM DUAS ORGANIZAÇÕES. `seed-e2e-funis.ts`
- * coloca o manager numa segunda org que também tem um funil "Pedidos" (o gatilho
- * de seed cria um em toda org nova). Com uma org só, o caso passaria mesmo com o
+ * coloca o manager numa segunda org que também tem o funil semeado (o gatilho
+ * de seed cria um em toda org nova, com o mesmo nome — FUNIL_SEMEADO). Com uma org só, o caso passaria mesmo com o
  * filtro de `organization_id` apagado da página — mediria o seed, não o código.
  *
  * O teste devolve o estado como encontrou (o funil criado termina arquivado, e o
@@ -48,6 +48,16 @@ function loadCreds(): Creds {
 }
 
 const creds = loadCreds();
+/**
+ * O nome que `trg_seed_default_pipeline_for_org` dá ao funil de toda org nova.
+ * Era "Pedidos" (funil de e-commerce do dump original); a migration 0190 trocou
+ * pelo funil genérico "Padrão". O spec seguiu procurando "Pedidos" sem ninguém
+ * notar enquanto o e2e não passava do setup.
+ *
+ * "Padrão" também é o texto do SELO de funil padrão — por isso o spec acha o
+ * nome e o selo pelos testids (`nome-do-funil`, `selo-padrao`), nunca por texto solto.
+ */
+const FUNIL_SEMEADO = "Padrão";
 const NOME = `Clinica E2E ${Date.now()}`;
 const RENOMEADO = `${NOME} renomeado`;
 
@@ -60,8 +70,16 @@ async function login(page: Page, email: string): Promise<void> {
 }
 
 /** A linha do funil pelo nome visível — a lista não expõe id para o usuário. */
+/** A linha cujo NOME é exatamente `nome` (não basta conter o texto: o selo "Padrão" também é texto). */
 function linhaDoFunil(page: Page, nome: string) {
-  return page.locator('li[data-testid^="funil-"]').filter({ hasText: nome });
+  return page
+    .locator('li[data-testid^="funil-"]')
+    .filter({ has: page.getByTestId("nome-do-funil").getByText(nome, { exact: true }) });
+}
+
+/** Quantas linhas da lista têm este nome. */
+function funisChamados(page: Page, nome: string) {
+  return page.getByTestId("nome-do-funil").getByText(nome, { exact: true });
 }
 
 /**
@@ -88,10 +106,10 @@ test.describe("gestão de funis", () => {
   test("a lista mostra só a organização ativa, mesmo com funil homônimo em outra", async ({
     page,
   }) => {
-    // O manager é membro de DUAS organizações, e as duas têm um funil "Pedidos".
+    // O manager é membro de DUAS organizações, e as duas têm o funil semeado.
     // Sem o filtro por organização, apareceriam as duas linhas — indistinguíveis,
     // cada uma levando a um quadro diferente.
-    await expect(page.getByText("Pedidos", { exact: true })).toHaveCount(1);
+    await expect(funisChamados(page, FUNIL_SEMEADO)).toHaveCount(1);
   });
 
   test("cria funil com colunas, edita, e as recusas aparecem explicadas", async ({ page }) => {
@@ -125,7 +143,7 @@ test.describe("gestão de funis", () => {
 
     // ---- tornar padrão ----
     await page.getByTestId(`padrao-${id}`).click();
-    await expect(linhaDoFunil(page, RENOMEADO).getByText("Padrão")).toBeVisible();
+    await expect(linhaDoFunil(page, RENOMEADO).getByTestId("selo-padrao")).toBeVisible();
     await page.screenshot({ path: path.join(EVIDENCIA, "funis-03-padrao.png"), fullPage: true });
 
     // ---- recusa: arquivar o funil padrão ----
@@ -138,18 +156,18 @@ test.describe("gestão de funis", () => {
     });
 
     // ---- devolve o padrão e arquiva de verdade ----
-    const idPedidos = await idDoFunil(page, "Pedidos");
-    await page.getByTestId(`padrao-${idPedidos}`).click();
-    await expect(linhaDoFunil(page, "Pedidos").getByText("Padrão")).toBeVisible();
+    const idSemeado = await idDoFunil(page, FUNIL_SEMEADO);
+    await page.getByTestId(`padrao-${idSemeado}`).click();
+    await expect(linhaDoFunil(page, FUNIL_SEMEADO).getByTestId("selo-padrao")).toBeVisible();
 
     await page.getByTestId(`arquivar-${id}`).click();
     await page.getByTestId(`arquivar-confirmar-${id}`).click();
     await expect(linhaDoFunil(page, RENOMEADO)).toHaveCount(0);
 
     // ---- recusa: arquivar o último funil ----
-    await page.getByTestId(`arquivar-${idPedidos}`).click();
-    await page.getByTestId(`arquivar-confirmar-${idPedidos}`).click();
-    await expect(page.getByTestId(`arquivar-erro-${idPedidos}`)).toContainText(/único/i);
+    await page.getByTestId(`arquivar-${idSemeado}`).click();
+    await page.getByTestId(`arquivar-confirmar-${idSemeado}`).click();
+    await expect(page.getByTestId(`arquivar-erro-${idSemeado}`)).toContainText(/único/i);
     await page.screenshot({
       path: path.join(EVIDENCIA, "funis-05-recusa-ultimo.png"),
       fullPage: true,
@@ -169,7 +187,7 @@ test("quem não pode gerenciar vê a lista sem os controles de escrita", async (
   await login(page, creds.users.agent!.email);
   await page.goto("/app/kanban");
   await expect(page.getByRole("heading", { name: "Pipelines" })).toBeVisible();
-  await expect(page.getByText("Pedidos", { exact: true })).toHaveCount(1);
+  await expect(funisChamados(page, FUNIL_SEMEADO)).toHaveCount(1);
   await expect(page.getByTestId("novo-funil")).toHaveCount(0);
   await expect(page.locator('[data-testid^="arquivar-"]')).toHaveCount(0);
 });

@@ -31,7 +31,10 @@ enabled = true
 port = 54323
 api_url = "http://127.0.0.1:54321"
 
-[inbucket]
+# Servidor de e-mail de teste (Mailpit). O CLI 3.5.0+ chama a seção de
+# `local_smtp`; o nome antigo `[inbucket]` é recusado no `supabase start`.
+# A porta segue 54324: é a que tests/e2e/helpers/auth.ts lê.
+[local_smtp]
 enabled = true
 port = 54324
 

@@ -164,9 +164,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      # Versão FIXA do CLI, nunca `latest`. Com `latest`, o e2e quebrou em toda
+      # branch (main inclusive) sem nenhuma mudança nossa: o CLI 3.5.0
+      # (2026-12-01) passou a recusar a seção `[inbucket]` do config.toml
+      # ("Use local_smtp instead"). Subir de versão é mudança deliberada, num
+      # PR que mostra o e2e verde com a versão nova.
       - uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 3.5.0
 
       # Sobe Postgres + Auth (GoTrue) + PostgREST + Storage. Auth de verdade é
       # requisito: os specs de login exercitam o GoTrue, não um mock.
