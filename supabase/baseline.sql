@@ -21815,25 +21815,24 @@ returns jsonb
 language plpgsql
 set search_path = public
 as $$
+-- EM LOTE, não par a par: cada tabela é atualizada UMA vez para todos os pares
+-- (join com o mapa sai→fica). A primeira versão fazia 29 updates por par — com
+-- 206 pares, ~6.000 varreduras, e estourou o tempo do SQL Editor (2026-12-04,
+-- desfeita inteira pela transação, nada mudou).
 declare
-  p record;
   fk record;
-  cv record;
-  v_fica uuid;
-  v_sai uuid;
-  v_clin_a boolean;
-  v_clin_b boolean;
+  v_sai uuid[];
+  v_fica uuid[];
+  v_csai uuid[];
+  v_cfica uuid[];
   v_n bigint;
-  v_movidos jsonb;
-  v_conv_fica uuid;
-  v_conv_sai uuid;
-  v_fundidos int := 0;
-  v_pulados int := 0;
-  -- Tabelas cujo contact_id é imutável por trigger (Clínica).
+  v_movidos jsonb := '{}'::jsonb;
+  v_pulados int;
   v_imutaveis text[] := array['clinica_contratos', 'clinica_vendas', 'clinica_pacotes_cliente', 'clinica_sessoes'];
 begin
-  for p in
-    select c13.organization_id as org, c13.id as a, c12.id as b
+  -- 1 · Pares e quem fica.
+  with pares as (
+    select c13.organization_id as org, c13.id as a, c12.id as b, c13.created_at as ta, c12.created_at as tb
       from public.contacts c13
       join public.contacts c12
         on c12.organization_id = c13.organization_id
@@ -21844,178 +21843,191 @@ begin
      where c13.is_merged_into is null
        and coalesce(c13.is_anonymized, false) = false
        and length(regexp_replace(coalesce(c13.phone_number, ''), '\D', '', 'g')) = 13
-     order by c13.organization_id, c13.created_at
-  loop
-    -- Um dos dois pode ter sido fundido num par anterior desta mesma rodada.
-    if exists (select 1 from public.contacts where id in (p.a, p.b) and is_merged_into is not null) then
-      continue;
-    end if;
+  ),
+  clin as (
+    select p.*,
+      (exists (select 1 from public.clinica_vendas where contact_id = p.a)
+       or exists (select 1 from public.clinica_contratos where contact_id = p.a)
+       or exists (select 1 from public.clinica_pacotes_cliente where contact_id = p.a)
+       or exists (select 1 from public.clinica_sessoes where contact_id = p.a)) as ca,
+      (exists (select 1 from public.clinica_vendas where contact_id = p.b)
+       or exists (select 1 from public.clinica_contratos where contact_id = p.b)
+       or exists (select 1 from public.clinica_pacotes_cliente where contact_id = p.b)
+       or exists (select 1 from public.clinica_sessoes where contact_id = p.b)) as cb
+      from pares p
+  ),
+  decisao as (
+    select org,
+           case when ca and not cb then a
+                when cb and not ca then b
+                when ta < tb or (ta = tb and a < b) then a else b end as fica,
+           case when ca and not cb then b
+                when cb and not ca then a
+                when ta < tb or (ta = tb and a < b) then b else a end as sai,
+           (ca and cb) as pula_clinica
+      from clin
+  ),
+  validos as (
+    select d.* from decisao d
+     where not d.pula_clinica
+       -- "Um por pessoa" que exigiria decisão de negócio → pula.
+       and not (exists (select 1 from public.lead_state where contact_id = d.fica)
+                and exists (select 1 from public.lead_state where contact_id = d.sai))
+       and not (exists (select 1 from public.followup_enrollments where contact_id = d.fica
+                         and status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual'))
+                and exists (select 1 from public.followup_enrollments where contact_id = d.sai
+                         and status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual')))
+       and not (exists (select 1 from public.job_queue where contact_id = d.fica and status = 'running')
+                and exists (select 1 from public.job_queue where contact_id = d.sai and status = 'running'))
+  )
+  select coalesce(array_agg(sai), '{}'), coalesce(array_agg(fica), '{}'),
+         (select count(*) from decisao) - count(*)
+    into v_sai, v_fica, v_pulados
+    from validos;
 
-    v_clin_a := exists (select 1 from public.clinica_vendas where contact_id = p.a)
-             or exists (select 1 from public.clinica_contratos where contact_id = p.a)
-             or exists (select 1 from public.clinica_pacotes_cliente where contact_id = p.a)
-             or exists (select 1 from public.clinica_sessoes where contact_id = p.a);
-    v_clin_b := exists (select 1 from public.clinica_vendas where contact_id = p.b)
-             or exists (select 1 from public.clinica_contratos where contact_id = p.b)
-             or exists (select 1 from public.clinica_pacotes_cliente where contact_id = p.b)
-             or exists (select 1 from public.clinica_sessoes where contact_id = p.b);
+  if cardinality(v_sai) = 0 then
+    return jsonb_build_object('fundidos', 0, 'pulados', v_pulados);
+  end if;
 
-    if v_clin_a and v_clin_b then
-      raise notice '0237: par % / % pulado — os dois têm registros da Clínica', p.a, p.b;
-      v_pulados := v_pulados + 1;
-      continue;
-    elsif v_clin_a then
-      v_fica := p.a; v_sai := p.b;
-    elsif v_clin_b then
-      v_fica := p.b; v_sai := p.a;
-    else
-      select id into v_fica from public.contacts where id in (p.a, p.b) order by created_at asc, id asc limit 1;
-      v_sai := case when v_fica = p.a then p.b else p.a end;
-    end if;
+  -- 2 · Trilha ANTES de mexer: a foto de quem sai.
+  insert into public.contato_fusoes (organization_id, contato_que_fica, contato_fundido, motivo, foto_do_fundido)
+  select s.organization_id, m.fica, m.sai, 'nono_digito_0237', to_jsonb(s)
+    from unnest(v_sai, v_fica) as m(sai, fica)
+    join public.contacts s on s.id = m.sai
+  on conflict (contato_fundido) do nothing;
 
-    -- "Um por pessoa" que exigiria decisão de negócio → pula.
-    if (exists (select 1 from public.lead_state where contact_id = v_fica)
-        and exists (select 1 from public.lead_state where contact_id = v_sai))
-       or (exists (select 1 from public.followup_enrollments where contact_id = v_fica
-                    and status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual'))
-           and exists (select 1 from public.followup_enrollments where contact_id = v_sai
-                    and status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual')))
-       or (exists (select 1 from public.job_queue where contact_id = v_fica and status = 'running')
-           and exists (select 1 from public.job_queue where contact_id = v_sai and status = 'running')) then
-      raise notice '0237: par % / % pulado — estado único por pessoa nos dois lados', v_fica, v_sai;
-      v_pulados := v_pulados + 1;
-      continue;
-    end if;
+  -- 3 · Conversas no MESMO número da clínica viram uma; fica a de atividade
+  --     mais recente (é a que a equipe está vendo).
+  with par_conv as (
+    select s.id as conv_do_sai, f.id as conv_do_fica,
+           coalesce(s.last_message_at, '-infinity'::timestamptz) > coalesce(f.last_message_at, '-infinity'::timestamptz) as sai_mais_recente
+      from unnest(v_sai, v_fica) as m(sai, fica)
+      join public.conversations s on s.contact_id = m.sai and coalesce(s.is_group, false) = false
+      join public.conversations f on f.contact_id = m.fica and coalesce(f.is_group, false) = false
+                                 and f.organization_id = s.organization_id
+                                 and f.channel_session_id is not distinct from s.channel_session_id
+  )
+  select coalesce(array_agg(case when sai_mais_recente then conv_do_fica else conv_do_sai end), '{}'),
+         coalesce(array_agg(case when sai_mais_recente then conv_do_sai else conv_do_fica end), '{}')
+    into v_csai, v_cfica
+    from par_conv;
 
-    v_movidos := '{}'::jsonb;
+  if cardinality(v_csai) > 0 then
+    -- Foto de cada conversa que some, na trilha do par.
+    update public.contato_fusoes z
+       set movidos = z.movidos || agg.fotos
+      from (
+        select z2.contato_fundido,
+               jsonb_object_agg('conversa_absorvida:' || c.id::text,
+                                jsonb_build_object('ficou_em', m.fica, 'foto', to_jsonb(c))) as fotos
+          from unnest(v_csai, v_cfica) as m(sai, fica)
+          join public.conversations c on c.id = m.sai
+          join public.contato_fusoes z2
+            on z2.contato_fundido = any (v_sai)
+           and c.contact_id in (z2.contato_fundido, z2.contato_que_fica)
+         group by z2.contato_fundido
+      ) agg
+     where z.contato_fundido = agg.contato_fundido;
 
-    -- 1 · Conversas no MESMO número da clínica viram uma.
-    for cv in
-      select s.id as conv_sai, f.id as conv_fica_orig,
-             s.last_message_at as lm_sai, f.last_message_at as lm_fica
-        from public.conversations s
-        join public.conversations f
-          on f.organization_id = s.organization_id
-         and f.channel_session_id is not distinct from s.channel_session_id
-         and coalesce(f.is_group, false) = false
-         and f.contact_id = v_fica
-       where s.contact_id = v_sai and coalesce(s.is_group, false) = false
-    loop
-      -- Fica a de atividade mais recente (é a que a equipe está vendo).
-      if coalesce(cv.lm_sai, '-infinity'::timestamptz) > coalesce(cv.lm_fica, '-infinity'::timestamptz) then
-        v_conv_fica := cv.conv_sai; v_conv_sai := cv.conv_fica_orig;
-      else
-        v_conv_fica := cv.conv_fica_orig; v_conv_sai := cv.conv_sai;
-      end if;
+    -- Vínculo conversa↔demanda que já existe na que fica não pode duplicar.
+    delete from public.demanda_conversas d
+     using unnest(v_csai, v_cfica) as m(sai, fica)
+     where d.conversation_id = m.sai
+       and exists (select 1 from public.demanda_conversas k where k.demanda_id = d.demanda_id and k.conversation_id = m.fica);
+    -- Só uma execução de IA "rodando" por conversa.
+    update public.ai_agent_runs r set status = 'aborted'
+      from unnest(v_csai, v_cfica) as m(sai, fica)
+     where r.conversation_id = m.sai and r.status = 'running' and r.is_dry_run = false
+       and exists (select 1 from public.ai_agent_runs k where k.conversation_id = m.fica and k.status = 'running' and k.is_dry_run = false);
 
-      -- Vínculo conversa↔demanda que já existe na que fica não pode duplicar.
-      delete from public.demanda_conversas d
-       where d.conversation_id = v_conv_sai
-         and exists (select 1 from public.demanda_conversas k
-                      where k.demanda_id = d.demanda_id and k.conversation_id = v_conv_fica);
-      -- Só uma execução de IA "rodando" por conversa.
-      if exists (select 1 from public.ai_agent_runs where conversation_id = v_conv_fica and status = 'running' and is_dry_run = false) then
-        update public.ai_agent_runs set status = 'aborted'
-         where conversation_id = v_conv_sai and status = 'running' and is_dry_run = false;
-      end if;
-
-      for fk in
-        select con.conrelid::regclass::text as tabela, a.attname as coluna
-          from pg_constraint con
-          join pg_attribute a on a.attrelid = con.conrelid and a.attnum = any (con.conkey)
-         where con.contype = 'f' and con.confrelid = 'public.conversations'::regclass
-           and array_length(con.conkey, 1) = 1
-      loop
-        execute format('update %s set %I = $1 where %I = $2', fk.tabela, fk.coluna, fk.coluna)
-          using v_conv_fica, v_conv_sai;
-        get diagnostics v_n = row_count;
-        if v_n > 0 then
-          v_movidos := jsonb_set(v_movidos, array['conversa:' || fk.tabela || '.' || fk.coluna],
-                                 to_jsonb(coalesce((v_movidos ->> ('conversa:' || fk.tabela || '.' || fk.coluna))::bigint, 0) + v_n));
-        end if;
-      end loop;
-
-      -- A que fica herda o melhor dos dois.
-      update public.conversations k set
-        last_message_at = greatest(k.last_message_at, d.last_message_at),
-        last_inbound_at = greatest(k.last_inbound_at, d.last_inbound_at),
-        last_outbound_at = greatest(k.last_outbound_at, d.last_outbound_at),
-        last_message_preview = case when coalesce(d.last_message_at, '-infinity'::timestamptz) > coalesce(k.last_message_at, '-infinity'::timestamptz)
-                                    then d.last_message_preview else k.last_message_preview end,
-        unread_count_for_assignee = coalesce(k.unread_count_for_assignee, 0) + coalesce(d.unread_count_for_assignee, 0),
-        tags = (select coalesce(array_agg(distinct t), '{}'::text[]) from unnest(coalesce(k.tags, '{}') || coalesce(d.tags, '{}')) t),
-        metadata = coalesce(d.metadata, '{}'::jsonb) || coalesce(k.metadata, '{}'::jsonb)
-             || jsonb_build_object('conversa_fundida_0237', v_conv_sai),
-        updated_at = now()
-        from public.conversations d
-       where k.id = v_conv_fica and d.id = v_conv_sai;
-
-      -- A foto da conversa que some fica na trilha (desfazer, se um dia precisar).
-      v_movidos := v_movidos || jsonb_build_object('conversa_absorvida:' || v_conv_sai::text,
-        jsonb_build_object('ficou_em', v_conv_fica,
-                           'foto', (select to_jsonb(c) from public.conversations c where c.id = v_conv_sai)));
-      delete from public.conversations where id = v_conv_sai;
-    end loop;
-
-    -- 2 · Libera as unicidades do perdedor (todas valem só com is_merged_into null)
-    --     ANTES de completar quem fica com os dados dele.
-    v_movidos := v_movidos || jsonb_build_object('_foto', (select to_jsonb(c) from public.contacts c where c.id = v_sai));
-    update public.contacts set is_merged_into = v_fica, merged_at = now(), updated_at = now() where id = v_sai;
-
-    -- 3 · Reponta todo FK para contatos (catálogo), menos as imutáveis da Clínica.
     for fk in
-      select con.conrelid::regclass::text as tabela, a.attname as coluna, c.relname
+      select con.conrelid::regclass::text as tabela, a.attname as coluna
         from pg_constraint con
         join pg_attribute a on a.attrelid = con.conrelid and a.attnum = any (con.conkey)
-        join pg_class c on c.oid = con.conrelid
-       where con.contype = 'f' and con.confrelid = 'public.contacts'::regclass
+       where con.contype = 'f' and con.confrelid = 'public.conversations'::regclass
          and array_length(con.conkey, 1) = 1
-         and not (c.relname = 'contacts' and a.attname = 'is_merged_into')
-         and c.relname <> 'contato_fusoes'
-         and not (c.relname = any (v_imutaveis))
     loop
-      if fk.relname = 'contact_field_proposals' then
-        delete from public.contact_field_proposals x
-         where x.contact_id = v_sai and x.status = 'pending'
-           and exists (select 1 from public.contact_field_proposals y
-                        where y.contact_id = v_fica and y.status = 'pending' and y.campo = x.campo);
-      end if;
-      execute format('update %s set %I = $1 where %I = $2', fk.tabela, fk.coluna, fk.coluna)
-        using v_fica, v_sai;
+      execute format(
+        'update %s t set %I = m.fica from unnest($1::uuid[], $2::uuid[]) as m(sai, fica) where t.%I = m.sai',
+        fk.tabela, fk.coluna, fk.coluna) using v_csai, v_cfica;
       get diagnostics v_n = row_count;
       if v_n > 0 then
-        v_movidos := v_movidos || jsonb_build_object(fk.tabela || '.' || fk.coluna, v_n);
+        v_movidos := v_movidos || jsonb_build_object('conversa:' || fk.tabela || '.' || fk.coluna, v_n);
       end if;
     end loop;
 
-    -- 4 · Completa quem fica, nunca sobrescreve.
-    update public.contacts f set
-      name = coalesce(f.name, s.name),
-      display_name = coalesce(f.display_name, s.display_name),
-      -- `email_normalized`, `wa_lid` e `wa_bsuid` são colunas GERADAS: o e-mail
-      -- vem de `email`, e LID/BSUID vêm de `source_metadata` (mesclado abaixo,
-      -- com o que fica vencendo).
-      email = coalesce(f.email, s.email),
-      cpf_hash = coalesce(f.cpf_hash, s.cpf_hash),
-      cpf_encrypted = case when f.cpf_hash is null then s.cpf_encrypted else f.cpf_encrypted end,
-      birthdate = coalesce(f.birthdate, s.birthdate),
-      tags = (select coalesce(array_agg(distinct t), '{}'::text[]) from unnest(coalesce(f.tags, '{}') || coalesce(s.tags, '{}')) t),
-      source_metadata = coalesce(s.source_metadata, '{}'::jsonb) || coalesce(f.source_metadata, '{}'::jsonb)
-        || jsonb_build_object('fundido_0237', jsonb_build_object('de', v_sai, 'telefone_alternativo', s.phone_number)),
-      last_activity_at = greatest(f.last_activity_at, s.last_activity_at),
+    -- A que fica herda o melhor das duas.
+    update public.conversations k set
+      last_message_at = greatest(k.last_message_at, d.last_message_at),
+      last_inbound_at = greatest(k.last_inbound_at, d.last_inbound_at),
+      last_outbound_at = greatest(k.last_outbound_at, d.last_outbound_at),
+      last_message_preview = case when coalesce(d.last_message_at, '-infinity'::timestamptz) > coalesce(k.last_message_at, '-infinity'::timestamptz)
+                                  then d.last_message_preview else k.last_message_preview end,
+      unread_count_for_assignee = coalesce(k.unread_count_for_assignee, 0) + coalesce(d.unread_count_for_assignee, 0),
+      tags = (select coalesce(array_agg(distinct t), '{}'::text[]) from unnest(coalesce(k.tags, '{}') || coalesce(d.tags, '{}')) t),
+      metadata = coalesce(d.metadata, '{}'::jsonb) || coalesce(k.metadata, '{}'::jsonb)
+           || jsonb_build_object('conversa_fundida_0237', d.id),
       updated_at = now()
-      from public.contacts s
-     where f.id = v_fica and s.id = v_sai;
+      from unnest(v_csai, v_cfica) as m(sai, fica)
+      join public.conversations d on d.id = m.sai
+     where k.id = m.fica;
 
-    insert into public.contato_fusoes (organization_id, contato_que_fica, contato_fundido, motivo, movidos, foto_do_fundido)
-    values (p.org, v_fica, v_sai, 'nono_digito_0237', v_movidos - '_foto', coalesce(v_movidos -> '_foto', '{}'::jsonb))
-    on conflict (contato_fundido) do nothing;
+    delete from public.conversations where id = any (v_csai);
+    v_movidos := v_movidos || jsonb_build_object('conversas_absorvidas', cardinality(v_csai));
+  end if;
 
-    v_fundidos := v_fundidos + 1;
+  -- 4 · Libera as unicidades de quem sai (todas valem só com is_merged_into null).
+  update public.contacts c set is_merged_into = m.fica, merged_at = now(), updated_at = now()
+    from unnest(v_sai, v_fica) as m(sai, fica)
+   where c.id = m.sai;
+
+  -- 5 · Reponta todo FK para contatos (catálogo), uma vez por tabela.
+  delete from public.contact_field_proposals x
+   using unnest(v_sai, v_fica) as m(sai, fica)
+   where x.contact_id = m.sai and x.status = 'pending'
+     and exists (select 1 from public.contact_field_proposals y
+                  where y.contact_id = m.fica and y.status = 'pending' and y.campo = x.campo);
+
+  for fk in
+    select con.conrelid::regclass::text as tabela, a.attname as coluna, c.relname
+      from pg_constraint con
+      join pg_attribute a on a.attrelid = con.conrelid and a.attnum = any (con.conkey)
+      join pg_class c on c.oid = con.conrelid
+     where con.contype = 'f' and con.confrelid = 'public.contacts'::regclass
+       and array_length(con.conkey, 1) = 1
+       and not (c.relname = 'contacts' and a.attname = 'is_merged_into')
+       and c.relname <> 'contato_fusoes'
+       and not (c.relname = any (v_imutaveis))
+  loop
+    execute format(
+      'update %s t set %I = m.fica from unnest($1::uuid[], $2::uuid[]) as m(sai, fica) where t.%I = m.sai',
+      fk.tabela, fk.coluna, fk.coluna) using v_sai, v_fica;
+    get diagnostics v_n = row_count;
+    if v_n > 0 then
+      v_movidos := v_movidos || jsonb_build_object(fk.tabela || '.' || fk.coluna, v_n);
+    end if;
   end loop;
 
-  raise notice '0237: % pares fundidos, % pulados', v_fundidos, v_pulados;
-  return jsonb_build_object('fundidos', v_fundidos, 'pulados', v_pulados);
+  -- 6 · Completa quem fica, nunca sobrescreve. `email_normalized`, `wa_lid` e
+  --     `wa_bsuid` são GERADAS: vêm de `email` e de `source_metadata`.
+  update public.contacts f set
+    name = coalesce(f.name, s.name),
+    display_name = coalesce(f.display_name, s.display_name),
+    email = coalesce(f.email, s.email),
+    cpf_hash = coalesce(f.cpf_hash, s.cpf_hash),
+    cpf_encrypted = case when f.cpf_hash is null then s.cpf_encrypted else f.cpf_encrypted end,
+    birthdate = coalesce(f.birthdate, s.birthdate),
+    tags = (select coalesce(array_agg(distinct t), '{}'::text[]) from unnest(coalesce(f.tags, '{}') || coalesce(s.tags, '{}')) t),
+    source_metadata = coalesce(s.source_metadata, '{}'::jsonb) || coalesce(f.source_metadata, '{}'::jsonb)
+      || jsonb_build_object('fundido_0237', jsonb_build_object('de', s.id, 'telefone_alternativo', s.phone_number)),
+    last_activity_at = greatest(f.last_activity_at, s.last_activity_at),
+    updated_at = now()
+    from unnest(v_sai, v_fica) as m(sai, fica)
+    join public.contacts s on s.id = m.sai
+   where f.id = m.fica;
+
+  raise notice '0237: % pares fundidos, % pulados', cardinality(v_sai), v_pulados;
+  return jsonb_build_object('fundidos', cardinality(v_sai), 'pulados', v_pulados, 'movidos', v_movidos);
 end;
 $$;
 
