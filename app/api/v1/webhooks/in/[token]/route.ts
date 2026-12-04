@@ -26,6 +26,7 @@ import {
 } from "@/lib/webhooks/inbound";
 import { decryptWebhookSecret } from "@/lib/webhooks/secrets";
 import { ApiError } from "@/lib/api/types";
+import { acharContatoPorTelefone } from "@/lib/contacts/achar-por-telefone";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -209,9 +210,11 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<NextRespons
         .is("is_merged_into", null)
         .maybeSingle();
 
-    const { data: existing } = await selectActiveByPhone();
+    // Em qualquer forma do nono dígito (migration 0236): a landing manda o
+    // celular com o 9, e quem já escreveu pelo WhatsApp pode estar sem ele.
+    const existing = await acharContatoPorTelefone(admin, source.organization_id, mapped.phone);
     if (existing) {
-      contactId = existing.id as string;
+      contactId = existing.id;
     } else {
       const { data: created, error: insertErr } = await admin
         .from("contacts")

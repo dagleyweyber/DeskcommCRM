@@ -11,6 +11,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiError } from "@/lib/api/types";
 import type { Actor, HandlerCtx } from "@/lib/api/handlers/types";
 import { audit } from "@/lib/audit";
+import { acharContatoPorTelefone } from "@/lib/contacts/achar-por-telefone";
 import {
   CpfCifragemIndisponivel,
   cifrarCpf,
@@ -343,6 +344,20 @@ export async function createContactHandler(
     Object.assign(insertRow, colunasDoCpf(input.cpf, ctx.requestId));
   }
 
+  // O índice único só pega o telefone EXATO. O mesmo celular com/sem o nono
+  // dígito é a mesma pessoa (migration 0236) — recusar com o contato existente,
+  // igual ao 23505 abaixo, em vez de criar o gêmeo.
+  const gemeo = await acharContatoPorTelefone(supabase, ctx.organization_id, input.phone_number);
+  if (gemeo) {
+    throw new ApiError(
+      409,
+      "contact_duplicate_phone",
+      { existing_contact_id: gemeo.id, existing_contact_name: gemeo.display_name ?? gemeo.name },
+      ctx.requestId,
+      "Já existe um contato com este telefone nesta organização.",
+    );
+  }
+
   const { data: created, error: insErr } = await supabase
     .from("contacts")
     .insert(insertRow)
@@ -463,7 +478,23 @@ export async function patchContactHandler(
   //
   // O banco deriva a coluna sozinho — era só não escrever nela.
   if (input.email !== undefined) patch.email = input.email;
-  if (input.phone_number !== undefined) patch.phone_number = input.phone_number;
+  if (input.phone_number !== undefined) {
+    // Trocar o telefone para o de OUTRA pessoa já cadastrada (em qualquer forma
+    // do nono dígito) criaria o gêmeo pela porta da edição.
+    if (input.phone_number) {
+      const gemeo = await acharContatoPorTelefone(supabase, ctx.organization_id, input.phone_number, contactId);
+      if (gemeo) {
+        throw new ApiError(
+          409,
+          "contact_duplicate_phone",
+          { existing_contact_id: gemeo.id, existing_contact_name: gemeo.display_name ?? gemeo.name },
+          ctx.requestId,
+          "Já existe um contato com este telefone nesta organização.",
+        );
+      }
+    }
+    patch.phone_number = input.phone_number;
+  }
   if (input.birthdate !== undefined) patch.birthdate = input.birthdate;
   if (input.tags !== undefined) patch.tags = input.tags;
   if (input.source !== undefined) patch.source = input.source;
