@@ -25,6 +25,11 @@ ARG NEXT_PUBLIC_SUPABASE_URL=https://placeholder.supabase.co
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY=placeholder-anon-key
 ARG NEXT_PUBLIC_APP_URL=https://placeholder.invalid
 ARG NEXT_PUBLIC_ADMIN_URL=https://placeholder.invalid
+# A versão desta imagem, gravada no bundle do browser E do servidor
+# (next.config.ts → lib/versao/build.ts). É o que deixa a aba aberta perceber
+# que o CRM foi atualizado e se recarregar — sem isso, aba esquecida roda o
+# bundle antigo por dias (queda de 2026-12-03). Mesmo valor do ARG do runner.
+ARG APP_VERSION=dev
 # O build do Next é faminto: o heap default do Node (~2GB) estoura. NODE_OPTIONS
 # eleva pra 4GB. Isso é custo de QUEM BUILDA — o CI —, não de quem instala: o
 # caminho normal do self-hoster é `docker compose pull`, e o install.sh não

@@ -15,6 +15,7 @@ import {
   type ImpersonatingInfo,
 } from "@/components/app/ImpersonateBanner";
 import { ConexaoCaidaBanner } from "@/components/app/ConexaoCaidaBanner";
+import { VersaoNovaBanner } from "@/components/app/VersaoNovaBanner";
 import { IdiomaProvider } from "@/lib/i18n/IdiomaProvider";
 import { listarConexoesCaidas, type ConexaoCaida } from "@/lib/channels/health";
 import { modulosAtivosDaOrg } from "@/lib/clinica/modulos/server";
@@ -95,6 +96,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <AuthProvider user={user} activeOrg={activeOrg}>
       <ImpersonateBanner impersonating={impersonating} />
       <ConexaoCaidaBanner caidas={conexoesCaidas} />
+      <VersaoNovaBanner />
       {needsMfaGate ? (
         // Gate always mounted for MFA-required roles; it latches the blocking
         // decision client-side so the enroll Server Action's revalidation

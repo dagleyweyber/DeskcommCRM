@@ -13,6 +13,9 @@ export const PUBLIC_PATHS: RegExp[] = [
   /^\/500$/,
   /^\/503$/,
   /^\/api\/v1\/health$/,
+  // Versão no ar (constante do build, sem I/O): a aba precisa saber que o CRM
+  // mudou mesmo se a sessão dela tiver vencido. Ver app/api/v1/versao/route.ts.
+  /^\/api\/v1\/versao$/,
   /^\/api\/v1\/webhooks\//,
   /^\/api\/v1\/cron\//,
   // Heartbeat do agente do host (bearer INTERNAL_SECRET/INTERNAL_CRON_SECRET,
