@@ -11,7 +11,7 @@
  *   6. Token expirado → "Convite inválido ou expirado"
  *   7. Token adulterado (HMAC quebrado) → idem
  *   8. Email não corresponde: logado com OUTRA conta → "Email não corresponde"
- *   9. Não autenticado → CTA "Fazer login", não o formulário de aceite
+ *   9. Não autenticado → UMA porta só (entrar OU criar conta, o servidor decide — 0188)
  *
  * Pré-req: npx tsx scripts/seed-e2e-invite.ts (o spec roda sozinho se faltar).
  * Contra o Supabase do env (local recomendado — precisa das migrations de RLS
@@ -324,7 +324,13 @@ test.describe("ciclo de vida do convite (ponta a ponta + adversarial)", () => {
     });
     await page.goto(`/team/accept-invite/${valid}`);
     await expect(page.getByRole("heading", { name: /Você foi convidado/i })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Fazer login/i })).toBeVisible();
+    // UMA porta só (migration 0188): o convidado já criou conta nos passos
+    // anteriores, então o servidor oferece entrar — e NÃO oferece criar conta,
+    // que era a escolha errada que prendia a pessoa para sempre.
+    const entrar = page.getByRole("link", { name: /Entrar e aceitar/i });
+    await expect(entrar).toBeVisible();
+    await expect(entrar).toHaveAttribute("href", /^\/login\?next=/);
+    await expect(page.getByRole("link", { name: /Criar conta e aceitar/i })).toHaveCount(0);
   });
 
   /**
@@ -341,16 +347,21 @@ test.describe("ciclo de vida do convite (ponta a ponta + adversarial)", () => {
    * convidado de propósito, que é justamente o que esconde o defeito.
    */
   test("10. sem conta → o caminho existe e leva o convite junto", async ({ page }) => {
+    // E-mail que NUNCA teve conta: o convidado do seed já criou a dele nos
+    // passos anteriores, e com ele o servidor (corretamente) só oferece entrar.
+    const semConta = `convite-sem-conta-${randomUUID().slice(0, 8)}@invite-e2e.test`;
     const valid = signInviteToken({
       invite_id: randomUUID(),
-      email: inv.invitee_email,
+      email: semConta,
       organization_id: inv.org_id,
       role: "agent",
       exp: Math.floor(Date.now() / 1000) + 3600,
     });
 
     await page.goto(`/team/accept-invite/${valid}`);
-    await page.getByRole("link", { name: /ainda não tenho conta/i }).click();
+    // UMA porta só (0188): sem conta, o servidor oferece criar — e não oferece entrar.
+    await expect(page.getByRole("link", { name: /Entrar e aceitar/i })).toHaveCount(0);
+    await page.getByRole("link", { name: /Criar conta e aceitar/i }).click();
 
     // O token viaja: é ele que faz a conta nova nascer amarrada a este convite
     // em vez de ganhar uma organização própria.
@@ -386,7 +397,9 @@ test.describe("ciclo de vida do convite (ponta a ponta + adversarial)", () => {
     });
 
     await page.goto(`/signup?invite=${encodeURIComponent(expirado)}`);
-    await expect(page.getByRole("alert")).toContainText(/expirou|não é mais válido/i);
+    // Filtrado pelo texto: o Next também põe um role="alert" vazio na página (o
+    // anunciador de rota, `#__next-route-announcer__`), e o getByRole puro acha os dois.
+    await expect(page.getByRole("alert").filter({ hasText: /expirou|não é mais válido/i })).toBeVisible();
     // E cai no signup COMUM só depois do aviso — nunca em silêncio.
     await expect(page.getByLabel("Nome da empresa")).toBeVisible();
   });

@@ -274,9 +274,11 @@ export function FunisClient({
                       data-testid={`abrir-${funil.id}`}
                     >
                       <span className="flex items-center gap-2">
-                        <span className="text-sm font-medium group-hover:underline">{funil.name}</span>
+                        <span className="text-sm font-medium group-hover:underline" data-testid="nome-do-funil">
+                          {funil.name}
+                        </span>
                         {funil.is_default && (
-                          <Badge variant="secondary" className="text-[10px]">
+                          <Badge variant="secondary" className="text-[10px]" data-testid="selo-padrao">
                             Padrão
                           </Badge>
                         )}
