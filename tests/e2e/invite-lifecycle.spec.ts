@@ -397,7 +397,9 @@ test.describe("ciclo de vida do convite (ponta a ponta + adversarial)", () => {
     });
 
     await page.goto(`/signup?invite=${encodeURIComponent(expirado)}`);
-    await expect(page.getByRole("alert")).toContainText(/expirou|não é mais válido/i);
+    // Filtrado pelo texto: o Next também põe um role="alert" vazio na página (o
+    // anunciador de rota, `#__next-route-announcer__`), e o getByRole puro acha os dois.
+    await expect(page.getByRole("alert").filter({ hasText: /expirou|não é mais válido/i })).toBeVisible();
     // E cai no signup COMUM só depois do aviso — nunca em silêncio.
     await expect(page.getByLabel("Nome da empresa")).toBeVisible();
   });
