@@ -2,6 +2,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { classifyRisk, resolveStageWindow, type RiskBucket } from "@/lib/leads/risk-radar";
 import { sinceDoBucket } from "@/lib/leads/risk-since";
+import { consultaEmLotes } from "@/lib/supabase/in-em-lotes";
+import { todasAsLinhas } from "@/lib/supabase/todas-as-linhas";
 
 /**
  * A ESTREIA do estado de risco: grava o que JÁ existe, sem mentir sobre quando
@@ -104,11 +106,17 @@ async function coletaEClassifica(
   organizationId: string,
   now: Date,
 ): Promise<{ estados: EstadoCalculado[]; semRelogio: number }> {
-  const { data: leadRows, error: leadErr } = await admin
-    .from("crm_leads")
-    .select("id, stage_id, contact_id, last_activity_at, created_at")
-    .eq("organization_id", organizationId)
-    .eq("status", "open");
+  // PAGINADO: sem isto vinham só 1000 leads (o max_rows do PostgREST), num
+  // recorte arbitrário — ver `todas-as-linhas.ts`.
+  const { data: leadRows, error: leadErr } = await todasAsLinhas<LeadRow>((de, ate) =>
+    admin
+      .from("crm_leads")
+      .select("id, stage_id, contact_id, last_activity_at, created_at")
+      .eq("organization_id", organizationId)
+      .eq("status", "open")
+      .order("id", { ascending: true })
+      .range(de, ate),
+  );
   if (leadErr) throw new Error(`seed de risco: ${leadErr.message}`);
   const leads = (leadRows ?? []) as LeadRow[];
 
@@ -131,15 +139,21 @@ async function coletaEClassifica(
   const contactIds = [...new Set(leads.map((l) => l.contact_id).filter((c): c is string => !!c))];
   const followupPorContato = new Set<string>();
   if (contactIds.length > 0) {
-    const { data: jobs } = await admin
-      .from("cron_jobs")
-      .select("contact_id")
-      .eq("organization_id", organizationId)
-      .eq("kind", "at")
-      .eq("enabled", true)
-      .gt("next_run_at", now.toISOString())
-      .in("contact_id", contactIds);
-    for (const j of (jobs ?? []) as Array<{ contact_id: string }>) {
+    // EM LOTES: a lista inteira num `.in()` passava do limite de URL nas clínicas
+    // grandes e a consulta falhava CALADA (o erro era ignorado) — quem tinha
+    // follow-up agendado era tratado como abandonado. Agora o erro sobe.
+    const { data: jobs, error: jobsErr } = await consultaEmLotes<{ contact_id: string }>(contactIds, (lote) =>
+      admin
+        .from("cron_jobs")
+        .select("contact_id")
+        .eq("organization_id", organizationId)
+        .eq("kind", "at")
+        .eq("enabled", true)
+        .gt("next_run_at", now.toISOString())
+        .in("contact_id", lote),
+    );
+    if (jobsErr) throw new Error(`seed de risco (follow-ups): ${jobsErr.message}`);
+    for (const j of jobs) {
       followupPorContato.add(j.contact_id);
     }
   }
