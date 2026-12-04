@@ -6,6 +6,7 @@ import { calculaBucketsAtuais, type EstadoCalculado } from "@/lib/leads/risk-see
 import { propoeReativacao } from "@/lib/leads/reactivation";
 import type { RiskBucket } from "@/lib/leads/risk-radar";
 import type { ActivityType } from "@/lib/leads/activity-vocabulary";
+import { todasAsLinhas } from "@/lib/supabase/todas-as-linhas";
 
 /**
  * O OBSERVADOR DA TRAVESSIA — a peça que faz "esfriando" acontecer sem ninguém
@@ -79,14 +80,20 @@ export async function observaTravessias(
 ): Promise<ResultadoDaObservacao> {
   const atuais = await calculaBucketsAtuais(admin, organizationId, now);
 
-  const { data: gravados, error } = await admin
-    .from("crm_lead_risk_states")
-    .select("lead_id, bucket")
-    .eq("organization_id", organizationId);
-  if (error) throw new Error(`observador de risco: ${error.message}`);
-  const anterior = new Map<string, RiskBucket>(
-    ((gravados ?? []) as EstadoGravado[]).map((g) => [g.lead_id, g.bucket]),
+  // PAGINADO, como os leads em `calculaBucketsAtuais`. Sem isto vinham 1000
+  // estados num recorte arbitrário; o lead que ficava de fora era lido como "sem
+  // estado" e "esfriava" de novo a cada passada (2026-12-04: ~395 leads da
+  // Parnamirim, 35 mil linhas falsas por dia na timeline).
+  const { data: gravados, error } = await todasAsLinhas<EstadoGravado>((de, ate) =>
+    admin
+      .from("crm_lead_risk_states")
+      .select("lead_id, bucket")
+      .eq("organization_id", organizationId)
+      .order("lead_id", { ascending: true })
+      .range(de, ate),
   );
+  if (error) throw new Error(`observador de risco: ${error.message}`);
+  const anterior = new Map<string, RiskBucket>(gravados.map((g) => [g.lead_id, g.bucket]));
 
   const r: ResultadoDaObservacao = {
     avaliados: atuais.length,
