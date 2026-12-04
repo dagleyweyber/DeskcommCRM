@@ -7,7 +7,8 @@ import { criarAgrupador, type Agrupador } from "@/hooks/realtime/agrupador";
 import { useRealtimeChannel } from "@/hooks/realtime/useRealtimeChannel";
 import { useRefetchDeSeguranca } from "@/hooks/realtime/useRefetchDeSeguranca";
 import { apiClient } from "@/lib/api/client";
-import type { BoardData } from "@/lib/kanban/types";
+import { MAX_LEADS_NO_DELTA, aplicarDelta, leadsDoContato } from "@/lib/kanban/aplicar-delta";
+import type { BoardData, BoardDelta } from "@/lib/kanban/types";
 
 /**
  * Fetch board via API route (NOT direct supabase-js).
@@ -27,6 +28,23 @@ async function fetchBoard(pipelineId: string): Promise<BoardData> {
     return (res as { data: BoardData }).data;
   }
   return res as unknown as BoardData;
+}
+
+/** Só os leads pedidos, enriquecidos como no board inteiro (camada 2). */
+async function fetchDelta(pipelineId: string, ids: string[]): Promise<BoardDelta> {
+  const res = await apiClient.get<{ data: BoardDelta }>(
+    `/api/v1/pipelines/${pipelineId}/board?leads=${ids.map(encodeURIComponent).join(",")}`,
+  );
+  if (res && typeof res === "object" && "data" in res) return (res as { data: BoardDelta }).data;
+  return res as unknown as BoardDelta;
+}
+
+/** O `contact_id` de um evento de `calendar_appointments` (new, ou old no delete). */
+function contatoDoEvento(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") return null;
+  const p = payload as { new?: { contact_id?: unknown }; old?: { contact_id?: unknown } };
+  const id = p.new?.contact_id ?? p.old?.contact_id;
+  return typeof id === "string" ? id : null;
 }
 
 /**
@@ -72,20 +90,54 @@ export function useBoard(pipelineId: string | null) {
   const [pulses, setPulses] = useState<Map<string, number>>(new Map());
   const timers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
-  // Uma recarga agrupada por board. O agrupador nasce e morre com o pipeline.
+  // ── Camada 2: o evento traz o id; a aba pede SÓ aquele lead ──────────────
+  // Os ids que mudaram desde a última sincronização, e se algo exige a recarga
+  // completa (reassinatura do canal — eventos podem ter se perdido —, evento
+  // sem id, ou mudanças demais de uma vez).
+  const pendentes = useRef<Set<string>>(new Set());
+  const precisaCompleto = useRef(false);
+
+  const sincronizar = useCallback(async () => {
+    if (!pipelineId) return;
+    const chave = ["board", pipelineId] as const;
+    const ids = [...pendentes.current];
+    const completo = precisaCompleto.current;
+    pendentes.current.clear();
+    precisaCompleto.current = false;
+
+    const atual = qc.getQueryData<BoardData>(chave);
+    if (completo || !atual || ids.length > MAX_LEADS_NO_DELTA) {
+      void qc.invalidateQueries({ queryKey: chave });
+      return;
+    }
+    if (ids.length === 0) return;
+    try {
+      const delta = await fetchDelta(pipelineId, ids);
+      qc.setQueryData<BoardData>(chave, (b) => (b ? aplicarDelta(b, delta) : b));
+    } catch {
+      // Delta falhou: a recarga completa é a rede — nunca deixar a tela velha.
+      void qc.invalidateQueries({ queryKey: chave });
+    }
+  }, [qc, pipelineId]);
+
+  // Uma sincronização agrupada por board. O agrupador nasce e morre com o pipeline.
   const agrupador = useRef<Agrupador | null>(null);
   useEffect(() => {
-    const a = criarAgrupador(
-      () => void qc.invalidateQueries({ queryKey: ["board", pipelineId] }),
-      INTERVALO_RECARGA_BOARD_MS,
-    );
+    const a = criarAgrupador(() => void sincronizar(), INTERVALO_RECARGA_BOARD_MS);
+    pendentes.current.clear();
+    precisaCompleto.current = false;
     agrupador.current = a;
     return () => {
       a.cancelar();
       agrupador.current = null;
     };
-  }, [qc, pipelineId]);
+  }, [sincronizar]);
   const recarregar = useCallback(() => agrupador.current?.chamar(), []);
+  /** Recarga completa (agrupada): para o que não dá para resolver por id. */
+  const recarregarTudo = useCallback(() => {
+    precisaCompleto.current = true;
+    agrupador.current?.chamar();
+  }, []);
 
   const query = useQuery({
     queryKey,
@@ -95,12 +147,16 @@ export function useBoard(pipelineId: string | null) {
 
   const onChange = useCallback(
     (payload: unknown) => {
-      // Recarrega o board, AGRUPADO: a primeira mudança na hora, uma rajada
-      // vira uma recarga por INTERVALO_RECARGA_BOARD_MS. O movimento do próprio
-      // usuário já aparece antes, pelo onMutate otimista do useMoveCard.
+      // Sincroniza o board, AGRUPADO: a primeira mudança na hora, uma rajada
+      // vira uma sincronização por INTERVALO_RECARGA_BOARD_MS. Com id, busca só
+      // aquele lead; sem id (inclusive a reassinatura do canal, quando eventos
+      // podem ter se perdido), recarrega tudo. O movimento do próprio usuário já
+      // aparece antes, pelo onMutate otimista do useMoveCard.
+      const leadId = idDoEvento(payload);
+      if (leadId) pendentes.current.add(leadId);
+      else precisaCompleto.current = true;
       recarregar();
 
-      const leadId = idDoEvento(payload);
       // Janela, não marca gasta por evento: uma ação minha chega aqui em DUAS
       // parcelas (o movimento e o carimbo de `last_activity_at` da atividade).
       if (!leadId || ehEcoLocal(leadId)) return;
@@ -136,6 +192,20 @@ export function useBoard(pipelineId: string | null) {
     [recarregar],
   );
 
+  // Evento da Agenda chega pelo CONTATO: atualiza só os cards desse contato.
+  // Delete sem `contact_id` (só a chave vem no `old`) → recarga completa.
+  const onAgendaChange = useCallback(
+    (payload: unknown) => {
+      const contato = contatoDoEvento(payload);
+      if (!contato) return recarregarTudo();
+      const ids = leadsDoContato(qc.getQueryData<BoardData>(["board", pipelineId]), contato);
+      if (ids.length === 0) return; // contato sem card neste board: nada a mudar
+      for (const id of ids) pendentes.current.add(id);
+      recarregar();
+    },
+    [qc, pipelineId, recarregar, recarregarTudo],
+  );
+
   // O STATUS DO CANAL NÃO PODE SER DESCARTADO. `useRealtimeChannel` calcula
   // SUBSCRIBED / CHANNEL_ERROR / TIMED_OUT / CLOSED e, sem atribuir o retorno,
   // esse valor morria na linha seguinte — enquanto ele é o único que separa
@@ -162,7 +232,7 @@ export function useBoard(pipelineId: string | null) {
   // O card mostra o compromisso da AGENDA (`next_meeting_at`/`next_meeting_status`,
   // ver `withNextMeetings`). Mudança só em `calendar_appointments` — cancelar na
   // Agenda, o cliente confirmar pelo WhatsApp — não toca `crm_leads`, então o
-  // canal acima não a vê. Este recarrega o board quando a Agenda da organização muda.
+  // canal acima não a vê. Este atualiza os cards do contato quando a Agenda da organização muda.
   const orgId = useActiveOrg()?.orgId ?? null;
   useRealtimeChannel({
     name: pipelineId && orgId ? `kanban-agenda-${pipelineId}` : "kanban-agenda-disabled",
@@ -170,7 +240,7 @@ export function useBoard(pipelineId: string | null) {
       pipelineId && orgId
         ? { event: "*", schema: "public", table: "calendar_appointments", filter: `organization_id=eq.${orgId}` }
         : undefined,
-    onChange: recarregar,
+    onChange: onAgendaChange,
     enabled: Boolean(pipelineId && orgId),
   });
 

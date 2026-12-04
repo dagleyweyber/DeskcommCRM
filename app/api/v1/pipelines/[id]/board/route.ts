@@ -14,6 +14,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { type NextRequest } from "next/server";
+import { z } from "zod";
 
 import { fail, ok } from "@/lib/api/wrappers";
 import { logger } from "@/lib/logger";
@@ -26,7 +27,8 @@ import type { LeadCandidate } from "@/lib/leads/active-lead";
 import { proximoCompromissoPorContato, type CompromissoDoContato } from "@/lib/leads/next-meeting";
 import { consultaEmLotes } from "@/lib/supabase/in-em-lotes";
 import { createClient } from "@/lib/supabase/server";
-import type { BoardData, Pipeline, Stage } from "@/lib/kanban/types";
+import { MAX_LEADS_NO_DELTA } from "@/lib/kanban/aplicar-delta";
+import type { BoardData, BoardDelta, Pipeline, Stage } from "@/lib/kanban/types";
 import type { Lead } from "@/lib/types/leads";
 
 export const dynamic = "force-dynamic";
@@ -434,49 +436,17 @@ export function mesclaEnriquecimentos(
   }));
 }
 
-export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
-  const requestId = randomUUID();
-  const { id: pipelineId } = await ctx.params;
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-    error: authErr,
-  } = await supabase.auth.getUser();
-  if (authErr || !user) {
-    return fail("unauthenticated", "Auth required.", 401, { requestId });
-  }
-
-  const [
-    { data: pipeline, error: pipelineErr },
-    { data: stages, error: stagesErr },
-    { data: leads, error: leadsErr },
-  ] = await Promise.all([
-    supabase.from("crm_pipelines").select("*").eq("id", pipelineId).maybeSingle(),
-    supabase
-      .from("crm_stages")
-      .select("*")
-      .eq("pipeline_id", pipelineId)
-      .eq("is_archived", false)
-      .order("position"),
-    supabase
-      .from("crm_leads")
-      .select("*")
-      .eq("pipeline_id", pipelineId)
-      .neq("status", "archived")
-      // "Cliente já existente" (Fase 4) sai do board de vez, diferente de
-      // won/lost — que continuam visíveis na coluna terminal do funil. Não é
-      // aquisição nova nem demanda pra acompanhar aqui; a conversa segue
-      // normal no Inbox, só o card some.
-      .neq("status", "existing_customer")
-      .order("position_in_stage"),
-  ]);
-
-  if (pipelineErr) return fail("internal_error", pipelineErr.message, 500, { requestId });
-  if (stagesErr) return fail("internal_error", stagesErr.message, 500, { requestId });
-  if (leadsErr) return fail("internal_error", leadsErr.message, 500, { requestId });
-  if (!pipeline) return fail("resource_not_found", "Pipeline não encontrado.", 404, { requestId });
-
+/**
+ * Os 5 enriquecimentos do card (dono-agente, score, conversa, compromisso da
+ * Agenda, próxima ação) sobre uma lista de leads. É o MESMO caminho para o board
+ * inteiro e para o delta de poucos leads — um card atualizado pelo delta tem que
+ * ser idêntico ao que a recarga completa montaria.
+ */
+async function enriquecerLeads(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  orgId: string,
+  baseLeads: Lead[],
+): Promise<{ leads: Lead[]; etapa?: undefined; erro?: undefined } | { etapa: string; erro: string; leads?: undefined }> {
   // As 5 enriquecidas abaixo são independentes entre si — cada uma só lê
   // campos da linha ORIGINAL do lead (id/contact_id/owner_kind/...) e só
   // ACRESCENTA seu próprio campo (owner_agent/score/conversa/next_meeting_at),
@@ -487,9 +457,6 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
   // ANTES de rodar — essa consulta entra no MESMO Promise.all (ela também
   // não depende de nenhuma das outras 4), e só `withNextActions` em si fica
   // de fato sequencial, depois do grupo.
-  const orgId = (pipeline as Pipeline).organization_id;
-  const baseLeads = (leads ?? []) as Lead[];
-
   const [
     { data: pipelinePadrao },
     leadsWithOwner,
@@ -508,16 +475,10 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
     withConversas(supabase, orgId, baseLeads),
     withNextMeetings(supabase, orgId, baseLeads),
   ]);
-  // O erro vai ao log com a ETAPA: a resposta só carrega a mensagem da biblioteca
-  // ("TypeError: fetch failed"), que não diz qual consulta nem por quê.
-  const falhou = (etapa: string, mensagem: string): Response => {
-    logger.error("board: consulta falhou", { requestId, pipelineId, organization_id: orgId, etapa, mensagem });
-    return fail("internal_error", mensagem, 500, { requestId });
-  };
-  if (leadsWithOwner.error) return falhou("owner_agents", leadsWithOwner.error);
-  if (leadsComScore.error) return falhou("scores", leadsComScore.error);
-  if (leadsComConversa.error) return falhou("conversas", leadsComConversa.error);
-  if (leadsComReuniao.error) return falhou("reunioes", leadsComReuniao.error);
+  if (leadsWithOwner.error) return { etapa: "owner_agents", erro: leadsWithOwner.error };
+  if (leadsComScore.error) return { etapa: "scores", erro: leadsComScore.error };
+  if (leadsComConversa.error) return { etapa: "conversas", erro: leadsComConversa.error };
+  if (leadsComReuniao.error) return { etapa: "reunioes", erro: leadsComReuniao.error };
 
   const leadsComAcao = await withNextActions(
     supabase,
@@ -525,16 +486,132 @@ export async function GET(_req: NextRequest, ctx: RouteCtx): Promise<Response> {
     baseLeads,
     (pipelinePadrao as { id: string } | null)?.id ?? null,
   );
-  if (leadsComAcao.error) return falhou("proximas_acoes", leadsComAcao.error);
+  if (leadsComAcao.error) return { etapa: "proximas_acoes", erro: leadsComAcao.error };
 
-  const leadsEnriquecidos = mesclaEnriquecimentos(baseLeads, {
-    owner: leadsWithOwner.leads,
-    score: leadsComScore.leads,
-    conversa: leadsComConversa.leads,
-    reuniao: leadsComReuniao.leads,
-    acao: leadsComAcao.leads,
-  });
+  return {
+    leads: mesclaEnriquecimentos(baseLeads, {
+      owner: leadsWithOwner.leads,
+      score: leadsComScore.leads,
+      conversa: leadsComConversa.leads,
+      reuniao: leadsComReuniao.leads,
+      acao: leadsComAcao.leads,
+    }),
+  };
+}
 
+/**
+ * O que o board mostra de um pipeline: tudo menos arquivado e "cliente já
+ * existente" (Fase 4) — esse sai do board de vez, diferente de won/lost, que
+ * continuam visíveis na coluna terminal do funil. Não é aquisição nova nem
+ * demanda pra acompanhar aqui; a conversa segue normal no Inbox, só o card some.
+ * Vale para o board inteiro e para o delta: um lead que deixou de valer aqui
+ * volta como `ausente` e sai da tela.
+ */
+function leadsVisiveisDoPipeline(supabase: Awaited<ReturnType<typeof createClient>>, pipelineId: string) {
+  return supabase
+    .from("crm_leads")
+    .select("*")
+    .eq("pipeline_id", pipelineId)
+    .neq("status", "archived")
+    .neq("status", "existing_customer");
+}
+
+/** `?leads=a,b,c` — o delta. Teto em `lib/kanban/aplicar-delta.ts` (a aba usa o mesmo). */
+const ParamLeads = z
+  .string()
+  .transform((v) => [...new Set(v.split(",").map((s) => s.trim()).filter(Boolean))])
+  .pipe(z.array(z.string().uuid()).min(1).max(MAX_LEADS_NO_DELTA));
+
+export async function GET(req: NextRequest, ctx: RouteCtx): Promise<Response> {
+  const requestId = randomUUID();
+  const { id: pipelineId } = await ctx.params;
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error: authErr,
+  } = await supabase.auth.getUser();
+  if (authErr || !user) {
+    return fail("unauthenticated", "Auth required.", 401, { requestId });
+  }
+
+  // ── Delta: só os leads pedidos (camada 2 da queda de 2026-12-03) ──────────
+  // O board mudava a cada evento do Realtime recarregando os 1000+ leads com os
+  // 5 enriquecimentos. Agora o evento traz o id; a aba pede só aquele(s) lead(s)
+  // e encaixa no que já tem (`lib/kanban/aplicar-delta.ts`).
+  const paramLeads = new URL(req.url).searchParams.get("leads");
+  if (paramLeads !== null) {
+    const ids = ParamLeads.safeParse(paramLeads);
+    if (!ids.success) {
+      return fail("validation_failed", `leads: até ${MAX_LEADS_NO_DELTA} ids (uuid) separados por vírgula.`, 400, {
+        requestId,
+      });
+    }
+    const [{ data: pipeline, error: pipelineErr }, { data: leads, error: leadsErr }] = await Promise.all([
+      supabase.from("crm_pipelines").select("id, organization_id").eq("id", pipelineId).maybeSingle(),
+      leadsVisiveisDoPipeline(supabase, pipelineId).in("id", ids.data),
+    ]);
+    if (pipelineErr) return fail("internal_error", pipelineErr.message, 500, { requestId });
+    if (leadsErr) return fail("internal_error", leadsErr.message, 500, { requestId });
+    if (!pipeline) return fail("resource_not_found", "Pipeline não encontrado.", 404, { requestId });
+
+    const orgId = (pipeline as { organization_id: string }).organization_id;
+    const enriquecidos = await enriquecerLeads(supabase, orgId, (leads ?? []) as Lead[]);
+    if (enriquecidos.erro !== undefined) {
+      logger.error("board: consulta falhou", {
+        requestId,
+        pipelineId,
+        organization_id: orgId,
+        etapa: enriquecidos.etapa,
+        mensagem: enriquecidos.erro,
+        modo: "delta",
+      });
+      return fail("internal_error", enriquecidos.erro, 500, { requestId });
+    }
+    const presentes = new Set(enriquecidos.leads.map((l) => l.id));
+    const delta: BoardDelta = {
+      leads: enriquecidos.leads,
+      ausentes: ids.data.filter((id) => !presentes.has(id)),
+    };
+    return ok(delta, { requestId });
+  }
+
+  const [
+    { data: pipeline, error: pipelineErr },
+    { data: stages, error: stagesErr },
+    { data: leads, error: leadsErr },
+  ] = await Promise.all([
+    supabase.from("crm_pipelines").select("*").eq("id", pipelineId).maybeSingle(),
+    supabase
+      .from("crm_stages")
+      .select("*")
+      .eq("pipeline_id", pipelineId)
+      .eq("is_archived", false)
+      .order("position"),
+    leadsVisiveisDoPipeline(supabase, pipelineId).order("position_in_stage"),
+  ]);
+
+  if (pipelineErr) return fail("internal_error", pipelineErr.message, 500, { requestId });
+  if (stagesErr) return fail("internal_error", stagesErr.message, 500, { requestId });
+  if (leadsErr) return fail("internal_error", leadsErr.message, 500, { requestId });
+  if (!pipeline) return fail("resource_not_found", "Pipeline não encontrado.", 404, { requestId });
+
+  const orgId = (pipeline as Pipeline).organization_id;
+  const enriquecidos = await enriquecerLeads(supabase, orgId, (leads ?? []) as Lead[]);
+  // O erro vai ao log com a ETAPA: a resposta só carrega a mensagem da biblioteca
+  // ("TypeError: fetch failed"), que não diz qual consulta nem por quê.
+  if (enriquecidos.erro !== undefined) {
+    logger.error("board: consulta falhou", {
+      requestId,
+      pipelineId,
+      organization_id: orgId,
+      etapa: enriquecidos.etapa,
+      mensagem: enriquecidos.erro,
+    });
+    return fail("internal_error", enriquecidos.erro, 500, { requestId });
+  }
+
+  const leadsEnriquecidos = enriquecidos.leads;
   const board: BoardData = {
     pipeline: pipeline as Pipeline,
     stages: (stages ?? []) as Stage[],
