@@ -160,7 +160,9 @@ export function ConversationListItem({
           <span
             className={cn(
               "shrink-0 text-[10px] uppercase tracking-wide",
-              unread > 0 ? "font-semibold text-emerald-600 dark:text-emerald-400" : "text-muted-foreground",
+              // emerald-700, não 600: em 10px o 600 dá 3,57:1 sobre o fundo
+              // (#faf9f6) e reprova o WCAG AA (4,5:1) no axe do e2e. O 700 dá ~5,2:1.
+              unread > 0 ? "font-semibold text-emerald-700 dark:text-emerald-400" : "text-muted-foreground",
             )}
           >
             {time}

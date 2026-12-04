@@ -324,7 +324,30 @@ test.describe("ciclo de vida do convite (ponta a ponta + adversarial)", () => {
     });
     await page.goto(`/team/accept-invite/${valid}`);
     await expect(page.getByRole("heading", { name: /Você foi convidado/i })).toBeVisible();
-    await expect(page.getByRole("link", { name: /Fazer login/i })).toBeVisible();
+    // UMA porta só (migration 0188): o convidado já criou conta nos passos
+    // anteriores, então o servidor oferece entrar — e NÃO oferece criar conta,
+    // que era a escolha errada que prendia a pessoa para sempre.
+    const entrar = page.getByRole("link", { name: /Entrar e aceitar/i });
+    await expect(entrar).toBeVisible();
+    await expect(entrar).toHaveAttribute("href", /^\/login\?next=/);
+    await expect(page.getByRole("link", { name: /Criar conta e aceitar/i })).toHaveCount(0);
+  });
+
+  test("9b. não autenticado e SEM conta → só a porta de criar conta", async ({ page }) => {
+    const semConta = `convite-sem-conta-${randomUUID().slice(0, 8)}@invite-e2e.test`;
+    const valid = signInviteToken({
+      invite_id: randomUUID(),
+      email: semConta,
+      organization_id: inv.org_id,
+      role: "agent",
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    await page.goto(`/team/accept-invite/${valid}`);
+    await expect(page.getByRole("heading", { name: /Você foi convidado/i })).toBeVisible();
+    const criar = page.getByRole("link", { name: /Criar conta e aceitar/i });
+    await expect(criar).toBeVisible();
+    await expect(criar).toHaveAttribute("href", /^\/signup\?invite=/);
+    await expect(page.getByRole("link", { name: /Entrar e aceitar/i })).toHaveCount(0);
   });
 
   /**
