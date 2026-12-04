@@ -21808,7 +21808,7 @@ revoke all on public.contato_fusoes from anon, authenticated;
 grant all on public.contato_fusoes to service_role;
 
 -- A fusão é uma função (só service role) para poder ser TESTADA com dados
--- semeados (tests/invariants/fundir-contatos-nono-digito.test.ts) e rodar de
+-- semeados (tests/invariants/nono-digito.test.ts) e rodar de
 -- novo se um gêmeo escapar. A migration a chama uma vez, no fim.
 create or replace function public.fn_fundir_contatos_nono_digito()
 returns jsonb
@@ -21828,7 +21828,15 @@ declare
   v_n bigint;
   v_movidos jsonb := '{}'::jsonb;
   v_pulados int;
-  v_imutaveis text[] := array['clinica_contratos', 'clinica_vendas', 'clinica_pacotes_cliente', 'clinica_sessoes'];
+  v_pular uuid[];
+  -- Tabelas com contact_id IMUTÁVEL por trigger (Clínica) — conferido no
+  -- catálogo em 2026-12-04: todo BEFORE UPDATE que levanta exceção sobre a coluna.
+  v_imutaveis text[] := array['clinica_contratos', 'clinica_vendas', 'clinica_pacotes_cliente',
+                              'clinica_sessoes', 'clinica_contrato_assinaturas'];
+  -- E as referências IMUTÁVEIS a conversas: a conversa de uma assinatura e a do
+  -- pedido de confirmação de sessão não podem mudar (evidência).
+  v_conv_imutaveis text[] := array['clinica_contrato_assinaturas.conversation_id',
+                                   'clinica_sessoes.pedido_conversation_id'];
 begin
   -- 1 · Pares e quem fica.
   with pares as (
@@ -21849,11 +21857,13 @@ begin
       (exists (select 1 from public.clinica_vendas where contact_id = p.a)
        or exists (select 1 from public.clinica_contratos where contact_id = p.a)
        or exists (select 1 from public.clinica_pacotes_cliente where contact_id = p.a)
-       or exists (select 1 from public.clinica_sessoes where contact_id = p.a)) as ca,
+       or exists (select 1 from public.clinica_sessoes where contact_id = p.a)
+       or exists (select 1 from public.clinica_contrato_assinaturas where contact_id = p.a)) as ca,
       (exists (select 1 from public.clinica_vendas where contact_id = p.b)
        or exists (select 1 from public.clinica_contratos where contact_id = p.b)
        or exists (select 1 from public.clinica_pacotes_cliente where contact_id = p.b)
-       or exists (select 1 from public.clinica_sessoes where contact_id = p.b)) as cb
+       or exists (select 1 from public.clinica_sessoes where contact_id = p.b)
+       or exists (select 1 from public.clinica_contrato_assinaturas where contact_id = p.b)) as cb
       from pares p
   ),
   decisao as (
@@ -21885,6 +21895,29 @@ begin
     into v_sai, v_fica, v_pulados
     from validos;
 
+  -- Par cujas DUAS conversas no mesmo número estão presas a evidência da Clínica
+  -- (assinatura, pedido de sessão): não dá para fundir as conversas, e sem isso
+  -- não dá para fundir os contatos (uma conversa por pessoa por número) → pula.
+  select coalesce(array_agg(distinct m.sai), '{}')
+    into v_pular
+    from unnest(v_sai, v_fica) as m(sai, fica)
+    join public.conversations s on s.contact_id = m.sai and coalesce(s.is_group, false) = false
+    join public.conversations f on f.contact_id = m.fica and coalesce(f.is_group, false) = false
+                               and f.organization_id = s.organization_id
+                               and f.channel_session_id is not distinct from s.channel_session_id
+   where (exists (select 1 from public.clinica_contrato_assinaturas x where x.conversation_id = s.id)
+          or exists (select 1 from public.clinica_sessoes x where x.pedido_conversation_id = s.id))
+     and (exists (select 1 from public.clinica_contrato_assinaturas x where x.conversation_id = f.id)
+          or exists (select 1 from public.clinica_sessoes x where x.pedido_conversation_id = f.id));
+  if cardinality(v_pular) > 0 then
+    raise notice '0237: % pares pulados — as duas conversas presas a evidência da Clínica', cardinality(v_pular);
+    select coalesce(array_agg(m.sai), '{}'), coalesce(array_agg(m.fica), '{}')
+      into v_sai, v_fica
+      from unnest(v_sai, v_fica) as m(sai, fica)
+     where m.sai <> all (v_pular);
+    v_pulados := v_pulados + cardinality(v_pular);
+  end if;
+
   if cardinality(v_sai) = 0 then
     return jsonb_build_object('fundidos', 0, 'pulados', v_pulados);
   end if;
@@ -21896,21 +21929,33 @@ begin
     join public.contacts s on s.id = m.sai
   on conflict (contato_fundido) do nothing;
 
-  -- 3 · Conversas no MESMO número da clínica viram uma; fica a de atividade
-  --     mais recente (é a que a equipe está vendo).
+  -- 3 · Conversas no MESMO número da clínica viram uma. Fica a que está presa a
+  --     evidência da Clínica (não pode mudar); senão a de atividade mais recente
+  --     (é a que a equipe está vendo).
   with par_conv as (
     select s.id as conv_do_sai, f.id as conv_do_fica,
-           coalesce(s.last_message_at, '-infinity'::timestamptz) > coalesce(f.last_message_at, '-infinity'::timestamptz) as sai_mais_recente
+           coalesce(s.last_message_at, '-infinity'::timestamptz) > coalesce(f.last_message_at, '-infinity'::timestamptz) as sai_mais_recente,
+           (exists (select 1 from public.clinica_contrato_assinaturas x where x.conversation_id = s.id)
+            or exists (select 1 from public.clinica_sessoes x where x.pedido_conversation_id = s.id)) as sai_presa,
+           (exists (select 1 from public.clinica_contrato_assinaturas x where x.conversation_id = f.id)
+            or exists (select 1 from public.clinica_sessoes x where x.pedido_conversation_id = f.id)) as fica_presa
       from unnest(v_sai, v_fica) as m(sai, fica)
       join public.conversations s on s.contact_id = m.sai and coalesce(s.is_group, false) = false
       join public.conversations f on f.contact_id = m.fica and coalesce(f.is_group, false) = false
                                  and f.organization_id = s.organization_id
                                  and f.channel_session_id is not distinct from s.channel_session_id
+  ),
+  escolha as (
+    select conv_do_sai, conv_do_fica,
+           case when fica_presa then false
+                when sai_presa then true
+                else sai_mais_recente end as fica_a_do_sai
+      from par_conv
   )
-  select coalesce(array_agg(case when sai_mais_recente then conv_do_fica else conv_do_sai end), '{}'),
-         coalesce(array_agg(case when sai_mais_recente then conv_do_sai else conv_do_fica end), '{}')
+  select coalesce(array_agg(case when fica_a_do_sai then conv_do_fica else conv_do_sai end), '{}'),
+         coalesce(array_agg(case when fica_a_do_sai then conv_do_sai else conv_do_fica end), '{}')
     into v_csai, v_cfica
-    from par_conv;
+    from escolha;
 
   if cardinality(v_csai) > 0 then
     -- Foto de cada conversa que some, na trilha do par.
@@ -21946,6 +21991,8 @@ begin
         join pg_attribute a on a.attrelid = con.conrelid and a.attnum = any (con.conkey)
        where con.contype = 'f' and con.confrelid = 'public.conversations'::regclass
          and array_length(con.conkey, 1) = 1
+         -- Nunca apontam para a conversa que some (ela foi escolhida para ficar).
+         and not ((con.conrelid::regclass::text || '.' || a.attname) = any (v_conv_imutaveis))
     loop
       execute format(
         'update %s t set %I = m.fica from unnest($1::uuid[], $2::uuid[]) as m(sai, fica) where t.%I = m.sai',
