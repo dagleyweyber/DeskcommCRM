@@ -99,7 +99,7 @@ vi.mock("@/lib/kanban/local-echo", () => ({ ehEcoLocal: () => false }));
 const BOARD_INICIAL = board([lead(1), lead(2), lead(3)]);
 const getSpy = vi.fn(async (url: string) => {
   if (url.includes("?leads=")) {
-    const ids = decodeURIComponent(url.split("?leads=")[1]).split(",");
+    const ids = decodeURIComponent(url.split("?leads=")[1] ?? "").split(",");
     return { data: { leads: ids.map((id) => ({ ...lead(2), id, title: "do delta" })), ausentes: [] } };
   }
   return { data: BOARD_INICIAL };
