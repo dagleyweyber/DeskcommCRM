@@ -63,6 +63,12 @@ export interface UserOrgMembership {
 
 export interface AuthUser {
   id: string;
+  /**
+   * TOTP cadastrado e verificado — dos fatores que o `getUser()` já devolve.
+   * Opcional para não quebrar quem monta AuthUser à mão (testes); ausente, quem
+   * precisa pergunta ao servidor (`isMfaEnrolled()`).
+   */
+  mfa_totp_verificado?: boolean;
   email: string;
   full_name: string | null;
   avatar_url: string | null;
