@@ -37,12 +37,28 @@ interface Cenario {
   temFator: boolean;
   aal: "aal1" | "aal2";
   isPlatformAdmin?: boolean;
+  /**
+   * `loadAuthUser()` real já devolve se há TOTP verificado (lido dos fatores do
+   * `getUser()`). `false` simula um AuthUser montado sem o campo — aí o
+   * `mfaEmDivida` pergunta ao servidor de Auth.
+   */
+  authUserTrazMfa?: boolean;
 }
 
 function montarStub({ role, temFator, aal }: Cenario) {
   return {
     rpc: vi.fn(async () => ({ data: role, error: null })),
     auth: {
+      // Os fatores vêm no próprio usuário — é daqui que `isMfaEnrolled()` lê.
+      getUser: vi.fn(async () => ({
+        data: {
+          user: {
+            id: USER_ID,
+            factors: temFator ? [{ id: "f1", factor_type: "totp", status: "verified" }] : [],
+          },
+        },
+        error: null,
+      })),
       mfa: {
         listFactors: vi.fn(async () => ({
           data: { totp: temFator ? [{ id: "f1", status: "verified" }] : [] },
@@ -63,6 +79,7 @@ function preparar(cenario: Cenario): void {
     email: "admin@teste.local",
     is_platform_admin: cenario.isPlatformAdmin ?? false,
     organizations: [],
+    ...(cenario.authUserTrazMfa === false ? {} : { mfa_totp_verificado: cenario.temFator }),
   } as unknown as AuthUser;
 
   vi.mocked(loadAuthUser).mockResolvedValue(user);
@@ -112,6 +129,23 @@ describe("requireRole — MFA é política de sessão, não de cadastro", () => 
     preparar({ role: "viewer", temFator: true, aal: "aal1", isPlatformAdmin: true });
     const r = await requireRole("viewer", { requestId: "req-5" });
     expect(r.ok).toBe(false);
+  });
+
+  it("AuthUser SEM o campo de MFA: pergunta ao servidor (fatores do getUser) e barra igual", async () => {
+    preparar({ role: "admin", temFator: true, aal: "aal1", authUserTrazMfa: false });
+    const r = await requireRole("admin", { requestId: "req-7" });
+    expect(r.ok).toBe(false);
+  });
+
+  it("com o campo de MFA no AuthUser, NÃO vai ao servidor de Auth de novo", async () => {
+    preparar({ role: "admin", temFator: true, aal: "aal2" });
+    const r = await requireRole("admin", { requestId: "req-8" });
+    expect(r.ok).toBe(true);
+    const stub = (await vi.mocked(createClient).mock.results[0]?.value) as
+      | { auth: { getUser: ReturnType<typeof vi.fn>; mfa: { listFactors: ReturnType<typeof vi.fn> } } }
+      | undefined;
+    expect(stub?.auth.getUser).not.toHaveBeenCalled();
+    expect(stub?.auth.mfa.listFactors).not.toHaveBeenCalled();
   });
 
   it("falta de PAPEL continua respondendo forbidden_role, não mfa_required", async () => {

@@ -6,7 +6,9 @@
  * intentional here because we resolve the user from the validated JWT first
  * and then filter by `user_id` (a trusted source).
  */
+import { cache } from "react";
 import { cookies } from "next/headers";
+import type { User } from "@supabase/supabase-js";
 import { redirect } from "next/navigation";
 import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
@@ -57,6 +59,38 @@ interface RawMembershipRow {
 }
 
 /**
+ * O usuário da sessão, validado no servidor de Auth (`getUser()`) — UMA vez por
+ * requisição.
+ *
+ * ─── Por que `cache()` ──────────────────────────────────────────────────────
+ * Layout, página e componentes da mesma renderização chamavam `loadAuthUser()`
+ * e `isMfaEnrolled()` cada um por conta — e cada chamada ia ao servidor de Auth
+ * (`/auth/v1/user`), mais `platform_admins` e `user_organizations`. Medido em
+ * 2026-12-04: 126 mil `/auth/v1/user` por dia, a maior fonte do log do Supabase.
+ *
+ * `cache()` do React memoriza POR REQUISIÇÃO (é o padrão "Data Access Layer" da
+ * documentação do Next): a próxima requisição valida tudo de novo, então um
+ * acesso revogado não sobrevive a ela. Não é cache entre requisições. Fora de uma
+ * renderização (Route Handler) ele só repassa a chamada — mesmo comportamento
+ * de antes.
+ */
+const usuarioDaSessao = cache(async (): Promise<User | null> => {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  return user;
+});
+
+/**
+ * TOTP verificado, lido dos fatores que o `getUser()` JÁ devolve — o mesmo
+ * filtro de `mfa.listFactors()`, que por dentro chamava `getUser()` de novo.
+ */
+function temTotpVerificado(user: User | null): boolean {
+  return !!user?.factors?.some((f) => f.factor_type === "totp" && f.status === "verified");
+}
+
+/**
  * Loads the AuthUser for the current request. Returns null if unauthenticated.
  * Use only in Server Components / Route Handlers / Server Actions.
  *
@@ -65,12 +99,10 @@ interface RawMembershipRow {
  * - organizations: id IN fn_user_org_ids()  (orgs_select)
  * - platform_admins: only platform admins read (so non-admins get null — correct)
  */
-export async function loadAuthUser(): Promise<AuthUser | null> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
+  const user = await usuarioDaSessao();
   if (!user) return null;
+  const supabase = await createClient();
 
   // Platform admin? (active = no revoked_at). RLS returns null for non-admins.
   //
@@ -147,8 +179,9 @@ export async function loadAuthUser(): Promise<AuthUser | null> {
     is_platform_admin: !!paRow,
     locale,
     organizations: memberships,
+    mfa_totp_verificado: temTotpVerificado(user),
   };
-}
+});
 
 /**
  * Resolves the active organization for the current request.
@@ -204,11 +237,9 @@ export async function requireAuth(): Promise<AuthUser> {
  * Returns true if the current session has at least one verified TOTP factor.
  * Use only in Server Components / Server Actions (cookie session).
  */
-export async function isMfaEnrolled(): Promise<boolean> {
-  const supabase = await createClient();
-  const { data } = await supabase.auth.mfa.listFactors();
-  return !!data?.totp?.some((f) => f.status === "verified");
-}
+export const isMfaEnrolled = cache(async (): Promise<boolean> => {
+  return temTotpVerificado(await usuarioDaSessao());
+});
 
 /**
  * MFA enforcement policy: platform admins and tenant `admin` role MUST enroll.
@@ -247,8 +278,13 @@ export async function sessionAal(): Promise<"aal1" | "aal2" | null> {
  * cadastrar. Quem ainda não tem fator continua sendo tratado pelo gate de
  * cadastro do `app/app/layout.tsx`.
  */
-export async function mfaEmDivida(role: Role | undefined, isPlatformAdmin: boolean): Promise<boolean> {
+export async function mfaEmDivida(
+  role: Role | undefined,
+  isPlatformAdmin: boolean,
+  /** Já lido no `AuthUser` — evita mais uma ida ao servidor de Auth. */
+  mfaTotpVerificado?: boolean,
+): Promise<boolean> {
   if (!requiresMfa(role, isPlatformAdmin)) return false;
-  if (!(await isMfaEnrolled())) return false;
+  if (!(mfaTotpVerificado ?? (await isMfaEnrolled()))) return false;
   return (await sessionAal()) !== "aal2";
 }
