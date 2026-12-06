@@ -40,11 +40,9 @@ import { logger } from "@/lib/logger";
 import { venceReativacoes } from "@/lib/leads/reactivation";
 import { observaTravessias } from "@/lib/leads/risk-worker";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { todasAsLinhas } from "@/lib/supabase/todas-as-linhas";
 
 export const dynamic = "force-dynamic";
-
-/** Teto de orgs por invocação — a próxima passada pega o resto. */
-const ORG_LIMIT = 50;
 
 async function handle(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
@@ -58,18 +56,27 @@ async function handle(req: NextRequest): Promise<Response> {
 
   const admin = createAdminClient();
 
-  const { data: rows, error } = await admin
-    .from("crm_leads")
-    .select("organization_id")
-    .eq("status", "open");
+  // As organizações vêm da PRÓPRIA tabela de organizações, paginada.
+  //
+  // Antes a lista saía de `crm_leads where status = 'open'` sem paginar: o
+  // PostgREST corta em 1000 linhas sem avisar, e com 9.241 leads abertos em 14
+  // clínicas (medido em 2026-12-06) as primeiras 1000 linhas cobriam só 3 — o
+  // radar de "esfriando" rodava para ~3 clínicas aleatórias por passada e as
+  // outras ficavam sem estado novo. Org sem lead aberto custa uma leitura vazia.
+  const { data: rows, error } = await todasAsLinhas<{ id: string }>((de, ate) =>
+    admin
+      .from("organizations")
+      .select("id")
+      .eq("status", "active")
+      .order("id", { ascending: true })
+      .range(de, ate),
+  );
   if (error) {
     logger.error("[risk-watcher] query failed", { error: error.message, requestId });
     return fail("internal_error", "Failed to list organizations.", 500, { requestId });
   }
 
-  const orgs = [
-    ...new Set(((rows ?? []) as Array<{ organization_id: string }>).map((r) => r.organization_id)),
-  ].slice(0, ORG_LIMIT);
+  const orgs = rows.map((r) => r.id);
 
   let travessias = 0;
   let esfriaram = 0;
