@@ -13,6 +13,9 @@ import {
   valorDaPosicaoCents,
   type AjusteEstoqueInput,
   type EntradaEstoqueInput,
+  type FichaDoServico,
+  type FichaTecnicaInput,
+  type ItemDaFicha,
   type LoteComSaldo,
   type MovimentoEstoque,
   type PosicaoProduto,
@@ -37,6 +40,9 @@ export const MENSAGENS_ESTOQUE: Record<string, string> = {
   estoque_estorno_nao_permitido: "Este movimento não pode ser estornado por aqui.",
   estoque_ja_estornado: "Este movimento já foi estornado.",
   estoque_idempotency_key_obrigatoria: "Requisição sem chave de idempotência.",
+  estoque_ficha_invalida: "Ficha técnica inválida.",
+  estoque_ficha_produto_invalido: "Use só produtos ativos marcados como insumo.",
+  estoque_servico_nao_encontrado: "Serviço não encontrado.",
   clinica_motivo_obrigatorio: "Escreva o motivo (mínimo 5 caracteres).",
   clinica_sem_permissao: "Seu papel não permite esta ação.",
   clinica_modulo_inativo: "Módulo não contratado.",
@@ -236,3 +242,67 @@ export const ajustarEstoque = (sb: SupabaseClient, orgId: string, input: AjusteE
 
 export const estornarMovimento = (sb: SupabaseClient, orgId: string, movimentoId: string, motivo: string) =>
   rpc<ResultadoMovimento>(sb, "fn_estoque_estornar", { p_org: orgId, p_movimento: movimentoId, p_motivo: motivo });
+
+// ---------------------------------------------------------------------------
+// Ficha técnica (Fase 4b)
+// ---------------------------------------------------------------------------
+
+export async function listarFichas(sb: SupabaseClient, orgId: string): Promise<Resultado<FichaDoServico[]>> {
+  const servicos = await todasAsLinhas<{ id: string; name: string; is_active: boolean }>((de, ate) =>
+    sb.from("calendar_event_types").select("id, name, is_active").eq("organization_id", orgId).order("id").range(de, ate),
+  );
+  if (servicos.error) return { ok: false, error: servicos.error };
+
+  // O embed de FK para um registro vem tipado como lista pelo supabase-js sem
+  // tipos gerados; na prática é objeto (FK de muitos-para-um).
+  type LinhaFicha = {
+    event_type_id: string;
+    produto_id: string;
+    quantidade: number;
+    posicao: number;
+    clinica_produtos: { nome: string; unidade: string } | null;
+  };
+  const itens = await todasAsLinhas<LinhaFicha>(
+    (de, ate) =>
+      sb
+        .from("estoque_fichas_tecnicas")
+        .select("event_type_id, produto_id, quantidade, posicao, clinica_produtos(nome, unidade)")
+        .eq("organization_id", orgId)
+        .order("id")
+        .range(de, ate) as unknown as PromiseLike<{ data: LinhaFicha[] | null; error: { message: string } | null }>,
+  );
+  if (itens.error) return { ok: false, error: itens.error };
+
+  const porServico = new Map<string, Array<ItemDaFicha & { posicao: number }>>();
+  for (const i of itens.data) {
+    const lista = porServico.get(i.event_type_id) ?? [];
+    lista.push({
+      produto_id: i.produto_id,
+      nome: i.clinica_produtos?.nome ?? "—",
+      unidade: i.clinica_produtos?.unidade ?? "un",
+      quantidade: Number(i.quantidade),
+      posicao: i.posicao,
+    });
+    porServico.set(i.event_type_id, lista);
+  }
+
+  const data = servicos.data
+    .map((s): FichaDoServico => ({
+      event_type_id: s.id,
+      servico_nome: s.name,
+      ativo: s.is_active,
+      itens: (porServico.get(s.id) ?? []).sort((a, b) => a.posicao - b.posicao).map(({ posicao: _p, ...item }) => item),
+    }))
+    .sort((a, b) => Number(b.ativo) - Number(a.ativo) || a.servico_nome.localeCompare(b.servico_nome, "pt-BR"));
+  return { ok: true, data };
+}
+
+export const salvarFicha = (sb: SupabaseClient, orgId: string, servicoId: string, input: FichaTecnicaInput) =>
+  rpc<number>(sb, "fn_estoque_salvar_ficha", { p_org: orgId, p_event_type: servicoId, p_itens: input.itens });
+
+export {
+  ESTOQUE_SESSAO_INSUMOS_KEY,
+  ESTOQUE_VENDA_BAIXA_KEY,
+  estoqueSessaoInsumosHandler,
+  estoqueVendaBaixaHandler,
+} from "./baixas.handler";

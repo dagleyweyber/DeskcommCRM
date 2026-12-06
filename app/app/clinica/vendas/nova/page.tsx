@@ -18,7 +18,8 @@ export default async function NovaVendaPage({ searchParams }: { searchParams: Pr
   const user = await requireAuth();
   const org = await resolveActiveOrg(user);
   if (!org) redirect("/app");
-  if (!temModulo(await modulosAtivosDaOrg(org.orgId), "clinica_pacotes")) notFound();
+  const modulos = await modulosAtivosDaOrg(org.orgId);
+  if (!temModulo(modulos, "clinica_pacotes")) notFound();
   if (!user.is_platform_admin && !can({ role: org.role }, "venda.criar")) redirect("/app/clinica/vendas");
 
   // Mesmo papel efetivo do banco (fn_clinica_exigir_acesso): admin da plataforma conta como dono.
@@ -27,7 +28,7 @@ export default async function NovaVendaPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 p-4 md:p-6">
-      <NovaVendaClient papel={papel} contatoInicial={contatoInicial} />
+      <NovaVendaClient papel={papel} contatoInicial={contatoInicial} temEstoque={temModulo(modulos, "clinica_estoque")} />
     </div>
   );
 }

@@ -15,9 +15,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { usePacoteModelos, useProdutos } from "@/hooks/clinica/useCatalogo";
+import { usePosicaoEstoque } from "@/hooks/clinica/useEstoque";
 import { useContextoNovaVenda, useCriarVenda } from "@/hooks/clinica/useVendas";
 import { apiClient } from "@/lib/api/client";
 import { totalDoPacoteCents } from "@/lib/clinica/catalogo";
+import { avisoDeSaldo } from "@/lib/clinica/estoque";
 import {
   FORMAS_PAGAMENTO,
   FORMAS_PARCELAVEIS,
@@ -42,9 +44,11 @@ export type PapelVenda = "agent" | "manager" | "admin";
 interface Props {
   papel: PapelVenda;
   contatoInicial: string | null;
+  /** Org com o módulo de estoque: a venda avisa quando o produto não tem saldo (R-EST-02, permitir com alerta). */
+  temEstoque: boolean;
 }
 
-export function NovaVendaClient({ papel, contatoInicial }: Props) {
+export function NovaVendaClient({ papel, contatoInicial, temEstoque }: Props) {
   const [contatoId, setContatoId] = useState<string | null>(contatoInicial);
   return (
     <div className="flex max-w-3xl flex-col gap-4">
@@ -56,7 +60,7 @@ export function NovaVendaClient({ papel, contatoInicial }: Props) {
       </Link>
       <h1 className="text-2xl font-semibold tracking-tight">Nova venda</h1>
       {contatoId ? (
-        <Carrinho key={contatoId} papel={papel} contatoId={contatoId} trocarContato={() => setContatoId(null)} />
+        <Carrinho key={contatoId} papel={papel} contatoId={contatoId} temEstoque={temEstoque} trocarContato={() => setContatoId(null)} />
       ) : (
         <EscolherContato aoEscolher={setContatoId} />
       )}
@@ -174,10 +178,12 @@ function mascaraCpf(valor: string): string {
 function Carrinho({
   papel,
   contatoId,
+  temEstoque,
   trocarContato,
 }: {
   papel: PapelVenda;
   contatoId: string;
+  temEstoque: boolean;
   trocarContato: () => void;
 }) {
   const router = useRouter();
@@ -185,6 +191,11 @@ function Carrinho({
   const modelos = usePacoteModelos();
   const produtos = useProdutos();
   const criar = useCriarVenda();
+  const estoque = usePosicaoEstoque(temEstoque);
+  const saldoDoProduto = useMemo(
+    () => new Map((estoque.data ?? []).map((p) => [p.produto_id, p.quantidade] as const)),
+    [estoque.data],
+  );
 
   // Uma chave por tela: reenviar (clique duplo, rede instável) devolve a MESMA venda.
   const [idempotencyKey] = useState(novaChave);
@@ -356,6 +367,11 @@ function Carrinho({
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{item?.nome ?? "Item indisponível"}</p>
                       <p className="truncate text-xs text-muted-foreground">{item?.detalhe}</p>
+                      {l.tipo === "produto" && avisoDeSaldo(saldoDoProduto.get(l.ref_id), l.quantidade) && (
+                        <p role="status" className="text-xs text-warning-fg" data-testid="aviso-sem-estoque">
+                          {avisoDeSaldo(saldoDoProduto.get(l.ref_id), l.quantidade)}
+                        </p>
+                      )}
                     </div>
                     <Label htmlFor={`qtd-${l.chave}`} className="sr-only">
                       Quantidade de {item?.nome}

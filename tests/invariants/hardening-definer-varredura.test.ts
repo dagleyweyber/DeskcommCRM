@@ -167,6 +167,12 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "movimento oposto, uma vez só (índice único). Migration 0240.",
   },
   {
+    fn: "fn_estoque_salvar_ficha(uuid,uuid,jsonb)",
+    razao:
+      "PUT /api/v1/clinica/estoque/fichas/[servico] com a sessão do usuário. Gerente+ com o módulo clinica_estoque; " +
+      "só serviço e insumo da própria org. Migration 0241.",
+  },
+  {
     fn: "fn_clinica_sessao_registrar(uuid,jsonb)",
     razao:
       "POST /api/v1/clinica/sessoes com a sessão do usuário. clinica_sessoes e o livro-razão não têm " +

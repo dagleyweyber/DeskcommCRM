@@ -39,6 +39,7 @@ export const ACOES_CLINICA = {
   "estoque.ajustar": "manager",
   "estoque.inventario": "manager",
   "estoque.compra": "manager",
+  "estoque.ficha_tecnica": "manager",
   "catalogo.editar": "manager",
   // Rascunho do modelo de contrato. Publicar (o texto que vale para o cliente) é só do dono.
   "contrato_modelo.editar": "manager",
