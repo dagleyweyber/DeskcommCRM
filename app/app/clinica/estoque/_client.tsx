@@ -16,13 +16,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { useAcaoEstoque, useMovimentosEstoque, usePosicaoEstoque } from "@/hooks/clinica/useEstoque";
+import { useAcaoEstoque, useFichasTecnicas, useMovimentosEstoque, usePosicaoEstoque, useSalvarFicha } from "@/hooks/clinica/useEstoque";
 import { ROTULO_UNIDADE, type Unidade } from "@/lib/clinica/catalogo";
 import {
   ROTULO_MOVIMENTO_ESTOQUE,
+  ROTULO_REFERENCIA,
   TIPOS_ESTORNAVEIS,
   formatarQuantidade,
   loteVencendo,
+  type FichaDoServico,
   type MovimentoEstoque,
   type PosicaoProduto,
 } from "@/lib/clinica/estoque";
@@ -32,6 +34,7 @@ import { randomId } from "@/lib/random-id";
 interface Pode {
   receber: boolean;
   ajustar: boolean;
+  ficha: boolean;
   catalogo: boolean;
 }
 
@@ -103,6 +106,7 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
         <TabsList>
           <TabsTrigger value="posicao">Posição</TabsTrigger>
           <TabsTrigger value="movimentos">Movimentos</TabsTrigger>
+          <TabsTrigger value="fichas">Ficha técnica</TabsTrigger>
         </TabsList>
 
         <TabsContent value="posicao" className="mt-3">
@@ -138,6 +142,9 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
             podeEstornar={pode.ajustar}
             aoEstornar={(m) => setDialogo({ tipo: "estorno", movimento: m })}
           />
+        </TabsContent>
+        <TabsContent value="fichas" className="mt-3">
+          <FichasTecnicas posicao={posicao ?? []} podeEditar={pode.ficha} />
         </TabsContent>
       </Tabs>
 
@@ -297,6 +304,9 @@ function Movimentos({
                     </span>{" "}
                     {m.produto_nome}
                     {m.lote_codigo && <span className="text-muted-foreground"> · lote {m.lote_codigo}</span>}
+                    {m.referencia_tipo && ROTULO_REFERENCIA[m.referencia_tipo] && (
+                      <span className="text-muted-foreground"> · automático ({ROTULO_REFERENCIA[m.referencia_tipo]})</span>
+                    )}
                     {m.estornado && (
                       <Badge variant="outline" className="ml-2">
                         Estornado
@@ -625,6 +635,160 @@ function DialogoEstorno({ movimento, aoFechar }: { movimento: MovimentoEstoque; 
           </Button>
           <Button onClick={salvar} disabled={motivo.trim().length < 5 || acao.isPending}>
             {acao.isPending ? "Salvando…" : "Estornar"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Ficha técnica (Fase 4b): o que cada sessão do serviço consome
+// ---------------------------------------------------------------------------
+
+function FichasTecnicas({ posicao, podeEditar }: { posicao: PosicaoProduto[]; podeEditar: boolean }) {
+  const q = useFichasTecnicas();
+  const [editando, setEditando] = useState<FichaDoServico | null>(null);
+  const insumos = posicao.filter((p) => p.insumo);
+
+  if (q.isLoading) return <Skeleton className="h-40 w-full" />;
+  if (q.isError) return <Card className="p-6 text-center text-sm text-error-fg">Erro ao carregar as fichas técnicas.</Card>;
+  const fichas = q.data ?? [];
+
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground">
+        Quando a sessão de um serviço é confirmada, os insumos da ficha saem do estoque sozinhos (do lote que vence primeiro). Se a sessão
+        for estornada, eles voltam. Mudar a ficha vale para as próximas sessões.
+      </p>
+      {fichas.length === 0 ? (
+        <Card className="p-8 text-center text-sm text-muted-foreground">Nenhum serviço cadastrado na Agenda.</Card>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {fichas.map((f) => (
+            <Card key={f.event_type_id} data-testid="ficha-servico">
+              <CardHeader className="flex flex-row items-start justify-between gap-2 space-y-0">
+                <div>
+                  <CardTitle className="text-base">{f.servico_nome}</CardTitle>
+                  {!f.ativo && <p className="text-xs text-muted-foreground">Serviço inativo na Agenda</p>}
+                </div>
+                {podeEditar && (
+                  <Button size="sm" variant="outline" onClick={() => setEditando(f)}>
+                    Editar
+                  </Button>
+                )}
+              </CardHeader>
+              <CardContent>
+                {f.itens.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">Sem insumos: a sessão não baixa estoque.</p>
+                ) : (
+                  <ul className="space-y-1 text-sm">
+                    {f.itens.map((i) => (
+                      <li key={i.produto_id} className="flex justify-between gap-2">
+                        <span>{i.nome}</span>
+                        <span className="tabular-nums text-muted-foreground">
+                          {formatarQuantidade(i.quantidade)} {unidade(i.unidade)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </CardContent>
+            </Card>
+          ))}
+        </div>
+      )}
+      {editando && <DialogoFicha ficha={editando} insumos={insumos} aoFechar={() => setEditando(null)} />}
+    </div>
+  );
+}
+
+function DialogoFicha({ ficha, insumos, aoFechar }: { ficha: FichaDoServico; insumos: PosicaoProduto[]; aoFechar: () => void }) {
+  const salvar = useSalvarFicha();
+  const [linhas, setLinhas] = useState(() => ficha.itens.map((i) => ({ produto_id: i.produto_id, quantidade: String(i.quantidade).replace(".", ",") })));
+  const [erro, setErro] = useState<string | null>(null);
+
+  const usados = new Set(linhas.map((l) => l.produto_id));
+  const livres = insumos.filter((p) => !usados.has(p.produto_id));
+  const quantidades = linhas.map((l) => quantidadeValida(l.quantidade));
+  const valido = linhas.every((l, i) => !!l.produto_id && quantidades[i] !== null && (quantidades[i] ?? 0) > 0);
+
+  function gravar() {
+    setErro(null);
+    salvar.mutate(
+      { servicoId: ficha.event_type_id, dados: { itens: linhas.map((l, i) => ({ produto_id: l.produto_id, quantidade: quantidades[i] ?? 0 })) } },
+      {
+        onSuccess: () => {
+          toast.success("Ficha técnica salva");
+          aoFechar();
+        },
+        onError: (e) => setErro(e instanceof Error ? e.message : "Não foi possível salvar."),
+      },
+    );
+  }
+
+  return (
+    <Dialog open onOpenChange={(aberto) => !aberto && aoFechar()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Ficha técnica — {ficha.servico_nome}</DialogTitle>
+          <DialogDescription>Quanto de cada insumo uma sessão deste serviço consome.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          {insumos.length === 0 && (
+            <p className="text-sm text-muted-foreground">Nenhum produto marcado como insumo no catálogo da clínica.</p>
+          )}
+          {linhas.map((l, i) => {
+            const produto = insumos.find((p) => p.produto_id === l.produto_id);
+            return (
+              <div key={i} className="flex flex-wrap items-end gap-2">
+                <div className="min-w-48 flex-1 space-y-1">
+                  <Label htmlFor={`ficha-produto-${i}`}>Insumo</Label>
+                  <Select
+                    value={l.produto_id}
+                    onValueChange={(v) => setLinhas((ls) => ls.map((x, j) => (j === i ? { ...x, produto_id: v } : x)))}
+                  >
+                    <SelectTrigger id={`ficha-produto-${i}`}>
+                      <SelectValue placeholder="Escolha o insumo" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[...(produto ? [produto] : []), ...livres].map((p) => (
+                        <SelectItem key={p.produto_id} value={p.produto_id}>
+                          {p.nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor={`ficha-qtd-${i}`}>Por sessão{produto ? ` (${unidade(produto.unidade)})` : ""}</Label>
+                  <Input
+                    id={`ficha-qtd-${i}`}
+                    inputMode="decimal"
+                    className="w-28"
+                    value={l.quantidade}
+                    onChange={(e) => setLinhas((ls) => ls.map((x, j) => (j === i ? { ...x, quantidade: e.target.value } : x)))}
+                  />
+                </div>
+                <Button variant="ghost" size="sm" onClick={() => setLinhas((ls) => ls.filter((_, j) => j !== i))}>
+                  Remover
+                </Button>
+              </div>
+            );
+          })}
+          {livres.length > 0 && (
+            <Button variant="outline" size="sm" onClick={() => setLinhas((ls) => [...ls, { produto_id: "", quantidade: "1" }])}>
+              Adicionar insumo
+            </Button>
+          )}
+          <Erro texto={erro} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={aoFechar}>
+            Voltar
+          </Button>
+          <Button onClick={gravar} disabled={!valido || salvar.isPending}>
+            {salvar.isPending ? "Salvando…" : "Salvar ficha"}
           </Button>
         </DialogFooter>
       </DialogContent>

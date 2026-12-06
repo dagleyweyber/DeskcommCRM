@@ -337,7 +337,7 @@ describe("estoque — isolamento e módulo (ADR-0003)", () => {
 });
 
 describe("ADR-0005 — estoque isolado por regra verificada", () => {
-  it("nenhuma FK de estoque_* aponta para fora de organizations, auth.users, clinica_produtos e o próprio estoque", () => {
+  it("nenhuma FK de estoque_* aponta para fora de organizations, auth.users, o catálogo (produtos e serviços) e o próprio estoque", () => {
     const fora = sql(`
       select coalesce(string_agg(c.conrelid::regclass::text || ' -> ' || c.confrelid::regclass::text, ', '), '')
         from pg_constraint c
@@ -349,7 +349,7 @@ describe("ADR-0005 — estoque isolado por regra verificada", () => {
          and n.nspname = 'public'
          and t.relname like 'estoque\\_%'
          and not (
-           (rn.nspname = 'public' and (r.relname in ('organizations', 'clinica_produtos') or r.relname like 'estoque\\_%'))
+           (rn.nspname = 'public' and (r.relname in ('organizations', 'clinica_produtos', 'calendar_event_types') or r.relname like 'estoque\\_%'))
            or (rn.nspname = 'auth' and r.relname = 'users')
          );
     `);

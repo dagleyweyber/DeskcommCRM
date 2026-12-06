@@ -24,6 +24,7 @@ export default async function EstoquePage() {
         pode={{
           receber: admin || can(ator, "estoque.receber"),
           ajustar: admin || can(ator, "estoque.ajustar"),
+          ficha: admin || can(ator, "estoque.ficha_tecnica"),
           // O cadastro de produtos mora no Catálogo, que hoje é tela do módulo de pacotes.
           catalogo: temModulo(modulos, "clinica_pacotes") && (admin || can(ator, "catalogo.editar")),
         }}

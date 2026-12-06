@@ -65,3 +65,29 @@ Decisões tomadas ao construir a fundação, para quem for estender:
   entrada). Central e transferência (R-EST-06, R-EST-11) esperam a camada de
   rede (ADR-0004); `tipo` e os tipos de movimento de transferência já existem no
   vocabulário para não exigir migration de CHECK depois.
+
+## Adendo — Fase 4b (2026-12-07, migration 0241)
+
+- **FK permitida: `calendar_event_types`.** A ficha técnica liga insumos ao
+  serviço, e o serviço É o `calendar_event_types` da Agenda (ADR-0002 A11: o
+  catálogo de serviços). Entra na lista ao lado de `clinica_produtos`; o
+  invariante de FK foi atualizado. Vendas, contratos e pacotes continuam fora.
+- **Fatos, não chamadas.** A venda publica `clinica_venda.produtos_confirmados`
+  com os itens (constraint trigger **adiado**: a venda nasce antes dos itens) e
+  a sessão publica `clinica_sessao.confirmada` / `clinica_sessao.estornada`. Os
+  handlers `estoque-venda-baixa` e `estoque-sessao-insumos` chamam
+  `fn_estoque_baixar` / `fn_estoque_estornar_referencia` (service role). Só org
+  com `clinica_estoque` recebe esses eventos.
+- **R-EST-01 por evento, não na mesma transação.** A baixa acontece no próximo
+  ciclo do dreno (~1 min). Idempotência por chave derivada do documento
+  (`venda:<item>`, `consumo:<sessão>:<produto>`).
+- **Sem saldo = permite com alerta (R-EST-02).** O alerta é na tela da venda,
+  antes de confirmar; a baixa nunca falha por falta de saldo. FEFO tira dos
+  lotes válidos e o que faltar sai **sem lote** — por isso `venda`, `consumo` e o
+  estorno deles podem não ter lote mesmo em produto que controla lote.
+- **Insumo na CONFIRMAÇÃO da sessão** (spec R-EST-03), não no registro. Estorno
+  de sessão já confirmada devolve; confirmação reprocessada depois do estorno é
+  ignorada pelo handler.
+- **Pendente:** cancelamento de venda confirmada ainda não existe no módulo de
+  vendas; quando existir, publica um fato e o estoque estorna por
+  `referencia_tipo = 'clinica_venda_item'`.

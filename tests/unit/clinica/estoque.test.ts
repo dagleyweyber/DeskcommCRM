@@ -102,8 +102,8 @@ describe("rotas /api/v1/clinica/estoque — travas do módulo (ADR-0003)", () =>
     }
   })(RAIZ);
 
-  it("existem as cinco rotas da fase 4a", () => {
-    expect(rotas).toHaveLength(5);
+  it("existem as sete rotas (4a + ficha técnica da 4b)", () => {
+    expect(rotas).toHaveLength(7);
   });
 
   it.each(rotas.map((r) => [path.relative(RAIZ, r), r]))("%s passa pelo gate com o módulo de estoque", (_nome, arquivo) => {

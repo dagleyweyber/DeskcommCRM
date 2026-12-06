@@ -364,4 +364,5 @@ export type AuditAction =
   // guarda quem pediu e o corpo validado.
   | "estoque.entry_recorded"
   | "estoque.adjusted"
-  | "estoque.reversed";
+  | "estoque.reversed"
+  | "estoque.recipe_saved";

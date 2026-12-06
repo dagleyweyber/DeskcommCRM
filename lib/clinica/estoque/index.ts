@@ -163,3 +163,56 @@ export function loteVencendo(validade: string | null, hoje: Date = new Date(), d
   const limite = new Date(hoje.getTime() + dias * 86_400_000);
   return new Date(`${validade}T00:00:00`) <= limite;
 }
+
+// ---------------------------------------------------------------------------
+// Ficha técnica (Fase 4b): insumos consumidos por sessão de cada serviço
+// ---------------------------------------------------------------------------
+
+export const fichaTecnicaSchema = z
+  .object({
+    itens: z
+      .array(
+        z
+          .object({
+            produto_id: z.uuid(),
+            quantidade: quantidade.refine((n) => n > 0 && n <= 100_000, "Informe uma quantidade maior que zero."),
+          })
+          .strict(),
+      )
+      .max(50)
+      .refine((itens) => new Set(itens.map((i) => i.produto_id)).size === itens.length, "Cada insumo aparece uma vez só."),
+  })
+  .strict();
+export type FichaTecnicaInput = z.infer<typeof fichaTecnicaSchema>;
+
+export interface ItemDaFicha {
+  produto_id: string;
+  nome: string;
+  unidade: string;
+  quantidade: number;
+}
+
+export interface FichaDoServico {
+  event_type_id: string;
+  servico_nome: string;
+  ativo: boolean;
+  itens: ItemDaFicha[];
+}
+
+/** Documento de origem de uma saída automática, para a tela. */
+export const ROTULO_REFERENCIA: Record<string, string> = {
+  clinica_venda_item: "Venda",
+  clinica_sessao: "Sessão",
+};
+
+/**
+ * Venda sem saldo segue com alerta (R-EST-02, decisão do dono do produto): o
+ * alerta é dado ANTES de confirmar, na tela da venda. Devolve o texto do aviso
+ * ou null quando há saldo suficiente.
+ */
+export function avisoDeSaldo(saldoAtual: number | undefined, quantidadeVendida: number): string | null {
+  if (saldoAtual === undefined) return null;
+  if (saldoAtual >= quantidadeVendida) return null;
+  if (saldoAtual <= 0) return `Sem estoque (saldo ${formatarQuantidade(saldoAtual)}). A venda passa e o estoque fica negativo.`;
+  return `Só ${formatarQuantidade(saldoAtual)} em estoque. A venda passa e o estoque fica negativo.`;
+}
