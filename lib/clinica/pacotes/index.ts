@@ -144,6 +144,16 @@ export interface EventoDoPacote {
 export interface PacoteDetalhe extends PacoteDoCliente {
   movimentos: MovimentoDoPacote[];
   eventos: EventoDoPacote[];
+  /** Avisos automáticos ao cliente (Fase 3c). */
+  avisos: AvisoDoPacote[];
+}
+
+export interface AvisoDoPacote {
+  id: string;
+  tipo: "vencendo" | "saldo_parado";
+  status: "enviando" | "enviado" | "falhou" | "pulado";
+  motivo: string | null;
+  created_at: string;
 }
 
 // ===========================================================================
@@ -242,4 +252,97 @@ export function textoPedidoConfirmacao(d: {
     "",
     "Responda *SIM* para confirmar ou *NÃO* se não reconhece.",
   ].join("\n");
+}
+
+// ---------------------------------------------------------------------------
+// Avisos ao cliente (Fase 3c — spec §6.4, migration 0239)
+// ---------------------------------------------------------------------------
+
+export const TIPOS_AVISO_PACOTE = ["vencendo", "saldo_parado"] as const;
+export type TipoAvisoPacote = (typeof TIPOS_AVISO_PACOTE)[number];
+
+export const STATUS_AVISO_PACOTE = ["enviando", "enviado", "falhou", "pulado"] as const;
+export type StatusAvisoPacote = (typeof STATUS_AVISO_PACOTE)[number];
+
+export const ROTULO_AVISO_PACOTE: Record<TipoAvisoPacote, string> = {
+  vencendo: "Aviso de vencimento",
+  saldo_parado: "Convite para agendar (saldo parado)",
+};
+
+export const ROTULO_STATUS_AVISO: Record<StatusAvisoPacote, string> = {
+  enviando: "Enviando",
+  enviado: "Enviado",
+  falhou: "Falhou",
+  pulado: "Não enviado",
+};
+
+/** Por que um aviso não saiu — dito em português para a equipe. */
+export const MOTIVO_AVISO_PULADO: Record<string, string> = {
+  mesmo_numero: "o telefone do cliente é o número da clínica",
+  modelo_nao_aprovado: "o modelo da mensagem não está aprovado na Meta para este número",
+  canal_desconectado: "o número da clínica está desconectado",
+  canal_invalido: "o número configurado para os avisos não existe mais",
+};
+
+/** Modelos da Meta (só para número da API oficial; pelo WhatsApp por QR sai o texto). */
+export const TEMPLATE_PACOTE_VENCENDO = { nome: "clinica_pacote_vencendo", idioma: "pt_BR" } as const;
+export const TEMPLATE_PACOTE_SALDO_PARADO = { nome: "clinica_pacote_saldo_parado", idioma: "pt_BR" } as const;
+
+export interface DadosDoAviso {
+  nome: string;
+  pacote: string;
+  clinica: string;
+  /** "03/03/2027". */
+  vence_em: string;
+  saldo: number;
+  /** "Laser (8), Crio (2)". */
+  servicos: string;
+}
+
+const primeiroNome = (nome: string) => nome.trim().split(/\s+/)[0] || "tudo bem";
+const sessoes = (n: number) => (n === 1 ? "1 sessão" : `${n} sessões`);
+
+export function textoAvisoVencendo(d: DadosDoAviso): string {
+  return [
+    `Olá, ${primeiroNome(d.nome)}! Seu pacote *${d.pacote}* na ${d.clinica} vence em *${d.vence_em}*.`,
+    `Você ainda tem ${sessoes(d.saldo)}: ${d.servicos}.`,
+    "",
+    "Quer agendar? É só responder esta mensagem.",
+  ].join("\n");
+}
+
+export function textoAvisoSaldoParado(d: DadosDoAviso): string {
+  return [
+    `Olá, ${primeiroNome(d.nome)}! Você ainda tem ${sessoes(d.saldo)} do pacote *${d.pacote}* na ${d.clinica}: ${d.servicos}.`,
+    `O pacote vale até ${d.vence_em}.`,
+    "",
+    "Que tal agendar a próxima? É só responder esta mensagem.",
+  ].join("\n");
+}
+
+/**
+ * Variáveis dos modelos da Meta — na ORDEM em que o modelo as declara.
+ * vencendo:      {{1}} nome, {{2}} pacote, {{3}} clínica, {{4}} vence em, {{5}} sessões restantes
+ * saldo_parado:  {{1}} nome, {{2}} sessões restantes, {{3}} pacote, {{4}} clínica, {{5}} vence em
+ */
+export function variaveisDoModelo(tipo: TipoAvisoPacote, d: DadosDoAviso): Record<string, string> {
+  return tipo === "vencendo"
+    ? { "1": primeiroNome(d.nome), "2": d.pacote, "3": d.clinica, "4": d.vence_em, "5": String(d.saldo) }
+    : { "1": primeiroNome(d.nome), "2": String(d.saldo), "3": d.pacote, "4": d.clinica, "5": d.vence_em };
+}
+
+/** Janela de envio: segunda a sábado, das 9h às 19h no fuso da clínica (regra anti-banimento). */
+export const HORARIO_AVISOS = { inicio: 9, fim: 19 } as const;
+
+export function dentroDoHorarioDeAvisos(agora: Date, fuso: string): boolean {
+  const partes = new Intl.DateTimeFormat("en-US", {
+    timeZone: fuso,
+    weekday: "short",
+    hour: "numeric",
+    hour12: false,
+  }).formatToParts(agora);
+  const dia = partes.find((p) => p.type === "weekday")?.value;
+  const hora = Number(partes.find((p) => p.type === "hour")?.value);
+  if (dia === "Sun") return false;
+  return hora >= HORARIO_AVISOS.inicio && hora < HORARIO_AVISOS.fim;
 }

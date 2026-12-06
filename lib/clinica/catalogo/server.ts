@@ -25,7 +25,7 @@ type Resultado<T> = { ok: true; data: T } | { ok: false; error: { code?: string;
 // ---------------------------------------------------------------------------
 
 const COLUNAS_CONFIG =
-  "desconto_max_pct_atendente, desconto_max_pct_gerente, validade_pacote_dias_padrao, inativo_apos_dias, noshow_consome_sessao, contrato_link_validade_horas";
+  "desconto_max_pct_atendente, desconto_max_pct_gerente, validade_pacote_dias_padrao, inativo_apos_dias, noshow_consome_sessao, contrato_link_validade_horas, avisos_cliente_ativos, saldo_parado_dias, avisos_canal_id, aviso_vencimento_dias";
 
 export async function lerConfig(sb: SupabaseClient, orgId: string): Promise<Resultado<ConfigClinica>> {
   const { data, error } = await sb

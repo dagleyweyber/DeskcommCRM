@@ -25,7 +25,14 @@ import { Textarea } from "@/components/ui/textarea";
 import { ListaDeSessoes } from "@/components/clinica/ListaDeSessoes";
 import { RegistrarSessao } from "@/components/clinica/RegistrarSessao";
 import { useAcaoPacote, usePacote, useSessoes } from "@/hooks/clinica/usePacotes";
-import { ROTULO_EVENTO_PACOTE, ROTULO_MOVIMENTO, type PacoteDetalhe } from "@/lib/clinica/pacotes";
+import {
+  MOTIVO_AVISO_PULADO,
+  ROTULO_AVISO_PACOTE,
+  ROTULO_EVENTO_PACOTE,
+  ROTULO_MOVIMENTO,
+  ROTULO_STATUS_AVISO,
+  type PacoteDetalhe,
+} from "@/lib/clinica/pacotes";
 import { formatCentsBRL } from "@/lib/money";
 
 const dataHora = (iso: string) => format(new Date(iso), "dd/MM/yyyy HH:mm", { locale: ptBR });
@@ -149,6 +156,11 @@ function Historico({ pacote }: { pacote: PacoteDetalhe }) {
     ...pacote.eventos
       .filter((e) => e.tipo !== "ajustado")
       .map((e) => ({ quando: e.ocorrido_em, texto: ROTULO_EVENTO_PACOTE[e.tipo], motivo: e.motivo })),
+    ...pacote.avisos.map((a) => ({
+      quando: a.created_at,
+      texto: `${ROTULO_AVISO_PACOTE[a.tipo]}: ${ROTULO_STATUS_AVISO[a.status].toLowerCase()}`,
+      motivo: a.motivo ? (MOTIVO_AVISO_PULADO[a.motivo] ?? a.motivo) : null,
+    })),
   ].sort((a, b) => b.quando.localeCompare(a.quando));
 
   if (linhas.length === 0) return <p className="text-sm text-muted-foreground">Sem movimentos.</p>;

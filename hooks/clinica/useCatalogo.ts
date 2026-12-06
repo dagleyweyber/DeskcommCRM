@@ -24,6 +24,25 @@ export function useConfigClinica() {
   });
 }
 
+/** Número da clínica para os avisos automáticos do pacote, com o que impede cada um. */
+export interface CanalDeAviso {
+  id: string;
+  nome: string;
+  conectado: boolean;
+  exige_modelo: boolean;
+  bloqueio_vencendo: string | null;
+  bloqueio_saldo_parado: string | null;
+}
+
+export function useCanaisDeAviso(habilitado: boolean) {
+  return useQuery({
+    queryKey: ["clinica", "configuracoes", "canais"],
+    queryFn: () =>
+      apiClient.get<{ data: CanalDeAviso[] }>("/api/v1/clinica/configuracoes/canais").then((r) => r.data),
+    enabled: habilitado,
+  });
+}
+
 export function useSalvarConfigClinica() {
   const qc = useQueryClient();
   return useMutation({

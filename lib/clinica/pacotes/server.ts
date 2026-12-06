@@ -11,6 +11,7 @@ import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 import {
   situacaoDoPacote,
+  type AvisoDoPacote,
   type EventoDoPacote,
   type MovimentoDoPacote,
   type PacoteDetalhe,
@@ -96,7 +97,7 @@ export async function lerPacote(sb: SupabaseClient, orgId: string, id: string): 
   if (!data) return { ok: true, data: null };
   const linha = data as unknown as LinhaPacote;
 
-  const [saldos, movs, evs] = await Promise.all([
+  const [saldos, movs, evs, avs] = await Promise.all([
     saldosDe(sb, orgId, [id]),
     sb
       .from("clinica_pacote_movimentos")
@@ -112,10 +113,18 @@ export async function lerPacote(sb: SupabaseClient, orgId: string, id: string): 
       .eq("pacote_id", id)
       .order("ocorrido_em", { ascending: false })
       .limit(200),
+    sb
+      .from("clinica_pacote_avisos")
+      .select("id, tipo, status, motivo, created_at")
+      .eq("organization_id", orgId)
+      .eq("pacote_id", id)
+      .order("created_at", { ascending: false })
+      .limit(100),
   ]);
   if (!saldos.ok) return saldos;
   if (movs.error) return { ok: false, error: movs.error };
   if (evs.error) return { ok: false, error: evs.error };
+  if (avs.error) return { ok: false, error: avs.error };
 
   return {
     ok: true,
@@ -123,6 +132,7 @@ export async function lerPacote(sb: SupabaseClient, orgId: string, id: string): 
       ...montar(linha, saldos.data.get(id) ?? []),
       movimentos: (movs.data ?? []) as MovimentoDoPacote[],
       eventos: (evs.data ?? []) as EventoDoPacote[],
+      avisos: (avs.data ?? []) as AvisoDoPacote[],
     },
   };
 }
@@ -176,3 +186,5 @@ export {
   registrarSessao,
 } from "./sessoes";
 export { CLINICA_SESSAO_AGENDA_KEY, clinicaSessaoAgendaHandler } from "./agenda.handler";
+
+export { passadaDeVencimento, type ResultadoDaPassada } from "./avisos";

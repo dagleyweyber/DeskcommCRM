@@ -61,6 +61,7 @@ CRONS="
 * * * * *|60|api/v1/cron/template-automations-dispatch
 */30 * * * *|60|api/v1/cron/contact-phones
 17 * * * *|60|api/v1/cron/contact-proposals-watcher
+7 * * * *|110|api/v1/cron/clinica-pacotes
 0 12 * * *|60|api/v1/cron/lgpd-sla-watcher
 30 3 * * *|120|api/v1/cron/kb-conversations-batch
 15 4 * * *|60|api/v1/cron/sync-model-catalog
