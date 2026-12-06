@@ -41,6 +41,7 @@ import {
   UserCircle,
   Users,
   UsersThree,
+  Warehouse,
   WebhooksLogo,
 } from "@/lib/ui/icons";
 
@@ -240,6 +241,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "clinica",
     sidebar: true,
     module: "clinica_pacotes",
+  },
+  {
+    href: "/app/clinica/estoque",
+    label: "Estoque",
+    description: "Saldo de produtos e insumos, custo médio, lotes e validade; entradas, ajustes e perdas com motivo.",
+    icon: Warehouse,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_estoque",
   },
 
   // ---- CRM — o funil ----

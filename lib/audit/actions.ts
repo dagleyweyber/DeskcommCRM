@@ -359,4 +359,9 @@ export type AuditAction =
   | "clinica_sessao.registered"
   | "clinica_sessao.confirmed_in_person"
   | "clinica_sessao.override_confirmed"
-  | "clinica_sessao.reversed";
+  | "clinica_sessao.reversed"
+  // Estoque (migration 0240): o movimento em si fica no livro-razão; o audit
+  // guarda quem pediu e o corpo validado.
+  | "estoque.entry_recorded"
+  | "estoque.adjusted"
+  | "estoque.reversed";

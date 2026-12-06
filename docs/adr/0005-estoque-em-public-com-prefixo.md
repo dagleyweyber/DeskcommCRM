@@ -37,3 +37,31 @@ separado no futuro. Neste CRM:
 - Mesma RLS, mesmos helpers, mesmas varreduras de segurança. Zero passo manual para quem instala.
 - Para extrair no futuro: as tabelas `estoque_*` já não dependem de nada fora delas e o código
   já só conversa pela interface. Mover para outro banco é trabalho mecânico.
+
+## Adendo — Fase 4a (2026-12-06, migration 0240)
+
+Decisões tomadas ao construir a fundação, para quem for estender:
+
+- **Posição é projeção, não view.** O saldo continua sendo a soma do livro-razão
+  (`estoque_movimentos`), mas o **custo médio ponderado** (R-EST-08) depende da
+  *ordem* das entradas — não é soma. Por isso `estoque_posicoes` guarda
+  quantidade + custo médio por (depósito, produto), atualizada pelo trigger
+  `BEFORE INSERT` do movimento **na mesma transação**, sob `FOR UPDATE` da linha.
+  Escrita direta é recusada até para o service role (guarda por
+  `pg_trigger_depth()`). `fn_estoque_conferir_posicoes` compara posição × soma
+  do livro-razão; o invariante exige vazio.
+- **Saldo negativo é permitido na posição.** Decisão do dono do produto para a
+  Fase 4b: venda de produto sem saldo segue **com alerta** (R-EST-02, modo
+  `allow_negative_stock`). Ajuste/perda manuais, ao contrário, não deixam produto
+  nem lote abaixo de zero. Quando a base está negativa, a entrada seguinte
+  reinicia a média no custo dela.
+- **Saída carimba o custo médio do momento** em `custo_unitario_cents` — base do
+  custo da mercadoria vendida/consumida, sem recalcular depois.
+- **R-EST-01 ("mesma transação da venda") vira evento idempotente** na Fase 4b:
+  pela regra 3 deste ADR, vendas não chama o estoque direto. O handler do
+  `event_log` grava o movimento com `referencia_tipo`/`referencia_id` e
+  `idempotency_key` derivada do documento — reprocessar não baixa duas vezes.
+- **Um depósito por org nesta fase** ("Estoque da clínica", criado na primeira
+  entrada). Central e transferência (R-EST-06, R-EST-11) esperam a camada de
+  rede (ADR-0004); `tipo` e os tipos de movimento de transferência já existem no
+  vocabulário para não exigir migration de CHECK depois.
