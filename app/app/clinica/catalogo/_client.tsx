@@ -27,6 +27,7 @@ import { useEventTypes } from "@/hooks/agenda/useEventTypes";
 import {
   useArquivarPacoteModelo,
   useAtualizarProduto,
+  useCanaisDeAviso,
   useConfigClinica,
   useCriarProduto,
   usePacoteModelos,
@@ -608,6 +609,125 @@ function EditorDeProduto({ produto, onClose }: { produto: Produto | null; onClos
 }
 
 // ---------------------------------------------------------------------------
+// Avisos automáticos ao cliente (Fase 3c)
+// ---------------------------------------------------------------------------
+
+const DIAS_DE_AVISO_OPCOES = [60, 30, 15, 7, 3] as const;
+
+/**
+ * Liga os avisos de "pacote vencendo" e "saldo parado" e escolhe por qual
+ * número da clínica eles saem. Desligado por padrão: mensagem automática a
+ * cliente real só depois de alguém decidir aqui.
+ */
+function AvisosAoCliente({
+  cfg,
+  campo,
+  podeConfigurar,
+}: {
+  cfg: ConfigClinica;
+  campo: <K extends keyof ConfigClinica>(k: K, v: ConfigClinica[K]) => void;
+  podeConfigurar: boolean;
+}) {
+  const canais = useCanaisDeAviso(podeConfigurar);
+  const escolhido = canais.data?.find((c) => c.id === cfg.avisos_canal_id) ?? null;
+  const alertas = escolhido
+    ? [escolhido.bloqueio_vencendo, escolhido.bloqueio_saldo_parado].filter((b): b is string => Boolean(b))
+    : [];
+
+  function alternarDia(d: number) {
+    const atual = new Set(cfg.aviso_vencimento_dias);
+    if (atual.has(d)) atual.delete(d);
+    else if (atual.size < 3) atual.add(d);
+    campo("aviso_vencimento_dias", [...atual].sort((a, b) => b - a));
+  }
+
+  return (
+    <fieldset className="space-y-4 rounded-md border p-4" disabled={!podeConfigurar}>
+      <legend className="px-1 text-sm font-medium">Avisos automáticos ao cliente</legend>
+      <div className="flex items-start justify-between gap-4">
+        <div className="space-y-1">
+          <Label htmlFor="avisos-ativos">Avisar o cliente pelo WhatsApp</Label>
+          <p className="text-xs text-muted-foreground">
+            Antes do pacote vencer, e quando ele tem sessões sobrando e não agenda. As mensagens saem de segunda a
+            sábado, das 9h às 19h, uma vez cada. Quem pediu para não receber mensagens não recebe.
+          </p>
+        </div>
+        <Switch
+          id="avisos-ativos"
+          checked={cfg.avisos_cliente_ativos}
+          onCheckedChange={(v) => campo("avisos_cliente_ativos", v)}
+        />
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="avisos-canal">Número que envia os avisos</Label>
+          <Select
+            value={cfg.avisos_canal_id ?? ""}
+            onValueChange={(v) => campo("avisos_canal_id", v || null)}
+          >
+            <SelectTrigger id="avisos-canal">
+              <SelectValue placeholder={canais.isLoading ? "Carregando..." : "Escolha o número"} />
+            </SelectTrigger>
+            <SelectContent>
+              {(canais.data ?? []).map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.nome}
+                  {!c.conectado ? " (desconectado)" : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {cfg.avisos_cliente_ativos && !cfg.avisos_canal_id && (
+            <p className="text-xs text-destructive">Escolha o número para ligar os avisos.</p>
+          )}
+          {alertas.map((a) => (
+            <p key={a} className="text-xs text-amber-700 dark:text-amber-400">
+              {a} — enquanto isso, esse aviso fica registrado como não enviado.
+            </p>
+          ))}
+        </div>
+
+        <div className="space-y-1.5">
+          <Label htmlFor="avisos-parado">Convidar a agendar depois de (dias sem sessão)</Label>
+          <Input
+            id="avisos-parado"
+            type="number"
+            min={7}
+            max={365}
+            value={cfg.saldo_parado_dias}
+            onChange={(e) => campo("saldo_parado_dias", Number(e.target.value))}
+          />
+          <p className="text-xs text-muted-foreground">Só para quem tem sessões e nenhum horário marcado.</p>
+        </div>
+      </div>
+
+      <div className="space-y-1.5">
+        <Label>Avisar antes de vencer (até 3)</Label>
+        <div className="flex flex-wrap gap-2">
+          {DIAS_DE_AVISO_OPCOES.map((d) => {
+            const marcado = cfg.aviso_vencimento_dias.includes(d);
+            return (
+              <Button
+                key={d}
+                type="button"
+                size="sm"
+                variant={marcado ? "default" : "outline"}
+                aria-pressed={marcado}
+                disabled={!marcado && cfg.aviso_vencimento_dias.length >= 3}
+                onClick={() => alternarDia(d)}
+              >
+                {d} dias
+              </Button>
+            );
+          })}
+        </div>
+      </div>
+    </fieldset>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Regras de venda
 // ---------------------------------------------------------------------------
 
@@ -622,6 +742,7 @@ function FormRegras({ inicial, podeConfigurar }: { inicial: ConfigClinica; podeC
   const [cfg, setCfg] = useState<ConfigClinica>(inicial);
   const mudou = JSON.stringify(cfg) !== JSON.stringify(inicial);
   const gerenteAbaixo = cfg.desconto_max_pct_gerente < cfg.desconto_max_pct_atendente;
+  const semNumero = cfg.avisos_cliente_ativos && !cfg.avisos_canal_id;
 
   function campo<K extends keyof ConfigClinica>(k: K, v: ConfigClinica[K]) {
     setCfg((c) => ({ ...c, [k]: v }));
@@ -708,6 +829,7 @@ function FormRegras({ inicial, podeConfigurar }: { inicial: ConfigClinica; podeC
             </div>
           </div>
         </fieldset>
+        <AvisosAoCliente cfg={cfg} campo={campo} podeConfigurar={podeConfigurar} />
         {gerenteAbaixo && (
           <p className="text-sm text-destructive">O limite do gerente não pode ser menor que o do atendente.</p>
         )}
@@ -717,7 +839,7 @@ function FormRegras({ inicial, podeConfigurar }: { inicial: ConfigClinica; podeC
               Desfazer
             </Button>
             <Button
-              disabled={!mudou || gerenteAbaixo || salvar.isPending}
+              disabled={!mudou || gerenteAbaixo || semNumero || salvar.isPending}
               onClick={() =>
                 salvar.mutate(cfg, { onSuccess: () => toast.success("Regras salvas"), onError: showApiError })
               }

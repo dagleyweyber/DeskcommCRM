@@ -22512,7 +22512,10 @@ declare
   v_linhas integer;
   v_pacotes integer := 0;
 begin
-  if not public.fn_org_has_module(p_org, 'clinica_pacotes') then
+  -- Módulo contratado, conferido na tabela: `fn_org_has_module` exige um
+  -- USUÁRIO membro da org, e o cron roda como serviço (sem usuário).
+  if not exists (select 1 from public.organization_modules om
+                  where om.organization_id = p_org and om.module = 'clinica_pacotes' and om.status = 'active') then
     return 0;
   end if;
 
@@ -22647,7 +22650,8 @@ as $$
      where pc.organization_id = p_org
        and pc.status = 'ativo'
        and pc.expira_em > p_agora
-       and public.fn_org_has_module(p_org, 'clinica_pacotes')
+       and exists (select 1 from public.organization_modules om
+                    where om.organization_id = p_org and om.module = 'clinica_pacotes' and om.status = 'active')
        and ct.phone_number is not null
        and coalesce(ct.is_blocked, false) = false
        and coalesce(ct.is_anonymized, false) = false

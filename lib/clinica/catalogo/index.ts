@@ -27,7 +27,13 @@ export const CONFIG_PADRAO = {
   inativo_apos_dias: 90,
   noshow_consome_sessao: false,
   contrato_link_validade_horas: 72,
+  // Fase 3c (0239): avisos automáticos ao cliente DESLIGADOS até alguém ligar.
+  avisos_cliente_ativos: false,
+  saldo_parado_dias: 30,
 } as const;
+
+/** Padrão de `aviso_vencimento_dias` (coluna `integer[]`, fora de CONFIG_PADRAO por ser lista). */
+export const AVISO_VENCIMENTO_DIAS_PADRAO: readonly number[] = [30, 7];
 
 export type ConfigClinica = {
   desconto_max_pct_atendente: number;
@@ -36,6 +42,12 @@ export type ConfigClinica = {
   inativo_apos_dias: number;
   noshow_consome_sessao: boolean;
   contrato_link_validade_horas: number;
+  avisos_cliente_ativos: boolean;
+  saldo_parado_dias: number;
+  /** Número da clínica por onde os avisos saem (null = nenhum aviso sai). */
+  avisos_canal_id: string | null;
+  /** Dias antes do vencimento em que o cliente é avisado (até 3, ex.: [30, 7]). */
+  aviso_vencimento_dias: number[];
 };
 
 // Duas casas, como a coluna numeric(5,2). Sem multipleOf: 10.1 % 0.01 falha em ponto flutuante.
@@ -53,8 +65,20 @@ export const configClinicaSchema = z
     inativo_apos_dias: z.number().int().min(1).max(3650),
     noshow_consome_sessao: z.boolean(),
     contrato_link_validade_horas: z.number().int().min(1).max(720),
+    avisos_cliente_ativos: z.boolean(),
+    saldo_parado_dias: z.number().int().min(7).max(365),
+    avisos_canal_id: z.uuid().nullable(),
+    // Sem repetição e do maior para o menor (a ordem é só de exibição).
+    aviso_vencimento_dias: z
+      .array(z.number().int().min(1).max(180))
+      .max(3)
+      .transform((d) => [...new Set(d)].sort((a, b) => b - a)),
   })
   .strict()
+  .refine((c) => !c.avisos_cliente_ativos || c.avisos_canal_id !== null, {
+    message: "Escolha o número da clínica por onde os avisos saem.",
+    path: ["avisos_canal_id"],
+  })
   .refine((c) => c.desconto_max_pct_gerente >= c.desconto_max_pct_atendente, {
     message: "O limite do gerente não pode ser menor que o do atendente.",
     path: ["desconto_max_pct_gerente"],
@@ -62,7 +86,7 @@ export const configClinicaSchema = z
 
 /** Linha do banco (numeric chega como string pelo PostgREST) → config normalizada. */
 export function normalizarConfig(row: Partial<Record<keyof ConfigClinica, unknown>> | null): ConfigClinica {
-  if (!row) return { ...CONFIG_PADRAO };
+  if (!row) return { ...CONFIG_PADRAO, avisos_canal_id: null, aviso_vencimento_dias: [...AVISO_VENCIMENTO_DIAS_PADRAO] };
   const num = (v: unknown, padrao: number) => {
     const n = typeof v === "string" ? Number(v) : typeof v === "number" ? v : NaN;
     return Number.isFinite(n) ? n : padrao;
@@ -75,6 +99,13 @@ export function normalizarConfig(row: Partial<Record<keyof ConfigClinica, unknow
     noshow_consome_sessao:
       typeof row.noshow_consome_sessao === "boolean" ? row.noshow_consome_sessao : CONFIG_PADRAO.noshow_consome_sessao,
     contrato_link_validade_horas: num(row.contrato_link_validade_horas, CONFIG_PADRAO.contrato_link_validade_horas),
+    avisos_cliente_ativos:
+      typeof row.avisos_cliente_ativos === "boolean" ? row.avisos_cliente_ativos : CONFIG_PADRAO.avisos_cliente_ativos,
+    saldo_parado_dias: num(row.saldo_parado_dias, CONFIG_PADRAO.saldo_parado_dias),
+    avisos_canal_id: typeof row.avisos_canal_id === "string" ? row.avisos_canal_id : null,
+    aviso_vencimento_dias: Array.isArray(row.aviso_vencimento_dias)
+      ? (row.aviso_vencimento_dias as unknown[]).map(Number).filter(Number.isFinite)
+      : [...AVISO_VENCIMENTO_DIAS_PADRAO],
   };
 }
 

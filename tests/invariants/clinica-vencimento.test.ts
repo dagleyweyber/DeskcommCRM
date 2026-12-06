@@ -270,8 +270,21 @@ describe("clinica_pacote_avisos: RLS e escrita", () => {
   it("o mesmo aviso não entra duas vezes (unique)", () => {
     const { pacote } = pacoteNovo();
     const ins = `insert into public.clinica_pacote_avisos (organization_id, pacote_id, tipo, referencia)
-                 values ('${ORG}', '${pacote}', 'saldo_parado', 'desde:2026-01-01') on conflict do nothing returning id;`;
-    expect(sql(ins)).not.toBe("");
-    expect(sql(ins)).toBe("");
+                 values ('${ORG}', '${pacote}', 'saldo_parado', 'desde:2026-01-01') on conflict do nothing;`;
+    sql(ins);
+    sql(ins);
+    expect(sql(`select count(*) from public.clinica_pacote_avisos where pacote_id = '${pacote}';`)).toBe("1");
+  });
+});
+
+describe("config dos avisos: padrões do banco == TypeScript", () => {
+  it("aviso_vencimento_dias padrão é o mesmo nos dois lados, e os avisos nascem DESLIGADOS", async () => {
+    const { AVISO_VENCIMENTO_DIAS_PADRAO, CONFIG_PADRAO } = await import("@/lib/clinica/catalogo");
+    const padrao = sql(`
+      select column_default from information_schema.columns
+       where table_schema = 'public' and table_name = 'clinica_configuracoes' and column_name = 'aviso_vencimento_dias';
+    `);
+    expect(padrao).toBe(`'{${AVISO_VENCIMENTO_DIAS_PADRAO.join(",")}}'::integer[]`);
+    expect(CONFIG_PADRAO.avisos_cliente_ativos).toBe(false);
   });
 });
