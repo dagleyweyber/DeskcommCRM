@@ -23718,12 +23718,11 @@ begin
 
   v_deposito := public.fn_estoque_deposito_padrao(p_org);
 
-  -- Trava a posição ANTES de olhar a chave e os lotes: duas entregas do mesmo
-  -- evento, ou duas vendas do mesmo produto, passam uma de cada vez.
-  insert into public.estoque_posicoes (deposito_id, produto_id, organization_id)
-  values (v_deposito, p_produto, p_org)
-  on conflict (deposito_id, produto_id) do nothing;
-  perform 1 from public.estoque_posicoes where deposito_id = v_deposito and produto_id = p_produto for update;
+  -- Serializa por (depósito, produto) ANTES de olhar a chave e os lotes: duas
+  -- entregas do mesmo evento, ou duas vendas do mesmo produto, passam uma de
+  -- cada vez. Trava consultiva (e não FOR UPDATE na posição) porque a posição
+  -- pode ainda não existir — e só o trigger do movimento escreve nela.
+  perform pg_advisory_xact_lock(hashtextextended(v_deposito::text || ':' || p_produto::text, 0));
 
   if exists (select 1 from public.estoque_movimentos where organization_id = p_org and idempotency_key = p_chave || ':1') then
     return jsonb_build_object('ja_existia', true);

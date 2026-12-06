@@ -200,7 +200,7 @@ describe("regras armadas para as tabelas dos módulos (fases 2+)", () => {
     expect(semTrava).toBe("");
   });
 
-  it("estoque_* só tem FK para estoque_*, clinica_produtos, organizations e auth.users (ADR-0005)", () => {
+  it("estoque_* só tem FK para estoque_*, o catálogo (clinica_produtos, calendar_event_types), organizations e auth.users (ADR-0005 + adendo 4b)", () => {
     const proibidas = sql(`
       select coalesce(string_agg(src.relname || ' -> ' || dn.nspname || '.' || dst.relname, ','), '')
         from pg_constraint con
@@ -213,7 +213,7 @@ describe("regras armadas para as tabelas dos módulos (fases 2+)", () => {
          and src.relname like 'estoque\\_%'
          and not (
            (dn.nspname = 'public'
-             and (dst.relname like 'estoque\\_%' or dst.relname in ('organizations', 'clinica_produtos')))
+             and (dst.relname like 'estoque\\_%' or dst.relname in ('organizations', 'clinica_produtos', 'calendar_event_types')))
            or (dn.nspname = 'auth' and dst.relname = 'users')
          );
     `);
