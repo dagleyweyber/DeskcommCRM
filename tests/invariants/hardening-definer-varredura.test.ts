@@ -149,6 +149,24 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "grava movimento 'ajuste' e recusa saldo negativo (R-PAC-09). Migration 0232.",
   },
   {
+    fn: "fn_estoque_entrada(uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/estoque/entradas com a sessão do usuário. Atendente+ com o módulo clinica_estoque " +
+      "(fn_estoque_exigir_acesso); idempotente por (org, idempotency_key). Migration 0240.",
+  },
+  {
+    fn: "fn_estoque_ajustar(uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/estoque/ajustes com a sessão do usuário. Gerente+, motivo; ajuste/perda manual " +
+      "não deixa saldo negativo (R-EST-07). Migration 0240.",
+  },
+  {
+    fn: "fn_estoque_estornar(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/estoque/movimentos/[id]/estornar com a sessão do usuário. Gerente+, motivo; " +
+      "movimento oposto, uma vez só (índice único). Migration 0240.",
+  },
+  {
     fn: "fn_clinica_sessao_registrar(uuid,jsonb)",
     razao:
       "POST /api/v1/clinica/sessoes com a sessão do usuário. clinica_sessoes e o livro-razão não têm " +

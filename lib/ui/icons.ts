@@ -129,4 +129,6 @@ export {
   // botões de mensagem de modelo no inbox
   ArrowSquareOut,
   ArrowBendUpLeft,
+  // estoque da clínica
+  Warehouse,
 } from "@phosphor-icons/react/dist/ssr";
