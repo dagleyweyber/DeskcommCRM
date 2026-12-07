@@ -91,3 +91,15 @@ Decisões tomadas ao construir a fundação, para quem for estender:
 - **Pendente:** cancelamento de venda confirmada ainda não existe no módulo de
   vendas; quando existir, publica um fato e o estoque estorna por
   `referencia_tipo = 'clinica_venda_item'`.
+
+## Adendo — Fase 4c (2026-12-07, migration 0242)
+
+- **Recebido não é coluna.** A quantidade recebida de cada item do pedido é a
+  soma dos movimentos com `referencia = ('estoque_pedido_item', item)` — o
+  recebimento (`compra`) e o estorno dele, que agora **herda a referência** do
+  movimento original. O status do pedido (`enviado` / `recebido_parcial` /
+  `recebido`) é derivado disso por `fn_estoque_pedido_recalcular`, chamada no
+  recebimento e no estorno. Uma fonte de verdade só: o livro-razão.
+- **R-EST-09:** `solicitado_em` nasce com o pedido; `enviado_em` e `recebido_em`
+  são exigidos por CHECK quando o status os implica.
+- Pedido cancelado mantém o que já chegou; desfazer recebimento é estorno.

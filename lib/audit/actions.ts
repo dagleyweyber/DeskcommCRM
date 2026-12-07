@@ -365,4 +365,10 @@ export type AuditAction =
   | "estoque.entry_recorded"
   | "estoque.adjusted"
   | "estoque.reversed"
-  | "estoque.recipe_saved";
+  | "estoque.recipe_saved"
+  // Compras (migration 0242)
+  | "estoque.supplier_saved"
+  | "estoque.purchase_order_saved"
+  | "estoque.purchase_order_sent"
+  | "estoque.purchase_order_cancelled"
+  | "estoque.purchase_order_received";

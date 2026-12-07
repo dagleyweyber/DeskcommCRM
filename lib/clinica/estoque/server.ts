@@ -10,10 +10,18 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { todasAsLinhas } from "@/lib/supabase/todas-as-linhas";
 
 import {
+  totalDoPedidoCents,
   valorDaPosicaoCents,
   type AjusteEstoqueInput,
   type EntradaEstoqueInput,
   type FichaDoServico,
+  type Fornecedor,
+  type FornecedorInput,
+  type ItemDoPedido,
+  type PedidoCompra,
+  type PedidoCompraInput,
+  type RecebimentoInput,
+  type StatusPedidoCompra,
   type FichaTecnicaInput,
   type ItemDaFicha,
   type LoteComSaldo,
@@ -43,6 +51,15 @@ export const MENSAGENS_ESTOQUE: Record<string, string> = {
   estoque_ficha_invalida: "Ficha técnica inválida.",
   estoque_ficha_produto_invalido: "Use só produtos ativos marcados como insumo.",
   estoque_servico_nao_encontrado: "Serviço não encontrado.",
+  estoque_fornecedor_nao_encontrado: "Fornecedor não encontrado (ou desativado).",
+  estoque_pedido_nao_encontrado: "Pedido não encontrado.",
+  estoque_pedido_sem_itens: "Adicione ao menos um produto ao pedido.",
+  estoque_pedido_nao_editavel: "Só o rascunho pode ser editado.",
+  estoque_pedido_estado_invalido: "O pedido não está numa situação que permita esta ação. Atualize a página.",
+  estoque_recebimento_vazio: "Informe ao menos um item recebido.",
+  estoque_recebimento_excede: "A quantidade passa do que falta receber neste item.",
+  estoque_item_nao_encontrado: "Item do pedido não encontrado.",
+  duplicado: "Já existe um fornecedor ativo com este nome ou CNPJ.",
   clinica_motivo_obrigatorio: "Escreva o motivo (mínimo 5 caracteres).",
   clinica_sem_permissao: "Seu papel não permite esta ação.",
   clinica_modulo_inativo: "Módulo não contratado.",
@@ -299,6 +316,128 @@ export async function listarFichas(sb: SupabaseClient, orgId: string): Promise<R
 
 export const salvarFicha = (sb: SupabaseClient, orgId: string, servicoId: string, input: FichaTecnicaInput) =>
   rpc<number>(sb, "fn_estoque_salvar_ficha", { p_org: orgId, p_event_type: servicoId, p_itens: input.itens });
+
+// ---------------------------------------------------------------------------
+// Compras (Fase 4c)
+// ---------------------------------------------------------------------------
+
+export async function listarFornecedores(sb: SupabaseClient, orgId: string): Promise<Resultado<Fornecedor[]>> {
+  const r = await todasAsLinhas<Fornecedor>((de, ate) =>
+    sb
+      .from("estoque_fornecedores")
+      .select("id, nome, cnpj, telefone, email, observacao, ativo")
+      .eq("organization_id", orgId)
+      .order("id")
+      .range(de, ate),
+  );
+  if (r.error) return { ok: false, error: r.error };
+  return { ok: true, data: r.data.sort((a, b) => Number(b.ativo) - Number(a.ativo) || a.nome.localeCompare(b.nome, "pt-BR")) };
+}
+
+export const salvarFornecedor = (sb: SupabaseClient, orgId: string, id: string | null, input: FornecedorInput) =>
+  rpc<string>(sb, "fn_estoque_fornecedor_salvar", { p_org: orgId, p_id: id, p_dados: input });
+
+export const PEDIDOS_POR_PAGINA = 100;
+
+type LinhaPedido = Omit<PedidoCompra, "fornecedor_nome" | "total_cents" | "itens"> & {
+  estoque_fornecedores: { nome: string } | null;
+};
+type LinhaItem = {
+  item_id: string;
+  pedido_id: string;
+  produto_id: string;
+  quantidade: number;
+  custo_unitario_cents: number;
+  recebido: number;
+  posicao: number;
+};
+
+/** Pedidos mais recentes (até 100) com itens e o recebido de cada um (soma do livro-razão). */
+export async function listarPedidos(
+  sb: SupabaseClient,
+  orgId: string,
+  filtro: { id?: string } = {},
+): Promise<Resultado<PedidoCompra[]>> {
+  let q = sb
+    .from("estoque_pedidos_compra")
+    .select(
+      "id, numero, status, fornecedor_id, solicitado_em, enviado_em, previsto_para, recebido_em, cancelado_em, cancelado_motivo, observacao, estoque_fornecedores(nome)",
+    )
+    .eq("organization_id", orgId)
+    .order("numero", { ascending: false })
+    .limit(PEDIDOS_POR_PAGINA);
+  if (filtro.id) q = q.eq("id", filtro.id);
+  const { data, error } = await q;
+  if (error) return { ok: false, error };
+  const pedidos = (data ?? []) as unknown as LinhaPedido[];
+  if (pedidos.length === 0) return { ok: true, data: [] };
+
+  const ids = pedidos.map((p) => p.id);
+  const itens = await sb
+    .from("estoque_pedido_itens_recebidos")
+    .select("item_id, pedido_id, produto_id, quantidade, custo_unitario_cents, recebido, posicao")
+    .eq("organization_id", orgId)
+    .in("pedido_id", ids)
+    .order("posicao");
+  if (itens.error) return { ok: false, error: itens.error };
+  const linhasItem = (itens.data ?? []) as LinhaItem[];
+
+  const produtosIds = [...new Set(linhasItem.map((i) => i.produto_id))];
+  const produtos = new Map<string, { nome: string; unidade: string; controla_lote: boolean }>();
+  if (produtosIds.length > 0) {
+    const pr = await sb.from("clinica_produtos").select("id, nome, unidade, controla_lote").eq("organization_id", orgId).in("id", produtosIds);
+    if (pr.error) return { ok: false, error: pr.error };
+    for (const p of (pr.data ?? []) as Array<{ id: string; nome: string; unidade: string; controla_lote: boolean }>) produtos.set(p.id, p);
+  }
+
+  const porPedido = new Map<string, ItemDoPedido[]>();
+  for (const i of linhasItem) {
+    const prod = produtos.get(i.produto_id);
+    const lista = porPedido.get(i.pedido_id) ?? [];
+    lista.push({
+      item_id: i.item_id,
+      produto_id: i.produto_id,
+      nome: prod?.nome ?? "—",
+      unidade: prod?.unidade ?? "un",
+      controla_lote: prod?.controla_lote ?? false,
+      quantidade: Number(i.quantidade),
+      custo_unitario_cents: Number(i.custo_unitario_cents),
+      recebido: Number(i.recebido),
+    });
+    porPedido.set(i.pedido_id, lista);
+  }
+
+  return {
+    ok: true,
+    data: pedidos.map((p) => {
+      const { estoque_fornecedores, ...resto } = p;
+      const lista = porPedido.get(p.id) ?? [];
+      return {
+        ...resto,
+        status: resto.status as StatusPedidoCompra,
+        fornecedor_nome: estoque_fornecedores?.nome ?? "—",
+        total_cents: totalDoPedidoCents(lista),
+        itens: lista,
+      };
+    }),
+  };
+}
+
+export const salvarPedido = (sb: SupabaseClient, orgId: string, id: string | null, input: PedidoCompraInput) =>
+  rpc<{ id: string; ja_existia: boolean }>(sb, "fn_estoque_pedido_salvar", { p_org: orgId, p_id: id, p_dados: input });
+
+export const enviarPedido = (sb: SupabaseClient, orgId: string, id: string) =>
+  rpc<{ id: string; status: string }>(sb, "fn_estoque_pedido_enviar", { p_org: orgId, p_pedido: id });
+
+export const cancelarPedido = (sb: SupabaseClient, orgId: string, id: string, motivo: string) =>
+  rpc<{ id: string; status: string }>(sb, "fn_estoque_pedido_cancelar", { p_org: orgId, p_pedido: id, p_motivo: motivo });
+
+export const receberPedido = (sb: SupabaseClient, orgId: string, id: string, input: RecebimentoInput) =>
+  rpc<{ id: string; ja_existia: boolean; status: string; movimentos?: number }>(sb, "fn_estoque_pedido_receber", {
+    p_org: orgId,
+    p_pedido: id,
+    p_dados: input,
+  });
 
 export {
   ESTOQUE_SESSAO_INSUMOS_KEY,

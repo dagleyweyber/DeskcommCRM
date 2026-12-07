@@ -173,6 +173,30 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "só serviço e insumo da própria org. Migration 0241.",
   },
   {
+    fn: "fn_estoque_fornecedor_salvar(uuid,uuid,jsonb)",
+    razao: "POST/PATCH /api/v1/clinica/estoque/fornecedores com a sessão do usuário. Gerente+ com o módulo clinica_estoque. Migration 0242.",
+  },
+  {
+    fn: "fn_estoque_pedido_salvar(uuid,uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/estoque/compras e PATCH /compras/[id] com a sessão do usuário. Gerente+; idempotente; " +
+      "itens só no rascunho. Migration 0242.",
+  },
+  {
+    fn: "fn_estoque_pedido_enviar(uuid,uuid)",
+    razao: "POST /api/v1/clinica/estoque/compras/[id]/enviar com a sessão do usuário. Gerente+; só rascunho. Migration 0242.",
+  },
+  {
+    fn: "fn_estoque_pedido_cancelar(uuid,uuid,text)",
+    razao: "POST /api/v1/clinica/estoque/compras/[id]/cancelar com a sessão do usuário. Gerente+, motivo. Migration 0242.",
+  },
+  {
+    fn: "fn_estoque_pedido_receber(uuid,uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/estoque/compras/[id]/receber com a sessão do usuário. Atendente+; movimento compra; " +
+      "não recebe além do pedido; idempotente. Migration 0242.",
+  },
+  {
     fn: "fn_clinica_sessao_registrar(uuid,jsonb)",
     razao:
       "POST /api/v1/clinica/sessoes com a sessão do usuário. clinica_sessoes e o livro-razão não têm " +

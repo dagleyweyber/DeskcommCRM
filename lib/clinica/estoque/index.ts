@@ -203,6 +203,7 @@ export interface FichaDoServico {
 export const ROTULO_REFERENCIA: Record<string, string> = {
   clinica_venda_item: "Venda",
   clinica_sessao: "Sessão",
+  estoque_pedido_item: "Pedido de compra",
 };
 
 /**
@@ -216,3 +217,150 @@ export function avisoDeSaldo(saldoAtual: number | undefined, quantidadeVendida: 
   if (saldoAtual <= 0) return `Sem estoque (saldo ${formatarQuantidade(saldoAtual)}). A venda passa e o estoque fica negativo.`;
   return `Só ${formatarQuantidade(saldoAtual)} em estoque. A venda passa e o estoque fica negativo.`;
 }
+
+// ---------------------------------------------------------------------------
+// Compras (Fase 4c): fornecedores e pedidos de compra
+// ---------------------------------------------------------------------------
+
+export const STATUS_PEDIDO_COMPRA = ["rascunho", "enviado", "recebido_parcial", "recebido", "cancelado"] as const;
+export type StatusPedidoCompra = (typeof STATUS_PEDIDO_COMPRA)[number];
+
+export const ROTULO_STATUS_PEDIDO: Record<StatusPedidoCompra, string> = {
+  rascunho: "Rascunho",
+  enviado: "Enviado",
+  recebido_parcial: "Recebido em parte",
+  recebido: "Recebido",
+  cancelado: "Cancelado",
+};
+
+const textoOpcional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max)
+    .optional()
+    .transform((v) => (v ? v : undefined));
+
+export const fornecedorSchema = z
+  .object({
+    nome: z.string().trim().min(1, "Informe o nome.").max(120),
+    cnpj: z
+      .string()
+      .optional()
+      .transform((v) => (v ? v.replace(/\D/g, "") : undefined))
+      .refine((v) => v === undefined || /^[0-9]{14}$/.test(v), "CNPJ deve ter 14 dígitos."),
+    telefone: textoOpcional(30),
+    email: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .transform((v) => (v ? v : undefined))
+      .refine((v) => v === undefined || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), "E-mail inválido."),
+    observacao: textoOpcional(500),
+    ativo: z.boolean().optional(),
+  })
+  .strict();
+export type FornecedorInput = z.infer<typeof fornecedorSchema>;
+/** O que a tela envia (antes das normalizações do schema). */
+export type FornecedorPayload = z.input<typeof fornecedorSchema>;
+
+export const pedidoCompraSchema = z
+  .object({
+    idempotency_key: z.uuid(),
+    fornecedor_id: z.uuid(),
+    previsto_para: z.iso.date().optional(),
+    observacao: textoOpcional(1000),
+    itens: z
+      .array(
+        z
+          .object({
+            produto_id: z.uuid(),
+            quantidade: quantidade.refine((n) => n > 0, "Informe uma quantidade maior que zero."),
+            custo_unitario_cents: z.number().int().min(0).max(100_000_000),
+          })
+          .strict(),
+      )
+      .min(1, "Adicione ao menos um produto.")
+      .max(100)
+      .refine((itens) => new Set(itens.map((i) => i.produto_id)).size === itens.length, "Cada produto aparece uma vez só."),
+  })
+  .strict();
+export type PedidoCompraInput = z.infer<typeof pedidoCompraSchema>;
+export type PedidoCompraPayload = z.input<typeof pedidoCompraSchema>;
+
+export const recebimentoSchema = z
+  .object({
+    idempotency_key: z.uuid(),
+    observacao: textoOpcional(500),
+    itens: z
+      .array(
+        z
+          .object({
+            item_id: z.uuid(),
+            quantidade: quantidade.refine((n) => n > 0, "Informe uma quantidade maior que zero."),
+            custo_unitario_cents: z.number().int().min(0).max(100_000_000).optional(),
+            lote_codigo: z.string().trim().min(1).max(60).optional(),
+            validade: z.iso.date().optional(),
+          })
+          .strict(),
+      )
+      .min(1, "Informe ao menos um item recebido.")
+      .max(100),
+  })
+  .strict();
+export type RecebimentoInput = z.infer<typeof recebimentoSchema>;
+export type RecebimentoPayload = z.input<typeof recebimentoSchema>;
+
+export const cancelarPedidoSchema = z.object({ motivo }).strict();
+
+export interface Fornecedor {
+  id: string;
+  nome: string;
+  cnpj: string | null;
+  telefone: string | null;
+  email: string | null;
+  observacao: string | null;
+  ativo: boolean;
+}
+
+export interface ItemDoPedido {
+  item_id: string;
+  produto_id: string;
+  nome: string;
+  unidade: string;
+  controla_lote: boolean;
+  quantidade: number;
+  custo_unitario_cents: number;
+  recebido: number;
+}
+
+export interface PedidoCompra {
+  id: string;
+  numero: number;
+  status: StatusPedidoCompra;
+  fornecedor_id: string;
+  fornecedor_nome: string;
+  solicitado_em: string;
+  enviado_em: string | null;
+  previsto_para: string | null;
+  recebido_em: string | null;
+  cancelado_em: string | null;
+  cancelado_motivo: string | null;
+  observacao: string | null;
+  total_cents: number;
+  itens: ItemDoPedido[];
+}
+
+/** Total combinado do pedido (quantidade × custo), em centavos inteiros. */
+export function totalDoPedidoCents(itens: ReadonlyArray<{ quantidade: number; custo_unitario_cents: number }>): number {
+  return Math.round(itens.reduce((s, i) => s + i.quantidade * i.custo_unitario_cents, 0));
+}
+
+/** Quanto falta receber de um item (nunca negativo). */
+export function faltaReceber(item: { quantidade: number; recebido: number }): number {
+  return Math.max(Math.round((item.quantidade - item.recebido) * 1000) / 1000, 0);
+}
+
+export const STATUS_QUE_RECEBEM: ReadonlySet<StatusPedidoCompra> = new Set(["enviado", "recebido_parcial"]);
+export const STATUS_QUE_CANCELAM: ReadonlySet<StatusPedidoCompra> = new Set(["rascunho", "enviado", "recebido_parcial"]);

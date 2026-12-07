@@ -7,6 +7,11 @@ import type {
   EntradaEstoqueInput,
   FichaDoServico,
   FichaTecnicaInput,
+  Fornecedor,
+  FornecedorPayload,
+  PedidoCompra,
+  PedidoCompraPayload,
+  RecebimentoPayload,
   MovimentoEstoque,
   PosicaoProduto,
   ResultadoMovimento,
@@ -72,5 +77,53 @@ export function useSalvarFicha() {
     mutationFn: (a: { servicoId: string; dados: FichaTecnicaInput }) =>
       apiClient.put(`/api/v1/clinica/estoque/fichas/${encodeURIComponent(a.servicoId)}`, a.dados),
     onSuccess: () => void qc.invalidateQueries({ queryKey: [...RAIZ, "fichas"] }),
+  });
+}
+
+// ---- Compras (Fase 4c) ----
+
+export function useFornecedores() {
+  return useQuery({
+    queryKey: [...RAIZ, "fornecedores"] as const,
+    queryFn: () => apiClient.get<{ data: Fornecedor[] }>("/api/v1/clinica/estoque/fornecedores").then((r) => r.data),
+  });
+}
+
+export function useSalvarFornecedor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: { id: string | null; dados: FornecedorPayload }) =>
+      a.id
+        ? apiClient.patch(`/api/v1/clinica/estoque/fornecedores/${encodeURIComponent(a.id)}`, a.dados)
+        : apiClient.post("/api/v1/clinica/estoque/fornecedores", a.dados),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [...RAIZ, "fornecedores"] }),
+  });
+}
+
+export function usePedidosCompra() {
+  return useQuery({
+    queryKey: [...RAIZ, "compras"] as const,
+    queryFn: () => apiClient.get<{ data: PedidoCompra[] }>("/api/v1/clinica/estoque/compras").then((r) => r.data),
+  });
+}
+
+type AcaoPedido =
+  | { tipo: "salvar"; id: string | null; dados: PedidoCompraPayload }
+  | { tipo: "enviar"; id: string }
+  | { tipo: "cancelar"; id: string; motivo: string }
+  | { tipo: "receber"; id: string; dados: RecebimentoPayload };
+
+export function useAcaoPedido() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: AcaoPedido) => {
+      const base = "/api/v1/clinica/estoque/compras";
+      if (a.tipo === "salvar") return a.id ? apiClient.patch(`${base}/${encodeURIComponent(a.id)}`, a.dados) : apiClient.post(base, a.dados);
+      if (a.tipo === "enviar") return apiClient.post(`${base}/${encodeURIComponent(a.id)}/enviar`, {});
+      if (a.tipo === "cancelar") return apiClient.post(`${base}/${encodeURIComponent(a.id)}/cancelar`, { motivo: a.motivo });
+      return apiClient.post(`${base}/${encodeURIComponent(a.id)}/receber`, a.dados);
+    },
+    // Recebimento mexe na posição e nos movimentos: invalida o estoque inteiro.
+    onSuccess: () => void qc.invalidateQueries({ queryKey: RAIZ }),
   });
 }
