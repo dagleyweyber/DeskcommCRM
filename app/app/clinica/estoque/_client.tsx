@@ -31,10 +31,13 @@ import {
 import { formatCentsBRL, parseReaisToCents } from "@/lib/money";
 import { randomId } from "@/lib/random-id";
 
+import { Fornecedores, PedidosDeCompra } from "./_compras";
+
 interface Pode {
   receber: boolean;
   ajustar: boolean;
   ficha: boolean;
+  compra: boolean;
   catalogo: boolean;
 }
 
@@ -106,6 +109,8 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
         <TabsList>
           <TabsTrigger value="posicao">Posição</TabsTrigger>
           <TabsTrigger value="movimentos">Movimentos</TabsTrigger>
+          <TabsTrigger value="compras">Compras</TabsTrigger>
+          <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
           <TabsTrigger value="fichas">Ficha técnica</TabsTrigger>
         </TabsList>
 
@@ -143,6 +148,14 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
             aoEstornar={(m) => setDialogo({ tipo: "estorno", movimento: m })}
           />
         </TabsContent>
+        <TabsContent value="compras" className="mt-3">
+          <PedidosDeCompra posicao={posicao ?? []} pode={{ compra: pode.compra, receber: pode.receber }} />
+        </TabsContent>
+
+        <TabsContent value="fornecedores" className="mt-3">
+          <Fornecedores podeEditar={pode.compra} />
+        </TabsContent>
+
         <TabsContent value="fichas" className="mt-3">
           <FichasTecnicas posicao={posicao ?? []} podeEditar={pode.ficha} />
         </TabsContent>
