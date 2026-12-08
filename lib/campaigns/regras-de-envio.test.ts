@@ -89,6 +89,7 @@ describe("aplicarRegrasDeEnvio", () => {
 describe("regrasDeEnvioSchema", () => {
   it("aceita só as janelas oferecidas", () => {
     expect(regrasDeEnvioSchema.safeParse({ excluir_quem_recebeu_dias: 3 }).success).toBe(true);
+    expect(regrasDeEnvioSchema.safeParse({ excluir_quem_recebeu_dias: 30 }).success).toBe(true);
     expect(regrasDeEnvioSchema.safeParse({ excluir_quem_recebeu_dias: 5 }).success).toBe(false);
     expect(regrasDeEnvioSchema.safeParse({ limite: 0 }).success).toBe(false);
   });
