@@ -26,6 +26,7 @@ import {
   type TemplateView,
 } from "@/hooks/channels/useTemplates";
 import { useNumerosDaApi } from "@/hooks/campaigns/useCampaigns";
+import { useEnvioUnico } from "@/hooks/useEnvioUnico";
 import { rotuloDoNumero } from "@/lib/campaigns/numero-de-envio";
 import {
   contarVariaveis,
@@ -108,6 +109,8 @@ function CriarModelo({
 }) {
   const criar = useCreateTemplate(numeroId);
   const editar = useEditTemplate(numeroId);
+  // Um envio por vez, decidido no clique (não na próxima renderização). Ver useEnvioUnico.
+  const umEnvio = useEnvioUnico();
   // Modo editar: o MESMO formulário, preenchido com o que a Meta guarda. Nome, idioma e
   // categoria ficam travados — identificam o modelo, e a Meta não deixa trocá-los.
   const emEdicao = !!modelo;
@@ -482,36 +485,38 @@ function CriarModelo({
                     // env de build: a imagem é genérica e serve qualquer domínio.
                     origemDoLink: window.location.origin,
               });
-              if (emEdicao) {
-                editar.mutate(
-                  { name: semSublinhadoNoFim(nome), language: idioma.trim(), components },
-                  {
-                    onSuccess: () => {
-                      toast.success("Alteração enviada para nova revisão da Meta.");
-                      onCriado();
-                    },
-                  },
-                );
-                return;
-              }
-              criar.mutate(
-                { name: semSublinhadoNoFim(nome), language: idioma.trim(), category: categoria, components },
-                {
-                  onSuccess: () => {
-                    toast.success("Modelo enviado para revisão da Meta.");
-                    setNome("");
-                    setCorpo("");
-                    setRodape("");
-                    setExemplos([]);
-                    setCabecalho("");
-                    if (midiaPreviewUrl) URL.revokeObjectURL(midiaPreviewUrl);
-                    setMidiaHandle("");
-                    setMidiaPreviewUrl("");
-                    setBotoes([]);
+              // O erro já aparece pelo toast do próprio hook (onError); aqui só não deixar a
+              // promessa rejeitada solta. O sucesso é tratado aqui, por chamada — o callback
+              // de `mutate(vars, { onSuccess })` só dispara para a ÚLTIMA chamada.
+              void umEnvio(async () => {
+                try {
+                  if (emEdicao) {
+                    await editar.mutateAsync({ name: semSublinhadoNoFim(nome), language: idioma.trim(), components });
+                    toast.success("Alteração enviada para nova revisão da Meta.");
                     onCriado();
-                  },
-                },
-              );
+                    return;
+                  }
+                  await criar.mutateAsync({
+                    name: semSublinhadoNoFim(nome),
+                    language: idioma.trim(),
+                    category: categoria,
+                    components,
+                  });
+                  toast.success("Modelo enviado para revisão da Meta.");
+                  setNome("");
+                  setCorpo("");
+                  setRodape("");
+                  setExemplos([]);
+                  setCabecalho("");
+                  if (midiaPreviewUrl) URL.revokeObjectURL(midiaPreviewUrl);
+                  setMidiaHandle("");
+                  setMidiaPreviewUrl("");
+                  setBotoes([]);
+                  onCriado();
+                } catch {
+                  /* mostrado pelo toast do hook */
+                }
+              });
             }}
           >
             {pendente ? "Enviando…" : emEdicao ? "Salvar e enviar para revisão" : "Enviar para revisão"}

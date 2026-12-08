@@ -130,7 +130,11 @@ export function useCreateTemplate(channelSessionId?: string | null) {
         acao: "criar",
         ...input,
       }),
-    onError: showApiError,
+    // Também no erro: se o modelo já existe, a rota atualizou o espelho e a lista precisa mostrá-lo.
+    onError: (erro: unknown) => {
+      showApiError(erro);
+      qc.invalidateQueries({ queryKey: ["channel-templates"] });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["channel-templates"] });
     },
