@@ -17873,7 +17873,7 @@ returns jsonb
 language plpgsql
 stable
 set search_path = public
-as $
+as $$
 declare
   v_resultado jsonb;
 begin
@@ -17942,7 +17942,7 @@ begin
     into v_resultado;
   return v_resultado;
 end;
-$;
+$$;
 
 revoke execute on function public.fn_resultado_complementar_da_campanha(uuid, uuid) from public, anon;
 revoke execute on function public.fn_resultado_complementar_da_campanha(uuid, uuid) from authenticated;
