@@ -25,3 +25,14 @@
 export function ehRecusaDaPlataforma(mensagemDeErro: string): boolean {
   return /_template_failed:/.test(mensagemDeErro);
 }
+
+/**
+ * A plataforma recusou a criação porque o modelo JÁ EXISTE (mesmo nome e idioma)
+ * naquele número. Costuma ser envio em dobro — o primeiro passou e o segundo bate
+ * no que o primeiro criou — ou um modelo criado antes por outro caminho. Não é
+ * erro de conteúdo: a rota troca a frase em inglês da plataforma por uma que diz
+ * o que fazer e atualiza a lista, para o modelo aparecer com a situação dele.
+ */
+export function ehModeloJaExistente(mensagemDeErro: string): boolean {
+  return ehRecusaDaPlataforma(mensagemDeErro) && /already exists/i.test(mensagemDeErro);
+}

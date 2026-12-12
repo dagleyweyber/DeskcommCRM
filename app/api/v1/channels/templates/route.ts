@@ -25,7 +25,7 @@ import { metaSessionEscolhida } from "@/lib/channels/meta/session";
 import { normalizeRejectedReason } from "@/lib/channels/meta/webhook";
 import { deriveTemplateContract, describeAddress } from "@/lib/channels/meta/template-contract";
 import { syncTemplates } from "@/lib/channels/meta/template-sync";
-import { ehRecusaDaPlataforma } from "@/lib/channels/template-error";
+import { ehModeloJaExistente, ehRecusaDaPlataforma } from "@/lib/channels/template-error";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { logger } from "@/lib/logger";
 
@@ -328,6 +328,24 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     // não uma falha de gateway. 503 (`upstream_unavailable`, mesmo código já
     // usado em `admin/users/route.ts`) fica só pro caso em que a chamada à
     // Graph API nem voltou.
+    // O modelo já existe nesse número (envio em dobro, ou criado antes): atualiza o espelho
+    // para a lista mostrar o que a Meta tem e em que situação — sem isso, só quem clicasse
+    // em "Sincronizar" veria — e diz o que fazer, em vez da frase crua em inglês.
+    if (corpo.acao === "criar" && ehModeloJaExistente(mensagem)) {
+      await syncTemplates({
+        organizationId: r.orgId,
+        wabaId: sessao.wabaId,
+        channelSessionId: sessao.id,
+        token: creds.token,
+        graphVersion: creds.graphVersion,
+      }).catch(() => undefined);
+      return fail(
+        "state_conflict",
+        `Este número já tem o modelo "${corpo.name ?? ""}" nesse idioma — se você acabou de enviar, a Meta já recebeu. Veja a situação dele na lista; não precisa enviar de novo. Para mudar o conteúdo, edite o modelo ou use outro nome.`,
+        409,
+        { requestId },
+      );
+    }
     const recusadaPelaMeta = ehRecusaDaPlataforma(mensagem);
     return fail(
       recusadaPelaMeta ? "unprocessable_entity" : "upstream_unavailable",
