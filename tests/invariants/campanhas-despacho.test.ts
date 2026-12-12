@@ -570,4 +570,108 @@ describe("parada automática, espera em blocos e painel (migration 0218)", () =>
     );
     expect(alheio[0]!.r.total).toBe(0);
   });
+
+  it("⭐ painel complementar: toque em botão de resposta (pessoas, 72 h) e resultado do CRM (sem prazo, só depois do envio)", async () => {
+    const { id, canal, contatos } = await cenario({ sufixo: "108", destinatarios: 5 });
+    const { rows: conv } = await pool.query<{ id: string; contact_id: string }>(
+      `insert into conversations (organization_id, contact_id, channel_session_id)
+       select $1, c, $2 from unnest($3::uuid[]) c returning id, contact_id`,
+      [ORG, canal, contatos],
+    );
+    const conversaDe = new Map(conv.map((c) => [c.contact_id, c.id]));
+    const enviadoEm = new Date("2026-01-01T13:00:00Z");
+    const em = (horas: number) => new Date(enviadoEm.getTime() + horas * 3600_000);
+    for (const [i, contato] of contatos.entries()) {
+      const wamid = `wamid.compl.${i}`;
+      await pool.query(
+        "update whatsapp_campaign_recipients set status = 'sent', external_id = $3, sent_at = $4 where campaign_id = $1 and contact_id = $2",
+        [id, contato, wamid, enviadoEm],
+      );
+      await pool.query(
+        `insert into messages (organization_id, conversation_id, channel_session_id, contact_id, external_id, type, direction, status, sent_via, sent_at)
+         values ($1, $2, $3, $4, $5, 'template', 'outbound', 'delivered', 'automation', $6)`,
+        [ORG, conversaDe.get(contato), canal, contato, wamid, enviadoEm],
+      );
+    }
+
+    // Toques no botão. A 1ª toca duas vezes (conta uma pessoa); a 3ª só 4 dias depois (fora das 72 h);
+    // a 4ª escreve o mesmo texto do botão, mas como texto digitado (não é toque).
+    const mensagemRecebida = (n: number, contato: string, tipo: string, corpo: string, quando: Date) =>
+      pool.query(
+        `insert into messages (organization_id, conversation_id, channel_session_id, contact_id, external_id, type, direction, status, sent_via, sent_at, body)
+         values ($1, $2, $3, $4, $5, $6, 'inbound', 'received', 'user', $7, $8)`,
+        [ORG, conversaDe.get(contato), canal, contato, `wamid.toque.${n}`, tipo, quando, corpo],
+      );
+    await mensagemRecebida(0, contatos[0]!, "button", "Quero meu presente", em(1));
+    await mensagemRecebida(1, contatos[0]!, "button", "Quero meu presente", em(2));
+    await mensagemRecebida(2, contatos[1]!, "button", "Não tenho interesse", em(3));
+    await mensagemRecebida(3, contatos[2]!, "button", "Quero meu presente", new Date(enviadoEm.getTime() + 4 * 86400_000));
+    await mensagemRecebida(4, contatos[3]!, "text", "Quero meu presente", em(1));
+
+    // Agenda: só conta atendimento REALIZADO, marcado e com data DEPOIS do envio — e sem teto de tempo.
+    const atendimento = (contato: string, status: string, criado: Date, inicio: Date) =>
+      pool.query(
+        `insert into calendar_appointments (organization_id, title, starts_at, ends_at, status, contact_id, created_at, cancelled_at, cancellation_reason)
+         values ($1, 'Sessão', $2, $2::timestamptz + interval '30 minutes', $3::text, $4, $5,
+                 case when $3::text = 'cancelled' then $5::timestamptz end,
+                 case when $3::text = 'cancelled' then 'teste' end)`,
+        [ORG, inicio, status, contato, criado],
+      );
+    await atendimento(contatos[3]!, "completed", em(2), em(48)); // conta
+    await atendimento(contatos[3]!, "completed", em(-100), em(-90)); // já era anterior ao envio
+    await atendimento(contatos[3]!, "cancelled", em(2), em(50)); // cancelado
+    await atendimento(contatos[3]!, "confirmed", em(2), em(52)); // ainda não realizado
+    await atendimento(contatos[4]!, "completed", em(5), em(24 * 60)); // 60 dias depois: sem teto de tempo, conta
+
+    // Negócios: só conta GANHO depois do envio; o valor vendido é a soma deles.
+    const { rows: funil } = await pool.query<{ id: string }>(
+      `insert into crm_pipelines (organization_id, name, slug, is_default, position)
+       values ($1, 'Funil complementar', 'funil-complementar-108', false, 100) returning id`,
+      [ORG],
+    );
+    const { rows: etapas } = await pool.query<{ id: string; slug: string }>(
+      `insert into crm_stages (organization_id, pipeline_id, name, slug, position, is_won, is_lost) values
+         ($1, $2, 'Aberta', 'aberta-108', 0, false, false),
+         ($1, $2, 'Ganho', 'ganho-108', 1, true, false)
+       returning id, slug`,
+      [ORG, funil[0]!.id],
+    );
+    const etapaAberta = etapas.find((e) => e.slug === "aberta-108")!.id;
+    const etapaGanha = etapas.find((e) => e.slug === "ganho-108")!.id;
+    const negocio = (contato: string, status: "open" | "won", valor: number | null, fechadoEm: Date | null) =>
+      pool.query(
+        `insert into crm_leads (organization_id, contact_id, pipeline_id, stage_id, title, status, closed_at, value_cents)
+         values ($1, $2, $3, $4, 'negócio de teste', $5, $6, $7)`,
+        [ORG, contato, funil[0]!.id, status === "won" ? etapaGanha : etapaAberta, status, fechadoEm, valor],
+      );
+    await negocio(contatos[4]!, "won", 150000, em(24 * 40)); // conta
+    await negocio(contatos[1]!, "won", 25000, em(10)); // conta
+    await negocio(contatos[3]!, "won", 99900, em(-24)); // fechou antes de receber: não é da campanha
+    await negocio(contatos[0]!, "open", 50000, null); // ainda aberto: não é venda
+
+    const { rows } = await pool.query<{ r: Record<string, unknown> }>(
+      "select public.fn_resultado_complementar_da_campanha($1, $2) as r",
+      [ORG, id],
+    );
+    expect(rows[0]!.r).toEqual({
+      cliques_botao: 2,
+      cliques_por_botao: { "Quero meu presente": 1, "Não tenho interesse": 1 },
+      agendamentos_realizados: 2,
+      vendas: 2,
+      valor_vendido_cents: 175000,
+    });
+
+    // Outra organização não enxerga nada desta campanha.
+    const { rows: alheio } = await pool.query<{ r: Record<string, unknown> }>(
+      "select public.fn_resultado_complementar_da_campanha('00000000-0000-4000-8000-000000000000', $1) as r",
+      [id],
+    );
+    expect(alheio[0]!.r).toEqual({
+      cliques_botao: 0,
+      cliques_por_botao: {},
+      agendamentos_realizados: 0,
+      vendas: 0,
+      valor_vendido_cents: 0,
+    });
+  });
 });

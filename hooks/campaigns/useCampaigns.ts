@@ -46,7 +46,14 @@ export interface ResultadoDaCampanha {
   saidas: number;
   falhas: number;
   falhas_por_codigo: Array<{ codigo: string; quantidade: number; explicacao: string }>;
+  /** Cliques no link do CRM + pessoas que tocaram num botão de resposta. `null` = sem como medir. */
   cliques: number | null;
+  /** Pessoas por botão de resposta rápida, do mais tocado ao menos (migration 0244). */
+  cliques_por_botao: Array<{ botao: string; pessoas: number }>;
+  /** Lado do CRM, sem limite de tempo; `null` quando o cálculo falhou. */
+  agendamentos_realizados: number | null;
+  vendas: number | null;
+  valor_vendido_cents: number | null;
 }
 
 export interface NumeroDaApi {

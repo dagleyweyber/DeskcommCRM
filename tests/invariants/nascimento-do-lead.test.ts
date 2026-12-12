@@ -282,7 +282,12 @@ describe("UM lead por DEMANDA, não um por mensagem", () => {
     expect(rows[0]!.n, "um contato, um card").toBe("1");
   });
 
-  it("depois de FECHADO, quem volta a escrever abre demanda nova", async () => {
+  it("⭐ GANHO nunca volta para a coluna de entrada — nem antes do handler gravar became_customer_at", async () => {
+    // Regra do dono do produto (2026-12-12): lead movido para ganho NÃO volta para
+    // "Novo" quando a pessoa fala de novo. `became_customer_at` é gravado por um
+    // handler assíncrono, então a regra não pode depender dele: aqui o contato NÃO
+    // tem a marca, e mesmo assim o lead ganho segura a porta. Antes desta regra, este
+    // mesmo cenário criava um segundo card em "Novo".
     const contato = await criarContato(ORG_VIVA, "Voltou Pereira");
     const dados = {
       organizationId: ORG_VIVA,
@@ -301,15 +306,39 @@ describe("UM lead por DEMANDA, não um por mensagem", () => {
     );
 
     const segunda = await garantirLeadDaConversa(db, dados);
-    // Sem o filtro `status='open'`, este caso devolveria `ja_existe` — é ele que
-    // prova que a regra é "demanda aberta", não "contato já visto".
-    expect(segunda.criado, "negócio fechado não bloqueia negócio novo").toBe(true);
+    expect(segunda.criado, "ganho não gera card novo sozinho").toBe(false);
+    if (segunda.criado) return;
+    expect(segunda.motivo).toBe("cliente_existente");
 
-    const { rows } = await pool.query<{ n: string }>(
-      "select count(*) as n from crm_leads where contact_id = $1",
+    const { rows } = await pool.query<{ n: string; status: string }>(
+      "select count(*) as n, min(status) as status from crm_leads where contact_id = $1",
       [contato],
     );
-    expect(rows[0]!.n).toBe("2");
+    expect(rows[0]!.n, "continua só o lead ganho, onde estava").toBe("1");
+    expect(rows[0]!.status).toBe("won");
+  });
+
+  it("⭐ cliente reconhecido à mão (existing_customer) também não volta para a entrada", async () => {
+    const contato = await criarContato(ORG_VIVA, "Cliente Antigo Reconhecido");
+    const dados = {
+      organizationId: ORG_VIVA,
+      contactId: contato,
+      conversationId: CONVERSA,
+      nomeDoContato: "Cliente Antigo Reconhecido",
+    };
+    const primeira = await garantirLeadDaConversa(db, dados);
+    expect(primeira.criado).toBe(true);
+    if (!primeira.criado) return;
+
+    await pool.query(
+      "update crm_leads set status = 'existing_customer', closed_at = now() where id = $1",
+      [primeira.leadId],
+    );
+
+    const segunda = await garantirLeadDaConversa(db, dados);
+    expect(segunda.criado).toBe(false);
+    if (segunda.criado) return;
+    expect(segunda.motivo).toBe("cliente_existente");
   });
 
   it("⭐ QUEM JÁ É CLIENTE (became_customer_at) não abre demanda nova sozinho", async () => {
