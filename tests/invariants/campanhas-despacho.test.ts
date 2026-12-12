@@ -611,9 +611,10 @@ describe("parada automática, espera em blocos e painel (migration 0218)", () =>
     // Agenda: só conta atendimento REALIZADO, marcado e com data DEPOIS do envio — e sem teto de tempo.
     const atendimento = (contato: string, status: string, criado: Date, inicio: Date) =>
       pool.query(
-        `insert into calendar_appointments (organization_id, title, starts_at, ends_at, status, contact_id, created_at, cancelled_at)
+        `insert into calendar_appointments (organization_id, title, starts_at, ends_at, status, contact_id, created_at, cancelled_at, cancellation_reason)
          values ($1, 'Sessão', $2, $2::timestamptz + interval '30 minutes', $3::text, $4, $5,
-                 case when $3::text = 'cancelled' then $5::timestamptz end)`,
+                 case when $3::text = 'cancelled' then $5::timestamptz end,
+                 case when $3::text = 'cancelled' then 'teste' end)`,
         [ORG, inicio, status, contato, criado],
       );
     await atendimento(contatos[3]!, "completed", em(2), em(48)); // conta
