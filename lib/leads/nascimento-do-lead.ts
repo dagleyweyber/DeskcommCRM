@@ -320,10 +320,11 @@ async function reabreLead(
  * primeiro já fechou antes do segundo clique).
  *
  * **Mas quando fecha porque a pessoa JÁ É CLIENTE** (`won`, ou reconhecida à
- * mão em `marcar-cliente-existente.ts` — o mesmo sinal, `contacts.
- * became_customer_at`), a próxima mensagem NÃO nasce card sozinha, e não
- * reabre nada — essa é a ÚNICA exceção à regra acima. Ver o comentário no
- * passo 2.5 abaixo para o porquê.
+ * mão em `marcar-cliente-existente.ts` — `existing_customer`, mesmo sinal de
+ * `contacts.became_customer_at`), a próxima mensagem NÃO nasce card sozinha, e
+ * não reabre nada — essa é a ÚNICA exceção à regra acima. Ganho NUNCA volta para
+ * a coluna de entrada; só o PERDIDO volta. Ver o comentário no passo 2.5 abaixo
+ * para o porquê.
  */
 export async function garantirLeadDaConversa(
   db: SupabaseClient,
@@ -372,7 +373,24 @@ export async function garantirLeadDaConversa(
   // visível, `components/inbox/CRMSidePanel.tsx`) já é o caminho de UM clique
   // pra abrir negociação nova quando o atendente identificar interesse de
   // verdade — não precisa de tela nova.
-  if (contato?.became_customer_at) return { criado: false, motivo: "cliente_existente" };
+  //
+  // O sinal é DUPLO de propósito (2026-12-12): `became_customer_at` é gravado por um
+  // handler ASSÍNCRONO depois do `lead.won`, então entre o ganho e o handler rodar
+  // — ou se ele falhar, ou se o ganho vier de uma importação — o contato ganhava um
+  // card novo na coluna de entrada ("o ganho volta para Novo"). O estado do próprio
+  // lead (`won` / `existing_customer`) é a fonte que já estava gravada e não
+  // depende de handler nenhum. Só o PERDIDO volta para a entrada (passo 2.7).
+  const { data: fechadoComoCliente } = await db
+    .from("crm_leads")
+    .select("id")
+    .eq("organization_id", organizationId)
+    .eq("contact_id", contactId)
+    .in("status", ["won", "existing_customer"])
+    .limit(1)
+    .maybeSingle();
+  if (contato?.became_customer_at || fechadoComoCliente) {
+    return { criado: false, motivo: "cliente_existente" };
+  }
 
   // 2.7 · já existiu demanda PERDIDA algum dia?
   //
