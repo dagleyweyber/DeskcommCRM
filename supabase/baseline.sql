@@ -17862,6 +17862,92 @@ revoke execute on function public.fn_resultado_da_campanha(uuid, uuid, timestamp
 revoke execute on function public.fn_resultado_da_campanha(uuid, uuid, timestamptz) from authenticated;
 grant execute on function public.fn_resultado_da_campanha(uuid, uuid, timestamptz) to service_role;
 
+-- ---- cliques nos botões de resposta e resultado do CRM no painel da campanha (migration 0244) ----
+-- Espelho idempotente da migration 0244. Fica ANTES da varredura de anon (é função); plpgsql, então
+-- as tabelas (criadas depois daqui) só são resolvidas na execução.
+create or replace function public.fn_resultado_complementar_da_campanha(
+  p_org uuid,
+  p_campaign uuid
+)
+returns jsonb
+language plpgsql
+stable
+set search_path = public
+as $
+declare
+  v_resultado jsonb;
+begin
+  with dest as (
+    -- Um registro por contato (o primeiro envio aceito) e a conversa em que o modelo saiu.
+    select distinct on (r.contact_id)
+           r.contact_id,
+           r.sent_at as enviado_em,
+           m.conversation_id
+      from public.whatsapp_campaign_recipients r
+      left join public.messages m
+        on m.organization_id = r.organization_id
+       and m.external_id = r.external_id
+     where r.campaign_id = p_campaign
+       and r.organization_id = p_org
+       and r.status = 'sent'
+       and r.contact_id is not null
+     order by r.contact_id, r.sent_at
+  ),
+  toques as (
+    -- Toque em botão de resposta rápida = mensagem recebida do tipo `button`.
+    select d.contact_id,
+           coalesce(nullif(btrim(i.body), ''), '(botão sem texto)') as botao
+      from dest d
+      join public.messages i
+        on i.conversation_id = d.conversation_id
+       and i.organization_id = p_org
+       and i.direction = 'inbound'
+       and i.type = 'button'
+       and i.sent_at >= d.enviado_em
+       and i.sent_at < d.enviado_em + interval '72 hours'
+  ),
+  por_botao as (
+    select botao, count(distinct contact_id) as pessoas
+      from toques
+     group by botao
+  ),
+  agendamentos as (
+    select count(*) as total
+      from dest d
+      join public.calendar_appointments a
+        on a.organization_id = p_org
+       and a.contact_id = d.contact_id
+       and a.status = 'completed'
+       and a.created_at >= d.enviado_em
+       and a.starts_at >= d.enviado_em
+  ),
+  vendas as (
+    select count(*) as total,
+           coalesce(sum(l.value_cents), 0) as valor_cents
+      from dest d
+      join public.crm_leads l
+        on l.organization_id = p_org
+       and l.contact_id = d.contact_id
+       and l.status = 'won'
+       and l.closed_at >= d.enviado_em
+  )
+  select jsonb_build_object(
+           'cliques_botao', (select count(distinct contact_id) from toques),
+           'cliques_por_botao', coalesce(
+             (select jsonb_object_agg(botao, pessoas) from por_botao), '{}'::jsonb),
+           'agendamentos_realizados', (select total from agendamentos),
+           'vendas', (select total from vendas),
+           'valor_vendido_cents', (select valor_cents from vendas)
+         )
+    into v_resultado;
+  return v_resultado;
+end;
+$;
+
+revoke execute on function public.fn_resultado_complementar_da_campanha(uuid, uuid) from public, anon;
+revoke execute on function public.fn_resultado_complementar_da_campanha(uuid, uuid) from authenticated;
+grant execute on function public.fn_resultado_complementar_da_campanha(uuid, uuid) to service_role;
+
 -- ---- confirmação de agendamento: dedup só pelo envio (migrations 0219 + 0221) ----
 -- Espelho idempotente. Fica ANTES da varredura de anon (são funções). A 0219 (CTEs
 -- `materialized`, ainda lendo crm_lead_activities) foi substituída pela 0221 no

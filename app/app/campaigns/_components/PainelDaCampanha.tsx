@@ -1,7 +1,8 @@
 "use client";
 /**
  * O resultado de UMA campanha, aberto pelo botão "Ver resultados" do cartão: aceitas pela Meta,
- * entregues, lidas, respostas, saídas e cliques, e as falhas agrupadas por motivo.
+ * entregues, lidas, respostas, saídas e cliques, as falhas agrupadas por motivo e, do lado do CRM,
+ * atendimentos realizados, vendas e valor vendido de quem recebeu.
  *
  * Os percentuais são sobre quem RECEBEU (entregues) — é a régua que a Meta usa para a qualidade.
  */
@@ -12,15 +13,23 @@ function pct(parte: number, base: number): string | null {
   return `${((parte / base) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
 }
 
+/** Valor em reais a partir de centavos, no padrão brasileiro. */
+function reais(centavos: number): string {
+  return (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+}
+
 function Numero({
   rotulo,
   valor,
+  texto,
   detalhe,
   alerta,
   testId,
 }: {
   rotulo: string;
   valor: number | null;
+  /** Já formatado (dinheiro); quando vem, vale no lugar de `valor`. */
+  texto?: string | null;
   detalhe?: string | null;
   alerta?: boolean;
   testId: string;
@@ -29,7 +38,7 @@ function Numero({
     <div className="flex flex-col rounded-md border border-border p-3" data-testid={testId}>
       <span className="text-xs text-muted-foreground">{rotulo}</span>
       <span className={`text-lg font-semibold tabular-nums ${alerta ? "text-destructive" : ""}`}>
-        {valor === null ? "—" : valor.toLocaleString("pt-BR")}
+        {texto ?? (valor === null ? "—" : valor.toLocaleString("pt-BR"))}
       </span>
       {detalhe && <span className="text-xs text-muted-foreground">{detalhe}</span>}
     </div>
@@ -45,6 +54,9 @@ export function PainelDaCampanha({ campanhaId, andando }: { campanhaId: string; 
   const r = data.data;
   const semEntrega = r.aceitas > 0 && r.entregues === 0;
   const taxaDeSaida = r.entregues > 0 ? r.saidas / r.entregues : 0;
+  // "13 Quero meu presente · 2 Não tenho interesse": quantas pessoas tocaram em cada botão.
+  const porBotao = r.cliques_por_botao ?? [];
+  const detalheDosBotoes = porBotao.length > 0 ? porBotao.map((b) => `${b.pessoas} ${b.botao}`).join(" · ") : null;
 
   return (
     <div className="flex flex-col gap-3" data-testid="painel-da-campanha">
@@ -60,7 +72,12 @@ export function PainelDaCampanha({ campanhaId, andando }: { campanhaId: string; 
           alerta={taxaDeSaida >= 0.02}
           testId="painel-saidas"
         />
-        <Numero rotulo="Cliques no botão" valor={r.cliques} testId="painel-cliques" />
+        <Numero
+          rotulo="Cliques no botão"
+          valor={r.cliques}
+          detalhe={detalheDosBotoes}
+          testId="painel-cliques"
+        />
         <Numero rotulo="Falhas" valor={r.falhas} alerta={r.falhas > 0} testId="painel-falhas" />
       </div>
 
@@ -71,9 +88,31 @@ export function PainelDaCampanha({ campanhaId, andando }: { campanhaId: string; 
         </p>
       )}
       <p className="text-xs text-muted-foreground">
-        Respostas e pedidos para sair contam até 72 horas depois do envio. Lidas dependem da confirmação de
-        leitura do cliente, que pode estar desligada.
+        Respostas, pedidos para sair e cliques nos botões contam até 72 horas depois do envio. Lidas dependem da
+        confirmação de leitura do cliente, que pode estar desligada.
       </p>
+
+      <div className="flex flex-col gap-2" data-testid="painel-resultado-crm">
+        <span className="text-sm font-medium">Resultado no CRM</span>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <Numero
+            rotulo="Agendamentos realizados"
+            valor={r.agendamentos_realizados}
+            testId="painel-agendamentos"
+          />
+          <Numero rotulo="Vendas" valor={r.vendas} testId="painel-vendas" />
+          <Numero
+            rotulo="Valor vendido"
+            valor={r.valor_vendido_cents}
+            texto={r.valor_vendido_cents === null ? null : reais(r.valor_vendido_cents)}
+            testId="painel-valor-vendido"
+          />
+        </div>
+        <p className="text-xs text-muted-foreground">
+          Vem do CRM, sem prazo: entra aqui assim que o atendimento é marcado como realizado ou o negócio é
+          marcado como ganho. Conta só quem recebeu esta campanha e teve o agendamento ou a venda depois do envio.
+        </p>
+      </div>
 
       {r.falhas_por_codigo.length > 0 && (
         <div className="flex flex-col gap-1" data-testid="painel-falhas-por-codigo">
