@@ -20,13 +20,13 @@ import { z } from "zod";
 import type { AudienceMember } from "./audience";
 
 /** As janelas que a tela oferece. Valor fora delas é recusado pela API. */
-export const JANELAS_EM_DIAS = [1, 2, 3, 4, 7] as const;
+export const JANELAS_EM_DIAS = [1, 2, 3, 4, 7, 30] as const;
 export type JanelaEmDias = (typeof JANELAS_EM_DIAS)[number];
 
 /** Campos das regras no corpo da criação e da contagem (snake_case, como a API). */
 export const regrasDeEnvioSchema = z.object({
   excluir_quem_recebeu_dias: z
-    .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(7)])
+    .union([z.literal(1), z.literal(2), z.literal(3), z.literal(4), z.literal(7), z.literal(30)])
     .nullable()
     .optional(),
   limite: z.number().int().min(1).max(100_000).nullable().optional(),
