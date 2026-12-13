@@ -637,7 +637,7 @@ describe("processNode — ai_classify / action", () => {
 });
 
 describe("processNode — action: modelo da Meta e texto personalizado", () => {
-  const acao = (config: FlowNode extends infer N ? (N extends { type: "action" } ? N["config"] : never) : never): FlowNode => ({
+  const acao = (config: Extract<FlowNode, { type: "action" }>["config"]): FlowNode => ({
     id: "a1",
     type: "action",
     label: "Enviar",
