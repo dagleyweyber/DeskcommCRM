@@ -341,6 +341,44 @@ describe('graph-schema', () => {
     });
   });
 
+  describe('action: meta_template e custom_text', () => {
+    it('aceita modelo da Meta com variáveis de contato e texto fixo', () => {
+      const r = actionConfigSchema.safeParse({
+        mode: 'meta_template',
+        template_name: 'retorno_cliente',
+        template_language: 'pt_BR',
+        variable_mapping: { '1': { kind: 'contact_first_name' }, '2': { kind: 'fixed', value: 'sexta' } },
+      });
+      expect(r.success).toBe(true);
+    });
+
+    it('modelo da Meta sem variable_mapping vira mapa vazio', () => {
+      const r = actionConfigSchema.safeParse({ mode: 'meta_template', template_name: 'x', template_language: 'pt_BR' });
+      expect(r.success && r.data.mode === 'meta_template' ? r.data.variable_mapping : null).toEqual({});
+    });
+
+    it('recusa origem de agendamento: no follow-up ela resolveria para texto vazio', () => {
+      const r = actionConfigSchema.safeParse({
+        mode: 'meta_template',
+        template_name: 'x',
+        template_language: 'pt_BR',
+        variable_mapping: { '1': { kind: 'appointment_date' } },
+      });
+      expect(r.success).toBe(false);
+    });
+
+    it('recusa modelo sem nome ou sem idioma', () => {
+      expect(actionConfigSchema.safeParse({ mode: 'meta_template', template_name: '', template_language: 'pt_BR' }).success).toBe(false);
+      expect(actionConfigSchema.safeParse({ mode: 'meta_template', template_name: 'x' }).success).toBe(false);
+    });
+
+    it('texto personalizado: aceita texto, recusa vazio ou só espaços', () => {
+      expect(actionConfigSchema.safeParse({ mode: 'custom_text', text: 'Oi, tudo bem?' }).success).toBe(true);
+      expect(actionConfigSchema.safeParse({ mode: 'custom_text', text: '' }).success).toBe(false);
+      expect(actionConfigSchema.safeParse({ mode: 'custom_text', text: '   ' }).success).toBe(false);
+    });
+  });
+
   describe('conditionConfigSchema', () => {
     it('accepts valid condition', () => {
       const result = conditionConfigSchema.safeParse({

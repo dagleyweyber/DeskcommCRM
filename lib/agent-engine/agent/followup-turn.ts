@@ -16,6 +16,10 @@
  * NUNCA do payload do modelo — o cron só carrega o snapshot da promessa (F3-02).
  */
 import { z } from 'zod';
+import { isStatusSendable } from '@/lib/channels/meta/template-binding';
+import { renderTemplateBody } from '@/lib/channels/meta/render-template';
+import { followupVariableSourceSchema } from '@/lib/messaging/variable-source-schema';
+import { resolveValuesForRecipient } from '@/lib/messaging/variable-mapping';
 import type pg from 'pg';
 
 import { withFields } from '../obs/logger';
@@ -69,7 +73,9 @@ export const followupTurnPayloadSchema = z
     // (schedule_followup / F3-03 / F3-04) intocado — nem lido.
     followup_enrollment_id: z.string().uuid().optional(),
     node_id: z.string().min(1).optional(),
-    purpose: z.enum(['send_message', 'send_media', 'send_template', 'classify', 'plan_timing']).optional(),
+    purpose: z
+      .enum(['send_message', 'send_media', 'send_template', 'send_meta_template', 'send_text', 'classify', 'plan_timing'])
+      .optional(),
     prompt_hint: z.string().optional(),
     classes: z.array(z.string()).optional(),
     hint: z.string().optional(),
@@ -80,6 +86,12 @@ export const followupTurnPayloadSchema = z
     caption: z.string().optional(),
     // purpose 'send_template' (nó Ação, mode 'template'): texto já pronto, sem LLM.
     template_id: z.string().uuid().optional(),
+    // purpose 'send_meta_template' (nó Ação, mode 'meta_template'): modelo aprovado da Meta.
+    template_name: z.string().min(1).optional(),
+    template_language: z.string().min(1).optional(),
+    variable_mapping: z.record(z.string(), followupVariableSourceSchema).optional(),
+    // purpose 'send_text' (nó Ação, mode 'custom_text'): texto digitado no nó.
+    text: z.string().min(1).optional(),
     // purpose 'plan_timing': as esperas adaptativas do fluxo inteiro, na ordem.
     waits: z
       .array(
@@ -297,6 +309,10 @@ export function createFollowupTurnHandler(deps: FollowupTurnDeps) {
         mediaMime: payload.media_mime,
         caption: payload.caption,
         templateId: payload.template_id,
+        templateName: payload.template_name,
+        templateLanguage: payload.template_language,
+        variableMapping: payload.variable_mapping,
+        text: payload.text,
       });
       return;
     }
@@ -355,7 +371,15 @@ async function runFlowDrivenTurn(
   input: {
     enrollmentId: string;
     nodeId: string | undefined;
-    purpose: 'send_message' | 'send_media' | 'send_template' | 'classify' | 'plan_timing' | undefined;
+    purpose:
+      | 'send_message'
+      | 'send_media'
+      | 'send_template'
+      | 'send_meta_template'
+      | 'send_text'
+      | 'classify'
+      | 'plan_timing'
+      | undefined;
     promptHint: string | undefined;
     classes: string[] | undefined;
     hint: string | undefined;
@@ -365,6 +389,10 @@ async function runFlowDrivenTurn(
     mediaMime: string | undefined;
     caption: string | undefined;
     templateId: string | undefined;
+    templateName: string | undefined;
+    templateLanguage: string | undefined;
+    variableMapping: Record<string, z.infer<typeof followupVariableSourceSchema>> | undefined;
+    text: string | undefined;
   },
 ): Promise<void> {
   if (input.nodeId === undefined || input.purpose === undefined) {
@@ -482,6 +510,88 @@ async function runFlowDrivenTurn(
       return;
     }
     throw new Error(`followup_turn send_template: envio não concluiu (${outcome.kind})`);
+  }
+
+  if (input.purpose === 'send_text') {
+    // Determinístico, SEM LLM: o texto foi digitado no nó. Só sai dentro da janela de 24h do
+    // WhatsApp oficial; fora dela o envio falha e vira aviso na Central (o caminho para
+    // reabrir a conversa é o modelo aprovado pela Meta).
+    if (input.text === undefined) {
+      throw new Error('followup_turn send_text: payload sem text — engine incompleto');
+    }
+    const outcome = await sendTurnMessage(pool, deps.crmCfg, {
+      tenantId: target.tenantId,
+      leadId: target.leadId,
+      jobId: job.id,
+      seq: 1,
+      conversationId: target.conversationId,
+      body: input.text,
+    });
+    if (outcome.kind === 'sent' || outcome.kind === 'already_sent' || outcome.kind === 'queued') {
+      await complete(pool, { organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
+      return;
+    }
+    throw new Error(`followup_turn send_text: envio não concluiu (${outcome.kind})`);
+  }
+
+  if (input.purpose === 'send_meta_template') {
+    // Determinístico, SEM LLM: modelo aprovado pela Meta, com as variáveis resolvidas AGORA a
+    // partir do contato (o fluxo roda sobre quem entrar, não há destinatário fixo).
+    if (input.templateName === undefined || input.templateLanguage === undefined) {
+      throw new Error('followup_turn send_meta_template: payload sem template_name/template_language — engine incompleto');
+    }
+    // O modelo pertence à CONTA (WABA) do número que envia: filtra pelo número da conversa,
+    // senão dois números com o mesmo nome de modelo devolveriam duas linhas.
+    const { rows: modeloRows } = await pool.query<{
+      components: unknown;
+      parameter_format: string;
+      status: string;
+    }>(
+      `select mt.components, mt.parameter_format, mt.status
+         from meta_templates mt
+         join channel_sessions cs on cs.id = $4 and cs.organization_id = mt.organization_id
+        where mt.organization_id = $1 and mt.name = $2 and mt.language = $3
+          and (cs.meta_waba_id is null or mt.waba_id = cs.meta_waba_id)`,
+      [target.tenantId, input.templateName, input.templateLanguage, target.channelSessionId],
+    );
+    const modelo = modeloRows[0];
+    if (modelo === undefined) {
+      throw new Error(
+        `followup_turn send_meta_template: modelo "${input.templateName}" (${input.templateLanguage}) não existe no número desta conversa`,
+      );
+    }
+    if (!isStatusSendable(modelo.status)) {
+      throw new Error(
+        `followup_turn send_meta_template: modelo "${input.templateName}" está ${modelo.status} na Meta — só APPROVED pode ser enviado`,
+      );
+    }
+    const { rows: contatoRows } = await pool.query<{ display_name: string | null }>(
+      `select c.display_name from conversations v join contacts c on c.id = v.contact_id
+        where v.id = $1 and v.organization_id = $2`,
+      [target.conversationId, target.tenantId],
+    );
+    const values = resolveValuesForRecipient(input.variableMapping ?? {}, {
+      displayName: contatoRows[0]?.display_name ?? '',
+    });
+    const outcome = await sendTurnMessage(pool, deps.crmCfg, {
+      tenantId: target.tenantId,
+      leadId: target.leadId,
+      jobId: job.id,
+      seq: 1,
+      conversationId: target.conversationId,
+      // O texto RENDERIZADO: é o que entra no hash de idempotência e o que o contato lê.
+      body: renderTemplateBody(modelo.components, values, {
+        name: input.templateName,
+        language: input.templateLanguage,
+        parameterFormat: modelo.parameter_format,
+      }),
+      template: { name: input.templateName, language: input.templateLanguage, values },
+    });
+    if (outcome.kind === 'sent' || outcome.kind === 'already_sent' || outcome.kind === 'queued') {
+      await complete(pool, { organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });
+      return;
+    }
+    throw new Error(`followup_turn send_meta_template: envio não concluiu (${outcome.kind})`);
   }
 
   if (input.purpose === 'classify') {

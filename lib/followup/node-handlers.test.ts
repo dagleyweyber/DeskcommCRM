@@ -636,6 +636,34 @@ describe("processNode — ai_classify / action", () => {
   });
 });
 
+describe("processNode — action: modelo da Meta e texto personalizado", () => {
+  const acao = (config: FlowNode extends infer N ? (N extends { type: "action" } ? N["config"] : never) : never): FlowNode => ({
+    id: "a1",
+    type: "action",
+    label: "Enviar",
+    position: { x: 0, y: 0 },
+    config,
+  });
+
+  it("⭐ modelo da Meta pede send_meta_template, nunca send_message (a IA não pode reescrever)", () => {
+    const node = acao({ mode: "meta_template", template_name: "retorno", template_language: "pt_BR", variable_mapping: {} });
+    expect(processNode({ node, edges: [], enrollment: enrollment(), lead: lead(), clock })).toEqual({
+      kind: "enqueue_turn",
+      purpose: "send_meta_template",
+      wake_status: "active",
+    });
+  });
+
+  it("⭐ texto personalizado pede send_text, nunca send_message", () => {
+    const node = acao({ mode: "custom_text", text: "Oi!" });
+    expect(processNode({ node, edges: [], enrollment: enrollment(), lead: lead(), clock })).toEqual({
+      kind: "enqueue_turn",
+      purpose: "send_text",
+      wake_status: "active",
+    });
+  });
+});
+
 describe("processNode — end", () => {
   it("converted maps straight through", () => {
     const node: FlowNode = { id: "e1", type: "end", label: "Done", position: { x: 0, y: 0 }, config: { outcome: "converted" } };
