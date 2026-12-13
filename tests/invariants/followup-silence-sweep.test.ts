@@ -321,10 +321,11 @@ describe("runSilenceSweep — enrolla contato silencioso gateado, sem duplicar",
     expect(enrollment.rows[0]!.current_node_id).toBe("t1");
     expect(enrollment.rows[0]!.status).toBe("active");
 
-    // 2ª varredura: unique-live index barra duplicata — vira skipped_existing, não erro.
+    // 2ª varredura: o contato JÁ foi inscrito depois da última fala dele (mesmo episódio de
+    // silêncio) — pula antes de tentar inserir; sem duplicata e sem erro.
     const summary2 = await runSilenceSweep(deps);
     expect(summary2.enrolled).toBe(0);
-    expect(summary2.skipped_existing).toBeGreaterThanOrEqual(1);
+    expect(summary2.skipped_same_episode).toBeGreaterThanOrEqual(1);
     expect(await countEnrollments(pointerId, contactId)).toBe(1);
 
     expect(versionId).toBeTruthy(); // sanity — version foi realmente usada (current_node_id veio do grafo pinado nela)
