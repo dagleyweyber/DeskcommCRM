@@ -121,7 +121,18 @@ export function describeNodeConfig(type: NodeType, config: FlowNode["config"]): 
     }
     case "action": {
       const c = config as ConfigOf<"action">;
-      return c.mode === "ai_message" ? c.prompt_hint : "Template fixo";
+      switch (c.mode) {
+        case "ai_message":
+          return c.prompt_hint;
+        case "meta_template":
+          return `Modelo Meta: ${c.template_name}`;
+        case "custom_text":
+          return c.text;
+        case "media":
+          return "Arquivo pronto";
+        case "template":
+          return "Texto salvo";
+      }
     }
     case "end": {
       const c = config as ConfigOf<"end">;
