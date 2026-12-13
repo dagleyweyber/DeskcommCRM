@@ -20,6 +20,7 @@ import { isStatusSendable } from '@/lib/channels/meta/template-binding';
 import { renderTemplateBody } from '@/lib/channels/meta/render-template';
 import { followupVariableSourceSchema } from '@/lib/messaging/variable-source-schema';
 import { resolveValuesForRecipient } from '@/lib/messaging/variable-mapping';
+import { renderizarTextoComVariaveis } from '@/lib/messaging/texto-com-variaveis';
 import type pg from 'pg';
 
 import { withFields } from '../obs/logger';
@@ -519,13 +520,19 @@ async function runFlowDrivenTurn(
     if (input.text === undefined) {
       throw new Error('followup_turn send_text: payload sem text — engine incompleto');
     }
+    // Só {{primeiro_nome}} / {{nome}} são trocados; o resto sai exatamente como digitado.
+    const { rows: nomeRows } = await pool.query<{ display_name: string | null }>(
+      `select c.display_name from conversations v join contacts c on c.id = v.contact_id
+        where v.id = $1 and v.organization_id = $2`,
+      [target.conversationId, target.tenantId],
+    );
     const outcome = await sendTurnMessage(pool, deps.crmCfg, {
       tenantId: target.tenantId,
       leadId: target.leadId,
       jobId: job.id,
       seq: 1,
       conversationId: target.conversationId,
-      body: input.text,
+      body: renderizarTextoComVariaveis(input.text, nomeRows[0]?.display_name),
     });
     if (outcome.kind === 'sent' || outcome.kind === 'already_sent' || outcome.kind === 'queued') {
       await complete(pool, { organizationId: target.tenantId, enrollmentId, nodeId, result: { kind: 'sent' } });

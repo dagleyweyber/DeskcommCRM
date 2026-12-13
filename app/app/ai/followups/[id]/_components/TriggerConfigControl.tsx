@@ -56,6 +56,12 @@ interface TriggerFormState {
   kind: TriggerKind;
   thresholdMinutes: number;
   segments: string;
+  /** "" = sem teto (comportamento antigo). */
+  maxSilenceMinutes: string;
+  awaitingAgentReply: boolean;
+  /** "" = sem restrição de horário. */
+  sendStart: string;
+  sendEnd: string;
   stageId: string;
   cancelOnReply: boolean;
 }
@@ -86,7 +92,17 @@ function parseTriggerConfig(raw: Record<string, unknown>): TriggerFormState {
           ? "case_opened"
           : "manual";
   const params =
-    (raw.params as { threshold_minutes?: number; segments?: string[]; stage_id?: string } | undefined) ?? {};
+    (raw.params as
+      | {
+          threshold_minutes?: number;
+          segments?: string[];
+          stage_id?: string;
+          max_silence_minutes?: number;
+          awaiting_agent_reply?: boolean;
+          send_hours?: { start?: number; end?: number };
+        }
+      | undefined) ?? {};
+  const silence = kind === "silence";
   return {
     kind,
     thresholdMinutes:
@@ -94,6 +110,10 @@ function parseTriggerConfig(raw: Record<string, unknown>): TriggerFormState {
         ? params.threshold_minutes
         : DEFAULT_THRESHOLD_MINUTES,
     segments: kind === "silence" && Array.isArray(params.segments) ? params.segments.join(", ") : "",
+    maxSilenceMinutes: silence && typeof params.max_silence_minutes === "number" ? String(params.max_silence_minutes) : "",
+    awaitingAgentReply: silence && params.awaiting_agent_reply === true,
+    sendStart: silence && typeof params.send_hours?.start === "number" ? String(params.send_hours.start) : "",
+    sendEnd: silence && typeof params.send_hours?.end === "number" ? String(params.send_hours.end) : "",
     stageId: kind === "stage_change" && typeof params.stage_id === "string" ? params.stage_id : "",
     cancelOnReply: raw.cancel_on_reply === true,
   };
@@ -117,7 +137,15 @@ function toTriggerConfig(form: TriggerFormState): Record<string, unknown> {
     .filter(Boolean);
   return {
     kind: "silence",
-    params: { threshold_minutes: form.thresholdMinutes, ...(segments.length > 0 ? { segments } : {}) },
+    params: {
+      threshold_minutes: form.thresholdMinutes,
+      ...(segments.length > 0 ? { segments } : {}),
+      ...(form.maxSilenceMinutes !== "" ? { max_silence_minutes: Number(form.maxSilenceMinutes) } : {}),
+      ...(form.awaitingAgentReply ? { awaiting_agent_reply: true } : {}),
+      ...(form.sendStart !== "" && form.sendEnd !== ""
+        ? { send_hours: { start: Number(form.sendStart), end: Number(form.sendEnd) } }
+        : {}),
+    },
     ...cancelOnReply,
   };
 }
@@ -170,6 +198,23 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
     setForm(next);
   }, [triggerConfig, open]);
 
+  const maxSilence = form.maxSilenceMinutes === "" ? null : Number(form.maxSilenceMinutes);
+  const maxSilenceInvalid =
+    form.kind === "silence" &&
+    maxSilence !== null &&
+    (!Number.isInteger(maxSilence) || maxSilence <= form.thresholdMinutes || maxSilence > 43_200);
+  const sendHoursInvalid =
+    form.kind === "silence" &&
+    (form.sendStart !== "" || form.sendEnd !== "") &&
+    !(
+      form.sendStart !== "" &&
+      form.sendEnd !== "" &&
+      Number.isInteger(Number(form.sendStart)) &&
+      Number.isInteger(Number(form.sendEnd)) &&
+      Number(form.sendStart) >= 0 &&
+      Number(form.sendEnd) <= 24 &&
+      Number(form.sendStart) < Number(form.sendEnd)
+    );
   const thresholdInvalid =
     form.kind === "silence" && (!Number.isFinite(form.thresholdMinutes) || form.thresholdMinutes < MIN_THRESHOLD_MINUTES);
   // Gatilho de etapa sem etapa escolhida não é rascunho: é um fluxo que ficaria
@@ -178,11 +223,17 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
   const dirty =
     form.kind !== saved.kind ||
     form.cancelOnReply !== saved.cancelOnReply ||
-    (form.kind === "silence" && (form.thresholdMinutes !== saved.thresholdMinutes || form.segments !== saved.segments)) ||
+    (form.kind === "silence" &&
+      (form.thresholdMinutes !== saved.thresholdMinutes ||
+        form.segments !== saved.segments ||
+        form.maxSilenceMinutes !== saved.maxSilenceMinutes ||
+        form.awaitingAgentReply !== saved.awaitingAgentReply ||
+        form.sendStart !== saved.sendStart ||
+        form.sendEnd !== saved.sendEnd)) ||
     (form.kind === "stage_change" && form.stageId !== saved.stageId);
 
   const onSave = () => {
-    if (thresholdInvalid || stageInvalid) return;
+    if (thresholdInvalid || stageInvalid || maxSilenceInvalid || sendHoursInvalid) return;
     update.mutate(toTriggerConfig(form), {
       onSuccess: () => {
         setSaved(form);
@@ -316,6 +367,61 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
                   onChange={(e) => setForm((f) => ({ ...f, segments: e.target.value }))}
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="trigger-max-silence">Silêncio máximo em minutos (opcional)</Label>
+                <Input
+                  id="trigger-max-silence"
+                  type="number"
+                  placeholder="ex: 1410"
+                  value={form.maxSilenceMinutes}
+                  onChange={(e) => setForm((f) => ({ ...f, maxSilenceMinutes: e.target.value }))}
+                  aria-invalid={maxSilenceInvalid}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Sem este limite, entram também contatos calados há meses. Para texto livre, use um valor
+                  abaixo de 1440 (24 h).
+                </p>
+                {maxSilenceInvalid && (
+                  <p className="text-xs text-error-fg">Precisa ser maior que os minutos de silêncio.</p>
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="trigger-awaiting-agent">Só quem ficou sem responder o agente</Label>
+                <Switch
+                  id="trigger-awaiting-agent"
+                  checked={form.awaitingAgentReply}
+                  onCheckedChange={(checked) => setForm((f) => ({ ...f, awaitingAgentReply: checked }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="trigger-send-start">Horário para começar o fluxo (opcional)</Label>
+                <div className="flex items-center gap-2">
+                  <Input
+                    id="trigger-send-start"
+                    type="number"
+                    min={0}
+                    max={23}
+                    placeholder="das 8"
+                    value={form.sendStart}
+                    onChange={(e) => setForm((f) => ({ ...f, sendStart: e.target.value }))}
+                    aria-invalid={sendHoursInvalid}
+                  />
+                  <Input
+                    id="trigger-send-end"
+                    aria-label="Até a hora"
+                    type="number"
+                    min={1}
+                    max={24}
+                    placeholder="até 20"
+                    value={form.sendEnd}
+                    onChange={(e) => setForm((f) => ({ ...f, sendEnd: e.target.value }))}
+                    aria-invalid={sendHoursInvalid}
+                  />
+                </div>
+                {sendHoursInvalid && (
+                  <p className="text-xs text-error-fg">Preencha as duas horas, com a primeira menor que a segunda.</p>
+                )}
+              </div>
             </>
           )}
 
@@ -332,7 +438,7 @@ export function TriggerConfigControl({ flowId, triggerConfig }: Props) {
             type="button"
             size="sm"
             className="w-full"
-            disabled={!dirty || thresholdInvalid || stageInvalid || update.isPending}
+            disabled={!dirty || thresholdInvalid || stageInvalid || maxSilenceInvalid || sendHoursInvalid || update.isPending}
             onClick={onSave}
             data-testid="trigger-config-save"
           >

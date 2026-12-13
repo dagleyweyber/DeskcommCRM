@@ -25436,4 +25436,9 @@ create index if not exists idx_webhook_events_log_channel_session
   on public.webhook_events_log (channel_session_id)
   where channel_session_id is not null;
 
+-- 0247 — índice da varredura de silêncio do follow-up (faixa de last_inbound_at por organização).
+create index if not exists idx_conversations_org_last_inbound
+  on public.conversations (organization_id, last_inbound_at)
+  where last_inbound_at is not null;
+
 notify pgrst, 'reload schema';

@@ -406,7 +406,8 @@ export function ActionForm({
           />
           <p className="text-xs text-text-muted">
             Texto livre só chega se o contato tiver falado com você nas últimas 24 horas. Depois disso, o
-            WhatsApp exige um modelo aprovado pela Meta.
+            WhatsApp exige um modelo aprovado pela Meta. Use {"{{primeiro_nome}}"} ou {"{{nome}}"} para
+            colocar o nome do contato.
           </p>
         </div>
       )}
