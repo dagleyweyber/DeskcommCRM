@@ -25441,4 +25441,27 @@ create index if not exists idx_conversations_org_last_inbound
   on public.conversations (organization_id, last_inbound_at)
   where last_inbound_at is not null;
 
+-- 0248 — pausar agente lembra a versão que estava no ar (paused_version_id) + trigger que encerra a pausa ao publicar.
+alter table public.ai_agents
+  add column if not exists paused_version_id uuid
+    references public.ai_agent_versions(id) on delete set null;
+
+create or replace function public.fn_ai_agents_limpa_pausa()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $
+begin
+  if new.published_version_id is not null then
+    new.paused_version_id := null;
+  end if;
+  return new;
+end;
+$;
+
+drop trigger if exists trg_ai_agents_limpa_pausa on public.ai_agents;
+create trigger trg_ai_agents_limpa_pausa
+  before insert or update on public.ai_agents
+  for each row execute function public.fn_ai_agents_limpa_pausa();
+
 notify pgrst, 'reload schema';
