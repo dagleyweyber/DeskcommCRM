@@ -28,6 +28,8 @@ export const ACOES_CLINICA = {
   "produto.vender": "agent",
   "estoque.receber": "agent",
   "estoque.pedir_reposicao": "agent",
+  // Contar a prateleira no inventário (Fase 4e). Abrir/concluir é `estoque.inventario` (gerente).
+  "estoque.contar": "agent",
   // Gerência (sensíveis)
   "venda.cancelar": "manager",
   "desconto.acima_limite": "manager",

@@ -33,6 +33,7 @@ import { formatCentsBRL, parseReaisToCents } from "@/lib/money";
 import { randomId } from "@/lib/random-id";
 
 import { Fornecedores, PedidosDeCompra } from "./_compras";
+import { Inventarios } from "./_inventario";
 import { DialogoNivel, Repor } from "./_repor";
 
 interface Pode {
@@ -41,6 +42,8 @@ interface Pode {
   ficha: boolean;
   compra: boolean;
   niveis: boolean;
+  inventario: boolean;
+  contar: boolean;
   catalogo: boolean;
 }
 
@@ -127,6 +130,7 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
           <TabsTrigger value="movimentos">Movimentos</TabsTrigger>
           <TabsTrigger value="compras">Compras</TabsTrigger>
           <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
+          <TabsTrigger value="inventario">Inventário</TabsTrigger>
           <TabsTrigger value="fichas">Ficha técnica</TabsTrigger>
         </TabsList>
 
@@ -179,6 +183,10 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
 
         <TabsContent value="fornecedores" className="mt-3">
           <Fornecedores podeEditar={pode.compra} />
+        </TabsContent>
+
+        <TabsContent value="inventario" className="mt-3">
+          <Inventarios posicao={posicao ?? []} pode={{ inventario: pode.inventario, contar: pode.contar }} />
         </TabsContent>
 
         <TabsContent value="fichas" className="mt-3">

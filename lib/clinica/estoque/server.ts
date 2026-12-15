@@ -11,6 +11,12 @@ import { todasAsLinhas } from "@/lib/supabase/todas-as-linhas";
 
 import {
   totalDoPedidoCents,
+  type AbrirInventarioInput,
+  type ContagemInventarioInput,
+  type Inventario,
+  type InventarioDetalhado,
+  type ItemDoInventario,
+  type StatusInventario,
   valorDaPosicaoCents,
   type AjusteEstoqueInput,
   type EntradaEstoqueInput,
@@ -60,6 +66,13 @@ export const MENSAGENS_ESTOQUE: Record<string, string> = {
   estoque_recebimento_vazio: "Informe ao menos um item recebido.",
   estoque_recebimento_excede: "A quantidade passa do que falta receber neste item.",
   estoque_item_nao_encontrado: "Item do pedido não encontrado.",
+  estoque_inventario_nao_encontrado: "Inventário não encontrado.",
+  estoque_inventario_ja_aberto: "Já existe um inventário em contagem. Conclua ou cancele o atual antes de abrir outro.",
+  estoque_inventario_estado_invalido: "Este inventário não está mais em contagem. Atualize a página.",
+  estoque_inventario_sem_itens: "Escolha ao menos um produto.",
+  estoque_inventario_contagem_vazia: "Informe ao menos uma contagem.",
+  estoque_inventario_sem_lote_conta_zero:
+    "A linha \"sem lote\" só aceita 0: o que está na prateleira tem lote — conte no lote certo ou adicione o lote achado.",
   estoque_nivel_invalido: "Mínimo e máximo inválidos: o máximo precisa ser maior que o mínimo.",
   duplicado: "Já existe um fornecedor ativo com este nome ou CNPJ.",
   clinica_motivo_obrigatorio: "Escreva o motivo (mínimo 5 caracteres).",
@@ -478,5 +491,173 @@ export {
   estoqueSessaoInsumosHandler,
   estoqueVendaBaixaHandler,
 } from "./baixas.handler";
+
+// ---------------------------------------------------------------------------
+// Inventário (Fase 4e — migration 0249)
+// ---------------------------------------------------------------------------
+
+/** Inventário é raro (mensal/trimestral): os 20 mais recentes bastam na tela. */
+export const INVENTARIOS_POR_PAGINA = 20;
+
+type LinhaInventario = Omit<Inventario, "total_itens" | "contados">;
+
+const COLUNAS_INVENTARIO = "id, numero, status, observacao, aberto_em, concluido_em, cancelado_em, cancelado_motivo";
+
+type LinhaItemInventario = {
+  id: string;
+  inventario_id: string;
+  produto_id: string;
+  lote_id: string | null;
+  contado: number | null;
+  saldo_sistema: number | null;
+  contado_em: string | null;
+  movimento_id: string | null;
+  posicao: number;
+};
+
+async function itensDosInventarios(sb: SupabaseClient, orgId: string, ids: string[]) {
+  return todasAsLinhas<LinhaItemInventario>((de, ate) =>
+    sb
+      .from("estoque_inventario_itens")
+      .select("id, inventario_id, produto_id, lote_id, contado, saldo_sistema, contado_em, movimento_id, posicao")
+      .eq("organization_id", orgId)
+      .in("inventario_id", ids)
+      .order("inventario_id")
+      .order("posicao")
+      .range(de, ate),
+  );
+}
+
+/** Inventários mais recentes, com quantas linhas têm e quantas já foram contadas. */
+export async function listarInventarios(sb: SupabaseClient, orgId: string): Promise<Resultado<Inventario[]>> {
+  const { data, error } = await sb
+    .from("estoque_inventarios")
+    .select(COLUNAS_INVENTARIO)
+    .eq("organization_id", orgId)
+    .order("numero", { ascending: false })
+    .limit(INVENTARIOS_POR_PAGINA);
+  if (error) return { ok: false, error };
+  const lista = (data ?? []) as LinhaInventario[];
+  if (lista.length === 0) return { ok: true, data: [] };
+
+  // Só o necessário para contar (as linhas completas vêm em obterInventario).
+  const ids = lista.map((i) => i.id);
+  const itens = await todasAsLinhas<{ inventario_id: string; contado: number | null }>((de, ate) =>
+    sb
+      .from("estoque_inventario_itens")
+      .select("inventario_id, contado")
+      .eq("organization_id", orgId)
+      .in("inventario_id", ids)
+      .order("id")
+      .range(de, ate),
+  );
+  if (itens.error) return { ok: false, error: itens.error };
+  const contagem = new Map<string, { total: number; contados: number }>();
+  for (const i of itens.data) {
+    const c = contagem.get(i.inventario_id) ?? { total: 0, contados: 0 };
+    c.total += 1;
+    if (i.contado !== null) c.contados += 1;
+    contagem.set(i.inventario_id, c);
+  }
+  return {
+    ok: true,
+    data: lista.map((i) => ({
+      ...i,
+      status: i.status as StatusInventario,
+      total_itens: contagem.get(i.id)?.total ?? 0,
+      contados: contagem.get(i.id)?.contados ?? 0,
+    })),
+  };
+}
+
+/** Um inventário com as linhas (produto, lote, contado, sistema na contagem, custo médio atual). */
+export async function obterInventario(
+  sb: SupabaseClient,
+  orgId: string,
+  inventarioId: string,
+): Promise<Resultado<InventarioDetalhado | null>> {
+  const cab = await sb.from("estoque_inventarios").select(`${COLUNAS_INVENTARIO}, deposito_id`).eq("organization_id", orgId).eq("id", inventarioId).maybeSingle();
+  if (cab.error) return { ok: false, error: cab.error };
+  if (!cab.data) return { ok: true, data: null };
+  const inv = cab.data as LinhaInventario & { deposito_id: string };
+
+  const itens = await itensDosInventarios(sb, orgId, [inventarioId]);
+  if (itens.error) return { ok: false, error: itens.error };
+
+  const produtosIds = [...new Set(itens.data.map((i) => i.produto_id))];
+  const lotesIds = [...new Set(itens.data.map((i) => i.lote_id).filter((x): x is string => x !== null))];
+  const produtos = new Map<string, { nome: string; unidade: string; controla_lote: boolean }>();
+  const lotes = new Map<string, { codigo: string; validade: string | null }>();
+  const custos = new Map<string, number>();
+
+  // Em blocos: um inventário geral pode ter centenas de produtos (limite de URL do `.in()`).
+  for (let k = 0; k < produtosIds.length; k += 200) {
+    const bloco = produtosIds.slice(k, k + 200);
+    const pr = await sb.from("clinica_produtos").select("id, nome, unidade, controla_lote").eq("organization_id", orgId).in("id", bloco);
+    if (pr.error) return { ok: false, error: pr.error };
+    for (const p of (pr.data ?? []) as Array<{ id: string; nome: string; unidade: string; controla_lote: boolean }>) produtos.set(p.id, p);
+    const ps = await sb
+      .from("estoque_posicoes")
+      .select("produto_id, custo_medio_cents")
+      .eq("organization_id", orgId)
+      .eq("deposito_id", inv.deposito_id)
+      .in("produto_id", bloco);
+    if (ps.error) return { ok: false, error: ps.error };
+    for (const p of (ps.data ?? []) as Array<{ produto_id: string; custo_medio_cents: number }>) custos.set(p.produto_id, Number(p.custo_medio_cents));
+  }
+  for (let k = 0; k < lotesIds.length; k += 200) {
+    const lt = await sb.from("estoque_lotes").select("id, codigo, validade").eq("organization_id", orgId).in("id", lotesIds.slice(k, k + 200));
+    if (lt.error) return { ok: false, error: lt.error };
+    for (const l of (lt.data ?? []) as Array<{ id: string; codigo: string; validade: string | null }>) lotes.set(l.id, l);
+  }
+
+  const linhas: ItemDoInventario[] = itens.data.map((i) => {
+    const p = produtos.get(i.produto_id);
+    const l = i.lote_id ? lotes.get(i.lote_id) : undefined;
+    return {
+      item_id: i.id,
+      produto_id: i.produto_id,
+      nome: p?.nome ?? "—",
+      unidade: p?.unidade ?? "un",
+      controla_lote: p?.controla_lote ?? false,
+      lote_id: i.lote_id,
+      lote_codigo: l?.codigo ?? null,
+      validade: l?.validade ?? null,
+      contado: i.contado === null ? null : Number(i.contado),
+      saldo_sistema: i.saldo_sistema === null ? null : Number(i.saldo_sistema),
+      custo_medio_cents: custos.get(i.produto_id) ?? 0,
+      contado_em: i.contado_em,
+      movimento_id: i.movimento_id,
+    };
+  });
+
+  const { deposito_id: _deposito, ...resto } = inv;
+  return {
+    ok: true,
+    data: {
+      ...resto,
+      status: resto.status as StatusInventario,
+      total_itens: linhas.length,
+      contados: linhas.filter((l) => l.contado !== null).length,
+      itens: linhas,
+    },
+  };
+}
+
+export const abrirInventario = (sb: SupabaseClient, orgId: string, input: AbrirInventarioInput) =>
+  rpc<{ id: string; numero?: number; itens?: number; ja_existia: boolean }>(sb, "fn_estoque_inventario_abrir", { p_org: orgId, p_dados: input });
+
+export const contarInventario = (sb: SupabaseClient, orgId: string, id: string, input: ContagemInventarioInput) =>
+  rpc<{ id: string; linhas: number }>(sb, "fn_estoque_inventario_contar", { p_org: orgId, p_inventario: id, p_dados: input });
+
+export const concluirInventario = (sb: SupabaseClient, orgId: string, id: string) =>
+  rpc<{ id: string; status: string; ajustes: number; contados: number; sem_contagem: number; diferenca_cents: number }>(
+    sb,
+    "fn_estoque_inventario_concluir",
+    { p_org: orgId, p_inventario: id },
+  );
+
+export const cancelarInventario = (sb: SupabaseClient, orgId: string, id: string, motivo: string) =>
+  rpc<{ id: string; status: string }>(sb, "fn_estoque_inventario_cancelar", { p_org: orgId, p_inventario: id, p_motivo: motivo });
 
 export { passadaDeAlertas, type ResultadoDosAlertas } from "./alertas";

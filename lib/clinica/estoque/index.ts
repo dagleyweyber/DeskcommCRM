@@ -442,3 +442,131 @@ export function itensParaRepor(posicao: ReadonlyArray<PosicaoProduto>): ItemPara
     .filter((i) => i.sugestao > 0)
     .sort((a, b) => a.quantidade / a.minimo - b.quantidade / b.minimo || a.nome.localeCompare(b.nome, "pt-BR"));
 }
+
+// ---------------------------------------------------------------------------
+// Inventário (Fase 4e, migration 0249): contagem física → ajuste com motivo.
+// Nunca sobrescreve saldo (R-EST-07): cada diferença vira um movimento
+// `inventario` na conclusão.
+// ---------------------------------------------------------------------------
+
+/** Pareado com o CHECK de `estoque_inventarios.status`. */
+export const STATUS_INVENTARIO = ["aberto", "concluido", "cancelado"] as const;
+export type StatusInventario = (typeof STATUS_INVENTARIO)[number];
+
+export const ROTULO_STATUS_INVENTARIO: Record<StatusInventario, string> = {
+  aberto: "Em contagem",
+  concluido: "Concluído",
+  cancelado: "Cancelado",
+};
+
+export const abrirInventarioSchema = z
+  .object({
+    idempotency_key: z.uuid(),
+    observacao: z.string().trim().max(500).optional(),
+    /** Sem lista = todos os produtos ativos (inventário geral). */
+    produto_ids: z.array(z.uuid()).min(1, "Escolha ao menos um produto.").max(2000).optional(),
+  })
+  .strict();
+export type AbrirInventarioInput = z.infer<typeof abrirInventarioSchema>;
+
+const contado = quantidade.refine((n) => n >= 0, "A contagem não pode ser negativa.");
+
+export const contagemInventarioSchema = z
+  .object({
+    itens: z.array(z.object({ item_id: z.uuid(), contado }).strict()).max(2000).default([]),
+    /** Lote achado na prateleira que o sistema não tinha. */
+    novos_lotes: z
+      .array(
+        z
+          .object({
+            produto_id: z.uuid(),
+            lote_codigo: z.string().trim().min(1).max(60),
+            validade: z.iso.date().optional(),
+            contado,
+          })
+          .strict(),
+      )
+      .max(200)
+      .default([]),
+  })
+  .strict()
+  .refine((d) => d.itens.length + d.novos_lotes.length > 0, { message: "Informe ao menos uma contagem.", path: ["itens"] });
+export type ContagemInventarioInput = z.infer<typeof contagemInventarioSchema>;
+export type ContagemInventarioPayload = z.input<typeof contagemInventarioSchema>;
+
+export const cancelarInventarioSchema = z.object({ motivo }).strict();
+
+export interface ItemDoInventario {
+  item_id: string;
+  produto_id: string;
+  nome: string;
+  unidade: string;
+  controla_lote: boolean;
+  lote_id: string | null;
+  lote_codigo: string | null;
+  validade: string | null;
+  /** null = ainda não contado. */
+  contado: number | null;
+  /** Saldo do sistema no instante da contagem (null = não contado). */
+  saldo_sistema: number | null;
+  custo_medio_cents: number;
+  contado_em: string | null;
+  movimento_id: string | null;
+}
+
+export interface Inventario {
+  id: string;
+  numero: number;
+  status: StatusInventario;
+  observacao: string | null;
+  aberto_em: string;
+  concluido_em: string | null;
+  cancelado_em: string | null;
+  cancelado_motivo: string | null;
+  total_itens: number;
+  contados: number;
+}
+
+export interface InventarioDetalhado extends Inventario {
+  itens: ItemDoInventario[];
+}
+
+/** Diferença da linha (contado − sistema na contagem); null se não contada. */
+export function diferencaDaLinha(item: Pick<ItemDoInventario, "contado" | "saldo_sistema">): number | null {
+  if (item.contado === null || item.saldo_sistema === null) return null;
+  return Math.round((item.contado - item.saldo_sistema) * 1000) / 1000;
+}
+
+/** Linha "sem lote" de produto com lote: só aceita 0 (a parte sem lote não existe na prateleira). */
+export function linhaSemLoteDeProdutoComLote(item: Pick<ItemDoInventario, "controla_lote" | "lote_id">): boolean {
+  return item.controla_lote && item.lote_id === null;
+}
+
+export interface ResumoInventario {
+  contados: number;
+  faltam: number;
+  comDiferenca: number;
+  sobra: number;
+  falta: number;
+  /** Valor da diferença ao custo médio (positivo = sobrou, negativo = faltou). */
+  diferencaCents: number;
+}
+
+export function resumoDoInventario(itens: ReadonlyArray<ItemDoInventario>): ResumoInventario {
+  const r: ResumoInventario = { contados: 0, faltam: 0, comDiferenca: 0, sobra: 0, falta: 0, diferencaCents: 0 };
+  for (const i of itens) {
+    const d = diferencaDaLinha(i);
+    if (d === null) {
+      r.faltam += 1;
+      continue;
+    }
+    r.contados += 1;
+    if (d === 0) continue;
+    r.comDiferenca += 1;
+    if (d > 0) r.sobra += 1;
+    else r.falta += 1;
+    r.diferencaCents += d * i.custo_medio_cents;
+  }
+  r.diferencaCents = Math.round(r.diferencaCents);
+  return r;
+}
