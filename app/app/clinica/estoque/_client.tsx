@@ -2,7 +2,7 @@
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { useAcaoEstoque, useFichasTecnicas, useMovimentosEstoque, usePosicaoEstoque, useSalvarFicha } from "@/hooks/clinica/useEstoque";
+import { setActiveOrg } from "@/app/actions/shell/setActiveOrg";
+import {
+  useAcaoEstoque,
+  useFichasTecnicas,
+  useMovimentosEstoque,
+  usePosicaoEstoque,
+  useRedeDoEstoque,
+  useSalvarFicha,
+} from "@/hooks/clinica/useEstoque";
 import { ROTULO_UNIDADE, type Unidade } from "@/lib/clinica/catalogo";
 import {
   ROTULO_MOVIMENTO_ESTOQUE,
@@ -34,6 +42,7 @@ import { randomId } from "@/lib/random-id";
 
 import { Fornecedores, PedidosDeCompra } from "./_compras";
 import { Inventarios } from "./_inventario";
+import { PedidosDaRede, type PodePedidos } from "./_pedidos";
 import { DialogoNivel, Repor } from "./_repor";
 
 interface Pode {
@@ -45,6 +54,7 @@ interface Pode {
   inventario: boolean;
   contar: boolean;
   catalogo: boolean;
+  pedidos: PodePedidos;
 }
 
 const dataHora = (iso: string) => format(new Date(iso), "dd/MM/yyyy HH:mm", { locale: ptBR });
@@ -58,10 +68,22 @@ type Dialogo =
   | { tipo: "nivel"; produtoId: string }
   | null;
 
-export function EstoqueClient({ pode }: { pode: Pode }) {
+/** Vindo do link do e-mail/aviso: abre a aba e o pedido certos, na clínica certa. */
+export interface InicialEstoque {
+  aba: string | null;
+  pedido: string | null;
+  org: string | null;
+}
+
+const ABAS = ["posicao", "repor", "movimentos", "compras", "fornecedores", "inventario", "pedidos", "fichas"];
+
+export function EstoqueClient({ pode, orgAtiva, inicial }: { pode: Pode; orgAtiva: string; inicial: InicialEstoque }) {
   const { data: posicao, isLoading, isError } = usePosicaoEstoque();
   const [dialogo, setDialogo] = useState<Dialogo>(null);
-  const [aba, setAba] = useState("posicao");
+  const [aba, setAba] = useState(inicial.aba && ABAS.includes(inicial.aba) ? inicial.aba : "posicao");
+  const rede = useRedeDoEstoque();
+  const pendentesDaRede = rede.data?.papel === "franchisor" ? (rede.data?.pendencias.novos ?? 0) : (rede.data?.pendencias.a_caminho ?? 0);
+  useTrocarParaAOrgDoLink(inicial.org, orgAtiva);
   const [produtoFiltro, setProdutoFiltro] = useState<string | undefined>(undefined);
 
   const resumo = useMemo(() => {
@@ -131,6 +153,16 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
           <TabsTrigger value="compras">Compras</TabsTrigger>
           <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
           <TabsTrigger value="inventario">Inventário</TabsTrigger>
+          {rede.data?.rede ? (
+            <TabsTrigger value="pedidos" data-testid="aba-pedidos">
+              Pedidos da rede
+              {pendentesDaRede > 0 ? (
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+                  {pendentesDaRede}
+                </span>
+              ) : null}
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="fichas">Ficha técnica</TabsTrigger>
         </TabsList>
 
@@ -187,6 +219,10 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
 
         <TabsContent value="inventario" className="mt-3">
           <Inventarios posicao={posicao ?? []} pode={{ inventario: pode.inventario, contar: pode.contar }} />
+        </TabsContent>
+
+        <TabsContent value="pedidos" className="mt-3">
+          <PedidosDaRede pode={pode.pedidos} pedidoInicial={inicial.pedido} />
         </TabsContent>
 
         <TabsContent value="fichas" className="mt-3">
@@ -867,4 +903,22 @@ function DialogoFicha({ ficha, insumos, aoFechar }: { ficha: FichaDoServico; ins
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Link do e-mail do pedido traz `?org=`: se a pessoa está em outra clínica ativa
+ * (ex.: é da central e de uma loja), troca para a clínica do pedido e recarrega.
+ * `setActiveOrg` confere que ela é membro; se não for, fica onde está.
+ */
+function useTrocarParaAOrgDoLink(org: string | null, orgAtiva: string) {
+  const tentou = useRef(false);
+  useEffect(() => {
+    if (!org || org === orgAtiva || tentou.current) return;
+    tentou.current = true;
+    void setActiveOrg(org).then((r) => {
+      // Recarga inteira: o cache das consultas é da clínica anterior.
+      if (r.ok) window.location.reload();
+      else toast.error("Este pedido é de outra clínica, da qual você não participa.");
+    });
+  }, [org, orgAtiva]);
 }

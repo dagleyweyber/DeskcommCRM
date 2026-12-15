@@ -661,3 +661,22 @@ export const cancelarInventario = (sb: SupabaseClient, orgId: string, id: string
   rpc<{ id: string; status: string }>(sb, "fn_estoque_inventario_cancelar", { p_org: orgId, p_inventario: id, p_motivo: motivo });
 
 export { passadaDeAlertas, type ResultadoDosAlertas } from "./alertas";
+
+// Pedidos de transferência da rede (Fase 4f).
+export {
+  MENSAGENS_TRANSFERENCIA,
+  aceitarTransferencia,
+  cancelarTransferencia,
+  catalogoDaCentral,
+  despacharTransferencia,
+  listarTransferencias,
+  mensagensComDetalhe,
+  minhaRede,
+  obterTransferencia,
+  pendenciasDaRede,
+  receberTransferencia,
+  recusarTransferencia,
+  separarTransferencia,
+  solicitarTransferencia,
+} from "./transferencias";
+export { estoqueTransferenciaEmailHandler } from "./transferencias.handler";
