@@ -13,6 +13,7 @@ import type {
   PedidoCompraPayload,
   RecebimentoPayload,
   MovimentoEstoque,
+  NivelEstoqueInput,
   PosicaoProduto,
   ResultadoMovimento,
 } from "@/lib/clinica/estoque";
@@ -125,5 +126,17 @@ export function useAcaoPedido() {
     },
     // Recebimento mexe na posição e nos movimentos: invalida o estoque inteiro.
     onSuccess: () => void qc.invalidateQueries({ queryKey: RAIZ }),
+  });
+}
+
+// ---- Alertas (Fase 4d) ----
+
+/** Mínimo/máximo do produto. O banco reconcilia os alertas na mesma chamada. */
+export function useSalvarNivel() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: { produtoId: string; dados: NivelEstoqueInput }) =>
+      apiClient.put(`/api/v1/clinica/estoque/niveis/${encodeURIComponent(a.produtoId)}`, a.dados),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: [...RAIZ, "posicao"] }),
   });
 }

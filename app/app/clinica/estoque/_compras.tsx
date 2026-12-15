@@ -177,7 +177,24 @@ export function PedidosDeCompra({ posicao, pode }: { posicao: PosicaoProduto[]; 
   );
 }
 
-function DialogoEditarPedido({ pedido, posicao, aoFechar }: { pedido: PedidoCompra | null; posicao: PosicaoProduto[]; aoFechar: () => void }) {
+/** Linha que já chega preenchida num pedido NOVO (ex.: a sugestão da aba Repor). */
+export interface ItemInicialDoPedido {
+  produto_id: string;
+  quantidade: number;
+  custo_unitario_cents: number;
+}
+
+export function DialogoEditarPedido({
+  pedido,
+  posicao,
+  aoFechar,
+  itensIniciais,
+}: {
+  pedido: PedidoCompra | null;
+  posicao: PosicaoProduto[];
+  aoFechar: () => void;
+  itensIniciais?: ItemInicialDoPedido[];
+}) {
   const acao = useAcaoPedido();
   const fornecedores = useFornecedores();
   const [chave] = useState(() => randomId());
@@ -185,7 +202,11 @@ function DialogoEditarPedido({ pedido, posicao, aoFechar }: { pedido: PedidoComp
   const [previsto, setPrevisto] = useState(pedido?.previsto_para ?? "");
   const [observacao, setObservacao] = useState(pedido?.observacao ?? "");
   const [linhas, setLinhas] = useState(() =>
-    (pedido?.itens ?? []).map((i) => ({ produto_id: i.produto_id, quantidade: String(i.quantidade).replace(".", ","), custo: reais(i.custo_unitario_cents) })),
+    (pedido?.itens ?? itensIniciais ?? []).map((i) => ({
+      produto_id: i.produto_id,
+      quantidade: String(i.quantidade).replace(".", ","),
+      custo: reais(i.custo_unitario_cents),
+    })),
   );
   const [erro, setErro] = useState<string | null>(null);
 

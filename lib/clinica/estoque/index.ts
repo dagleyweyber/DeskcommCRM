@@ -120,6 +120,9 @@ export interface PosicaoProduto {
   valor_cents: number;
   ultimo_movimento_em: string | null;
   lotes: LoteComSaldo[];
+  /** Estoque mínimo no depósito (0 = sem alerta) e máximo opcional (Fase 4d). */
+  minimo: number;
+  maximo: number | null;
 }
 
 export interface MovimentoEstoque {
@@ -364,3 +367,78 @@ export function faltaReceber(item: { quantidade: number; recebido: number }): nu
 
 export const STATUS_QUE_RECEBEM: ReadonlySet<StatusPedidoCompra> = new Set(["enviado", "recebido_parcial"]);
 export const STATUS_QUE_CANCELAM: ReadonlySet<StatusPedidoCompra> = new Set(["rascunho", "enviado", "recebido_parcial"]);
+
+// ---------------------------------------------------------------------------
+// Alertas (Fase 4d, migration 0245): mínimo por produto e validade do lote
+// ---------------------------------------------------------------------------
+
+/** Pareado com o CHECK de `estoque_alertas.tipo`. */
+export const TIPOS_ALERTA_ESTOQUE = ["abaixo_minimo", "lote_vencendo", "lote_vencido"] as const;
+export type TipoAlertaEstoque = (typeof TIPOS_ALERTA_ESTOQUE)[number];
+
+export const ROTULO_ALERTA_ESTOQUE: Record<TipoAlertaEstoque, string> = {
+  abaixo_minimo: "Abaixo do mínimo",
+  lote_vencendo: "Lote vencendo",
+  lote_vencido: "Lote vencido",
+};
+
+const nivel = z
+  .number()
+  .finite()
+  .min(0, "Não pode ser negativo.")
+  .max(1_000_000, "Quantidade muito grande.")
+  .refine((n) => Math.round(n * 1000) === n * 1000, "Use no máximo 3 casas decimais.");
+
+/** Mínimo 0 desliga o alerta do produto. Máximo (opcional) é até quanto repor. */
+export const nivelEstoqueSchema = z
+  .object({
+    minimo: nivel,
+    maximo: nivel.refine((n) => n > 0, "O máximo precisa ser maior que zero.").nullable(),
+  })
+  .strict()
+  .refine((d) => d.maximo === null || d.maximo > d.minimo, { message: "O máximo precisa ser maior que o mínimo.", path: ["maximo"] });
+export type NivelEstoqueInput = z.infer<typeof nivelEstoqueSchema>;
+
+/** Abaixo do mínimo = saldo MENOR que o mínimo configurado (mínimo 0 nunca alerta). Igual ao banco. */
+export function abaixoDoMinimo(saldo: number, minimo: number): boolean {
+  return minimo > 0 && saldo < minimo;
+}
+
+/**
+ * Quanto comprar (§6.3): até o máximo; sem máximo, até 2× o mínimo; arredondado
+ * para cima; nunca negativo. Espelho de `fn_estoque_sugestao_compra` (0245) — o
+ * texto do aviso na Central e a aba Repor dizem o mesmo número.
+ */
+export function sugestaoDeCompra(saldo: number, minimo: number, maximo: number | null): number {
+  const alvo = maximo ?? 2 * minimo;
+  return Math.max(0, Math.ceil(alvo - saldo));
+}
+
+export interface ItemParaRepor {
+  produto_id: string;
+  nome: string;
+  unidade: string;
+  quantidade: number;
+  minimo: number;
+  maximo: number | null;
+  sugestao: number;
+  custo_medio_cents: number;
+}
+
+/** O que está abaixo do mínimo, com a sugestão de compra — o que acabou primeiro. */
+export function itensParaRepor(posicao: ReadonlyArray<PosicaoProduto>): ItemParaRepor[] {
+  return posicao
+    .filter((p) => abaixoDoMinimo(p.quantidade, p.minimo))
+    .map((p) => ({
+      produto_id: p.produto_id,
+      nome: p.nome,
+      unidade: p.unidade,
+      quantidade: p.quantidade,
+      minimo: p.minimo,
+      maximo: p.maximo,
+      sugestao: sugestaoDeCompra(p.quantidade, p.minimo, p.maximo),
+      custo_medio_cents: p.custo_medio_cents,
+    }))
+    .filter((i) => i.sugestao > 0)
+    .sort((a, b) => a.quantidade / a.minimo - b.quantidade / b.minimo || a.nome.localeCompare(b.nome, "pt-BR"));
+}

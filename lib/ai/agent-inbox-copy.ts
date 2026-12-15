@@ -66,6 +66,10 @@ export const KIND_LABEL = {
   automation_rule_failed: "Uma automação configurada não conseguiu terminar o que deveria fazer",
   // O que a recepção precisa fazer: há uma vaga presa por alguém que já avisou que não vem.
   appointment_declined: "Um cliente avisou que não vai ao agendamento — remarque ou libere o horário",
+  // Estoque da clínica (migration 0245): o que a equipe precisa fazer — repor ou
+  // usar/descartar o lote. O produto, o saldo e a sugestão vão no corpo.
+  estoque_abaixo_minimo: "Um produto do estoque ficou abaixo do mínimo — hora de repor",
+  estoque_lote_validade: "Um lote do estoque está vencendo ou venceu",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 

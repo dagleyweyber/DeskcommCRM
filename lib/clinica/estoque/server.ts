@@ -26,6 +26,7 @@ import {
   type ItemDaFicha,
   type LoteComSaldo,
   type MovimentoEstoque,
+  type NivelEstoqueInput,
   type PosicaoProduto,
   type ResultadoMovimento,
   type TipoMovimentoEstoque,
@@ -59,6 +60,7 @@ export const MENSAGENS_ESTOQUE: Record<string, string> = {
   estoque_recebimento_vazio: "Informe ao menos um item recebido.",
   estoque_recebimento_excede: "A quantidade passa do que falta receber neste item.",
   estoque_item_nao_encontrado: "Item do pedido não encontrado.",
+  estoque_nivel_invalido: "Mínimo e máximo inválidos: o máximo precisa ser maior que o mínimo.",
   duplicado: "Já existe um fornecedor ativo com este nome ou CNPJ.",
   clinica_motivo_obrigatorio: "Escreva o motivo (mínimo 5 caracteres).",
   clinica_sem_permissao: "Seu papel não permite esta ação.",
@@ -102,6 +104,7 @@ export async function listarPosicao(sb: SupabaseClient, orgId: string): Promise<
 
   const posicoes = new Map<string, { quantidade: number; custo_medio_cents: number; ultimo_movimento_em: string | null }>();
   const lotes = new Map<string, LoteComSaldo[]>();
+  const niveis = new Map<string, { minimo: number; maximo: number | null }>();
   if (deposito.data) {
     const depositoId = (deposito.data as { id: string }).id;
     const pos = await todasAsLinhas<{ produto_id: string; quantidade: number; custo_medio_cents: number; ultimo_movimento_em: string | null }>(
@@ -140,6 +143,21 @@ export async function listarPosicao(sb: SupabaseClient, orgId: string): Promise<
       lista.push({ lote_id: l.lote_id, codigo: l.codigo, validade: l.validade, quantidade: Number(l.quantidade) });
       lotes.set(l.produto_id, lista);
     }
+
+    // Fase 4d (0245): mínimo e máximo do produto neste depósito.
+    const nv = await todasAsLinhas<{ produto_id: string; minimo: number; maximo: number | null }>((de, ate) =>
+      sb
+        .from("estoque_niveis")
+        .select("produto_id, minimo, maximo")
+        .eq("organization_id", orgId)
+        .eq("deposito_id", depositoId)
+        .order("produto_id")
+        .range(de, ate),
+    );
+    if (nv.error) return { ok: false, error: nv.error };
+    for (const n of nv.data) {
+      niveis.set(n.produto_id, { minimo: Number(n.minimo), maximo: n.maximo === null ? null : Number(n.maximo) });
+    }
   }
 
   const data = produtos.data
@@ -161,6 +179,8 @@ export async function listarPosicao(sb: SupabaseClient, orgId: string): Promise<
         ultimo_movimento_em: pos?.ultimo_movimento_em ?? null,
         // FEFO na tela também: o que vence primeiro aparece primeiro.
         lotes: (lotes.get(p.id) ?? []).sort((a, b) => (a.validade ?? "9999").localeCompare(b.validade ?? "9999")),
+        minimo: niveis.get(p.id)?.minimo ?? 0,
+        maximo: niveis.get(p.id)?.maximo ?? null,
       };
     })
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
@@ -259,6 +279,19 @@ export const ajustarEstoque = (sb: SupabaseClient, orgId: string, input: AjusteE
 
 export const estornarMovimento = (sb: SupabaseClient, orgId: string, movimentoId: string, motivo: string) =>
   rpc<ResultadoMovimento>(sb, "fn_estoque_estornar", { p_org: orgId, p_movimento: movimentoId, p_motivo: motivo });
+
+// ---------------------------------------------------------------------------
+// Nível (mínimo/máximo) do produto — Fase 4d (migration 0245). O banco
+// reconcilia os alertas da org na mesma chamada.
+// ---------------------------------------------------------------------------
+
+export const salvarNivel = (sb: SupabaseClient, orgId: string, produtoId: string, input: NivelEstoqueInput) =>
+  rpc<{ produto_id: string; minimo: number; maximo: number | null }>(sb, "fn_estoque_nivel_salvar", {
+    p_org: orgId,
+    p_produto: produtoId,
+    p_minimo: input.minimo,
+    p_maximo: input.maximo,
+  });
 
 // ---------------------------------------------------------------------------
 // Ficha técnica (Fase 4b)
@@ -445,3 +478,5 @@ export {
   estoqueSessaoInsumosHandler,
   estoqueVendaBaixaHandler,
 } from "./baixas.handler";
+
+export { passadaDeAlertas, type ResultadoDosAlertas } from "./alertas";
