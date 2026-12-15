@@ -62,6 +62,7 @@ export const MENSAGENS_REDE: Record<string, string> = {
   rede_nome_invalido: "Dê um nome à rede (2 a 120 caracteres).",
   rede_nome_em_uso: "Já existe uma rede com este nome.",
   rede_org_nao_encontrada: "Empresa não encontrada.",
+  rede_org_inativa: "Esta empresa não está ativa (suspensa ou arquivada) e não pode entrar na rede.",
   rede_org_ja_em_rede: "Esta empresa já está em outra rede. Use \"mover\" para trazê-la para esta.",
   rede_nao_encontrada: "Rede não encontrada.",
   rede_org_fora_da_rede: "Esta empresa não está nesta rede.",
@@ -96,6 +97,8 @@ export interface OrgParaRede {
   usuarios: number;
   /** Criada como central própria da franqueadora (em /admin/redes). */
   central_propria: boolean;
+  /** Status "active". Só empresa ativa aparece para escolher e entra na rede. */
+  ativa: boolean;
   /** Rede ativa em que a org está (null = nenhuma). */
   rede_id: string | null;
   papel: PapelNaRede | null;

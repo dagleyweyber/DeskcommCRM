@@ -23,9 +23,12 @@ const U = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}
 const ADMIN_ID = U(99);
 
 type Rpc = (fn: string, args: Record<string, unknown>) => { data: unknown; error: unknown };
-function adminCom(rpc: Rpc) {
+/** `status` = situação da empresa escolhida (a rota confere antes de pôr na rede). */
+function adminCom(rpc: Rpc, status: string | null = "active") {
   const spy = vi.fn(async (fn: string, args: Record<string, unknown>) => rpc(fn, args));
-  vi.mocked(createAdminClient).mockReturnValue({ rpc: spy } as never);
+  const linha = { data: status === null ? null : { status }, error: null };
+  const consulta = { select: () => consulta, eq: () => consulta, maybeSingle: async () => linha };
+  vi.mocked(createAdminClient).mockReturnValue({ rpc: spy, from: () => consulta } as never);
   return spy;
 }
 
@@ -64,7 +67,7 @@ describe("schemas", () => {
   });
 
   it("toda regra nova do banco tem mensagem em português", () => {
-    for (const k of ["rede_central_nome_invalido", "rede_central_destino_invalido", "rede_central_slug_esgotado"]) {
+    for (const k of ["rede_org_inativa", "rede_central_nome_invalido", "rede_central_destino_invalido", "rede_central_slug_esgotado"]) {
       expect(MENSAGENS_REDE[k]).toBeTruthy();
     }
     expect(MENSAGENS_REDE.rede_central_nao_sai).toContain("Trocar central");
@@ -124,6 +127,14 @@ describe("POST /api/v1/admin/redes", () => {
     expect(acoesAuditadas()).toEqual(["network.created"]);
   });
 
+  it("empresa existente suspensa não vira central de rede nova: 422 sem chamar o banco", async () => {
+    const rpc = adminCom(() => ({ data: null, error: null }), "suspended");
+    const { POST } = await import("@/app/api/v1/admin/redes/route");
+    const res = await POST(post("/api/v1/admin/redes", { nome: "Rede", franqueadora_id: U(1) }));
+    expect(res.status).toBe(422);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
   it("nome de rede em uso → 409 com a mensagem da regra; nada auditado", async () => {
     adminCom(() => ({ data: null, error: { code: "23505", message: "rede_nome_em_uso" } }));
     const { POST } = await import("@/app/api/v1/admin/redes/route");
@@ -140,6 +151,34 @@ describe("POST /api/v1/admin/redes", () => {
     const res = await POST(post("/api/v1/admin/redes", { nome: "Rede", nova_central: { nome: "Central" } }));
     expect(res.status).toBe(403);
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/v1/admin/redes/[id]/membros", () => {
+  const params = Promise.resolve({ id: U(20) });
+
+  it("empresa ativa entra na rede", async () => {
+    const rpc = adminCom(() => ({ data: { ja_estava: false }, error: null }));
+    const { POST } = await import("@/app/api/v1/admin/redes/[id]/membros/route");
+    const res = await POST(post(`/api/v1/admin/redes/${U(20)}/membros`, { organization_id: U(3) }), { params });
+    expect(res.status).toBeLessThan(300);
+    expect(rpc).toHaveBeenCalledWith("fn_rede_admin_incluir", expect.objectContaining({ p_org: U(3) }));
+  });
+
+  it("empresa suspensa (ex.: cadastro duplicado) não entra: 422 sem chamar o banco", async () => {
+    const rpc = adminCom(() => ({ data: null, error: null }), "suspended");
+    const { POST } = await import("@/app/api/v1/admin/redes/[id]/membros/route");
+    const res = await POST(post(`/api/v1/admin/redes/${U(20)}/membros`, { organization_id: U(3) }), { params });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(await res.json())).toContain(MENSAGENS_REDE.rede_org_inativa);
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("empresa que não existe → 404", async () => {
+    adminCom(() => ({ data: null, error: null }), null);
+    const { POST } = await import("@/app/api/v1/admin/redes/[id]/membros/route");
+    const res = await POST(post(`/api/v1/admin/redes/${U(20)}/membros`, { organization_id: U(3) }), { params });
+    expect(res.status).toBe(404);
   });
 });
 
@@ -195,6 +234,16 @@ describe("POST /api/v1/admin/redes/[id]/central", () => {
     const { POST } = await import("@/app/api/v1/admin/redes/[id]/central/route");
     const res = await POST(post(`/api/v1/admin/redes/${U(20)}/central`, { organization_id: U(2) }), { params });
     expect(res.status).toBe(200);
+    expect(audit).not.toHaveBeenCalled();
+  });
+
+  it("empresa suspensa não vira central: 422 sem chamar o banco", async () => {
+    const rpc = adminCom(() => ({ data: null, error: null }), "suspended");
+    const { POST } = await import("@/app/api/v1/admin/redes/[id]/central/route");
+    const res = await POST(post(`/api/v1/admin/redes/${U(20)}/central`, { organization_id: U(2) }), { params });
+    expect(res.status).toBe(422);
+    expect(JSON.stringify(await res.json())).toContain(MENSAGENS_REDE.rede_org_inativa);
+    expect(rpc).not.toHaveBeenCalled();
     expect(audit).not.toHaveBeenCalled();
   });
 
