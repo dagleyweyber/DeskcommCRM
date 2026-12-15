@@ -203,6 +203,26 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "só produto ativo da própria org; reconcilia os alertas da org na hora. Migration 0245.",
   },
   {
+    fn: "fn_estoque_inventario_abrir(uuid,jsonb)",
+    razao: "POST /api/v1/clinica/estoque/inventarios com a sessão do usuário. Gerente+; um aberto por depósito; idempotente. Migration 0249.",
+  },
+  {
+    fn: "fn_estoque_inventario_contar(uuid,uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/estoque/inventarios/[id]/contagem com a sessão do usuário. Atendente+; só inventário aberto " +
+      "da própria org; fotografa o saldo do sistema. Migration 0249.",
+  },
+  {
+    fn: "fn_estoque_inventario_concluir(uuid,uuid)",
+    razao:
+      "POST /api/v1/clinica/estoque/inventarios/[id]/concluir com a sessão do usuário. Gerente+; movimento inventario " +
+      "por diferença, idempotente por item. Migration 0249.",
+  },
+  {
+    fn: "fn_estoque_inventario_cancelar(uuid,uuid,text)",
+    razao: "POST /api/v1/clinica/estoque/inventarios/[id]/cancelar com a sessão do usuário. Gerente+, motivo. Migration 0249.",
+  },
+  {
     fn: "fn_clinica_sessao_registrar(uuid,jsonb)",
     razao:
       "POST /api/v1/clinica/sessoes com a sessão do usuário. clinica_sessoes e o livro-razão não têm " +
