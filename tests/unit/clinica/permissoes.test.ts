@@ -25,6 +25,7 @@ const ESPERADO: Record<AcaoClinica, Record<"viewer" | "agent" | "manager" | "adm
   "produto.vender": { viewer: false, agent: true, manager: true, admin: true },
   "estoque.receber": { viewer: false, agent: true, manager: true, admin: true },
   "estoque.pedir_reposicao": { viewer: false, agent: true, manager: true, admin: true },
+  "estoque.contar": { viewer: false, agent: true, manager: true, admin: true },
   "venda.cancelar": { viewer: false, agent: false, manager: true, admin: true },
   "desconto.acima_limite": { viewer: false, agent: false, manager: true, admin: true },
   "sessao.estornar": { viewer: false, agent: false, manager: true, admin: true },

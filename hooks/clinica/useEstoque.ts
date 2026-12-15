@@ -3,7 +3,11 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tansta
 
 import { apiClient } from "@/lib/api/client";
 import type {
+  AbrirInventarioInput,
   AjusteEstoqueInput,
+  ContagemInventarioPayload,
+  Inventario,
+  InventarioDetalhado,
   EntradaEstoqueInput,
   FichaDoServico,
   FichaTecnicaInput,
@@ -138,5 +142,53 @@ export function useSalvarNivel() {
     mutationFn: (a: { produtoId: string; dados: NivelEstoqueInput }) =>
       apiClient.put(`/api/v1/clinica/estoque/niveis/${encodeURIComponent(a.produtoId)}`, a.dados),
     onSuccess: () => void qc.invalidateQueries({ queryKey: [...RAIZ, "posicao"] }),
+  });
+}
+
+// ---- Inventário (Fase 4e) ----
+
+export function useInventarios() {
+  return useQuery({
+    queryKey: [...RAIZ, "inventarios"] as const,
+    queryFn: () => apiClient.get<{ data: Inventario[] }>("/api/v1/clinica/estoque/inventarios").then((r) => r.data),
+  });
+}
+
+export function useInventario(id: string | null) {
+  return useQuery({
+    queryKey: [...RAIZ, "inventarios", id] as const,
+    enabled: !!id,
+    // A tela de contagem recomeça o formulário quando os dados mudam: recarregar
+    // sozinho (voltar para a aba) apagaria contagens digitadas e não salvas.
+    // Recarrega só depois de salvar/concluir (invalidação da mutação).
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    queryFn: () =>
+      apiClient.get<{ data: InventarioDetalhado }>(`/api/v1/clinica/estoque/inventarios/${encodeURIComponent(id ?? "")}`).then((r) => r.data),
+  });
+}
+
+type AcaoInventario =
+  | { tipo: "abrir"; dados: AbrirInventarioInput }
+  | { tipo: "contar"; id: string; dados: ContagemInventarioPayload }
+  | { tipo: "concluir"; id: string }
+  | { tipo: "cancelar"; id: string; motivo: string };
+
+export function useAcaoInventario() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: AcaoInventario) => {
+      const base = "/api/v1/clinica/estoque/inventarios";
+      if (a.tipo === "abrir") return apiClient.post<{ data: { id: string; numero?: number; itens?: number } }>(base, a.dados);
+      if (a.tipo === "contar") return apiClient.post(`${base}/${encodeURIComponent(a.id)}/contagem`, a.dados);
+      if (a.tipo === "concluir")
+        return apiClient.post<{ data: { ajustes: number; contados: number; sem_contagem: number; diferenca_cents: number } }>(
+          `${base}/${encodeURIComponent(a.id)}/concluir`,
+          {},
+        );
+      return apiClient.post(`${base}/${encodeURIComponent(a.id)}/cancelar`, { motivo: a.motivo });
+    },
+    // Concluir mexe na posição, nos movimentos e nos alertas: invalida o estoque inteiro.
+    onSuccess: () => void qc.invalidateQueries({ queryKey: RAIZ }),
   });
 }

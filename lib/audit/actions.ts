@@ -373,4 +373,9 @@ export type AuditAction =
   | "estoque.purchase_order_cancelled"
   | "estoque.purchase_order_received"
   // Alertas (migration 0245): mínimo/máximo do produto
-  | "estoque.stock_level_saved";
+  | "estoque.stock_level_saved"
+  // Inventário (migration 0249)
+  | "estoque.inventory_opened"
+  | "estoque.inventory_counted"
+  | "estoque.inventory_concluded"
+  | "estoque.inventory_cancelled";

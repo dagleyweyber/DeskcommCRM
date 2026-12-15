@@ -125,3 +125,20 @@ Decisões tomadas ao construir a fundação, para quem for estender:
   quando vier a central da rede (4f), cada depósito terá o seu.
 - "Abaixo" é estrito (saldo < mínimo). A sugestão de compra repõe até o máximo
   ou, sem máximo, até 2× o mínimo — mesma regra no SQL e no TypeScript.
+
+## Adendo — Fase 4e (2026-12-15, migration 0249)
+
+- **Saldo do sistema fotografado NA CONTAGEM, não na abertura.** A clínica não
+  para durante o inventário. Cada linha guarda o contado e o saldo do sistema no
+  mesmo instante; ao concluir, o ajuste é `contado − saldo_na_contagem`, lançado
+  por cima do saldo atual, então o que saiu depois da contagem continua valendo.
+- **Um movimento `inventario` por linha com diferença**, motivo "Inventário nº N",
+  idempotente por item (`inventario:<item>`), referência
+  `estoque_inventario_item`. Nada é sobrescrito (R-EST-07). Não se reabre um
+  inventário concluído: correção depois é ajuste com motivo.
+- **Produto com lote conta por lote.** A parte "sem lote" (deixada pela venda sem
+  saldo de lote, 4b) não existe na prateleira: a linha dela só aceita 0, e por isso
+  o gatilho do movimento passa a aceitar `inventario` sem lote.
+- **Contagem às cegas** é da tela: quem conta não vê o saldo do sistema; a
+  revisão (gerente) vê contado × sistema × diferença em R$ antes de concluir.
+- Concluir reconcilia os alertas da 0245 na mesma transação.
