@@ -32,6 +32,11 @@ begin
 end;
 $$;
 
+-- Função de trigger: ninguém a chama por API. Sem isto ela nasce com EXECUTE para anon
+-- (ALTER DEFAULT PRIVILEGES do baseline).
+revoke all on function public.fn_ai_agents_limpa_pausa() from public;
+revoke execute on function public.fn_ai_agents_limpa_pausa() from anon, authenticated;
+
 drop trigger if exists trg_ai_agents_limpa_pausa on public.ai_agents;
 create trigger trg_ai_agents_limpa_pausa
   before insert or update on public.ai_agents
