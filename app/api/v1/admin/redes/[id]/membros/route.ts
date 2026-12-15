@@ -1,5 +1,5 @@
 /**
- * POST   /api/v1/admin/redes/[id]/membros — põe a clínica na rede como franqueado
+ * POST   /api/v1/admin/redes/[id]/membros — põe a empresa na rede como franqueado
  *        ({ organization_id, mover? }: `mover` tira de outra rede na mesma transação).
  * DELETE /api/v1/admin/redes/[id]/membros?org=<id> — tira o franqueado da rede
  *        (histórico: a participação fica com data de saída). Pedido de
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   if (!auth.ok) return auth.response;
   if (!z.uuid().safeParse(id).success) return fail("not_found", "Rede não encontrada.", 404, { requestId });
   const corpo = incluirNaRedeSchema.safeParse(await req.json().catch(() => null));
-  if (!corpo.success) return fail("validation_failed", "Escolha a clínica.", 400, { requestId });
+  if (!corpo.success) return fail("validation_failed", "Escolha a empresa.", 400, { requestId });
 
   const r = await incluirNaRede(createAdminClient(), id, corpo.data.organization_id, auth.ctx.user.id, corpo.data.mover);
   if (!r.ok) return falhaDaRede(r.error, requestId);
@@ -54,7 +54,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if (!auth.ok) return auth.response;
   const org = req.nextUrl.searchParams.get("org") ?? "";
   if (!z.uuid().safeParse(id).success || !z.uuid().safeParse(org).success) {
-    return fail("not_found", "Rede ou clínica não encontrada.", 404, { requestId });
+    return fail("not_found", "Rede ou empresa não encontrada.", 404, { requestId });
   }
 
   const r = await tirarDaRede(createAdminClient(), id, org, auth.ctx.user.id);

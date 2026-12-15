@@ -2,7 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { apiClient } from "@/lib/api/client";
-import type { CriarRedeInput, OrgParaRede, RedeAdmin } from "@/lib/rede";
+import type { CriarRedeInput, OrgParaRede, RedeAdmin, TrocarCentralInput } from "@/lib/rede";
 
 const CHAVE = ["admin", "redes"] as const;
 
@@ -13,8 +13,22 @@ export function useAdminRedes() {
   });
 }
 
+/** Convite do responsável da central nova: o link volta mesmo se o e-mail falhar. */
+export interface ConviteDaCentral {
+  email: string;
+  email_dispatched: boolean;
+  accept_url: string;
+  expires_at: string;
+}
+
+export interface ResultadoDaCentral {
+  central_id: string | null;
+  convite: ConviteDaCentral | null;
+}
+
 type AcaoRede =
   | { tipo: "criar"; dados: CriarRedeInput }
+  | { tipo: "trocar_central"; redeId: string; dados: TrocarCentralInput }
   | { tipo: "renomear"; redeId: string; nome: string }
   | { tipo: "incluir"; redeId: string; orgId: string; mover: boolean }
   | { tipo: "tirar"; redeId: string; orgId: string };
@@ -22,13 +36,16 @@ type AcaoRede =
 export function useAcaoRede() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (a: AcaoRede) => {
+    mutationFn: async (a: AcaoRede): Promise<ResultadoDaCentral | null> => {
       const base = "/api/v1/admin/redes";
-      if (a.tipo === "criar") return apiClient.post(base, a.dados);
-      if (a.tipo === "renomear") return apiClient.patch(`${base}/${encodeURIComponent(a.redeId)}`, { nome: a.nome });
-      if (a.tipo === "incluir")
-        return apiClient.post(`${base}/${encodeURIComponent(a.redeId)}/membros`, { organization_id: a.orgId, mover: a.mover });
-      return apiClient.delete(`${base}/${encodeURIComponent(a.redeId)}/membros?org=${encodeURIComponent(a.orgId)}`);
+      if (a.tipo === "criar") return (await apiClient.post<{ data: ResultadoDaCentral }>(base, a.dados)).data;
+      if (a.tipo === "trocar_central")
+        return (await apiClient.post<{ data: ResultadoDaCentral }>(`${base}/${encodeURIComponent(a.redeId)}/central`, a.dados)).data;
+      if (a.tipo === "renomear") await apiClient.patch(`${base}/${encodeURIComponent(a.redeId)}`, { nome: a.nome });
+      else if (a.tipo === "incluir")
+        await apiClient.post(`${base}/${encodeURIComponent(a.redeId)}/membros`, { organization_id: a.orgId, mover: a.mover });
+      else await apiClient.delete(`${base}/${encodeURIComponent(a.redeId)}/membros?org=${encodeURIComponent(a.orgId)}`);
+      return null;
     },
     onSuccess: () => void qc.invalidateQueries({ queryKey: CHAVE }),
   });

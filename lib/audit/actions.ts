@@ -392,4 +392,5 @@ export type AuditAction =
   | "network.created"
   | "network.renamed"
   | "network.member_added"
-  | "network.member_removed";
+  | "network.member_removed"
+  | "network.central_changed";
