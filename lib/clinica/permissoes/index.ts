@@ -40,6 +40,8 @@ export const ACOES_CLINICA = {
   "estoque.inventario": "manager",
   "estoque.compra": "manager",
   "estoque.ficha_tecnica": "manager",
+  // Estoque mínimo/máximo do produto (Fase 4d): decide quando a Central avisa.
+  "estoque.niveis": "manager",
   "catalogo.editar": "manager",
   // Rascunho do modelo de contrato. Publicar (o texto que vale para o cliente) é só do dono.
   "contrato_modelo.editar": "manager",

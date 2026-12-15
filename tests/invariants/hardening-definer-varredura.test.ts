@@ -197,6 +197,12 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "não recebe além do pedido; idempotente. Migration 0242.",
   },
   {
+    fn: "fn_estoque_nivel_salvar(uuid,uuid,numeric,numeric)",
+    razao:
+      "PUT /api/v1/clinica/estoque/niveis/[produto] com a sessão do usuário. Gerente+ com o módulo clinica_estoque; " +
+      "só produto ativo da própria org; reconcilia os alertas da org na hora. Migration 0245.",
+  },
+  {
     fn: "fn_clinica_sessao_registrar(uuid,jsonb)",
     razao:
       "POST /api/v1/clinica/sessoes com a sessão do usuário. clinica_sessoes e o livro-razão não têm " +

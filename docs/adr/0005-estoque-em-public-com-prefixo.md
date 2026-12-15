@@ -103,3 +103,25 @@ Decisões tomadas ao construir a fundação, para quem for estender:
 - **R-EST-09:** `solicitado_em` nasce com o pedido; `enviado_em` e `recebido_em`
   são exigidos por CHECK quando o status os implica.
 - Pedido cancelado mantém o que já chegou; desfazer recebimento é estorno.
+
+## Adendo — Fase 4d (2026-12-14, migration 0245)
+
+- **Alerta é ESTADO, não evento.** `estoque_alertas` guarda o alerta aberto
+  enquanto a condição vale e o fecha quando passa; o índice único parcial
+  (um aberto por depósito+produto+tipo, ou depósito+lote+tipo) é o que garante
+  "uma vez por cruzamento" (R-EST-10). Não publicamos `EstoqueAbaixoDoMinimo`
+  no `event_log`: o único consumidor hoje é a Central, e evento sem handler
+  registrado vira `done` e se perde.
+- **Reconciliação, não gatilho no movimento.** `fn_estoque_reconciliar_alertas`
+  compara o que vale agora (`fn_estoque_condicoes_alerta`) com o que está
+  aberto. Roda no cron de 10 min e ao salvar um mínimo. Não pesa na venda nem na
+  sessão, cobre o que muda sem movimento (mínimo editado, a data passando para a
+  validade) e é idempotente.
+- **Central na mesma transação.** O item de `agent_inbox_items` (kinds
+  `estoque_abaixo_minimo` / `estoque_lote_validade`) nasce e é resolvido junto
+  com o alerta. `inbox_item_id` fica sem FK (regra deste ADR); a função é a
+  única que escreve os dois.
+- **Mínimo por depósito.** `estoque_niveis` já é por `(deposito, produto)`:
+  quando vier a central da rede (4f), cada depósito terá o seu.
+- "Abaixo" é estrito (saldo < mínimo). A sugestão de compra repõe até o máximo
+  ou, sem máximo, até 2× o mínimo — mesma regra no SQL e no TypeScript.
