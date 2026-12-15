@@ -142,3 +142,31 @@ Decisões tomadas ao construir a fundação, para quem for estender:
 - **Contagem às cegas** é da tela: quem conta não vê o saldo do sistema; a
   revisão (gerente) vê contado × sistema × diferença em R$ antes de concluir.
 - Concluir reconcilia os alertas da 0245 na mesma transação.
+
+## Adendo — Fase 4f (2026-12-16, migration 0253): central da rede e transferências
+
+- **Pedido, não movimento solto.** A loja pede no catálogo da CENTRAL; a guia tem
+  número único por rede e passa por solicitado → aceito ("Receber pedido") →
+  em separação → despachado → recebido (ou recusado/cancelado). Cada passo é uma
+  função com a trava do lado certo (loja ou central), do estado e do papel.
+- **R-EST-06.** `transferencia_saida` no despacho (a mercadoria fica "em trânsito"),
+  por FEFO e sem lote vencido, sem deixar a central negativa (sem saldo = recusa);
+  `transferencia_entrada` só no recebimento CONFERIDO, linha a linha, ≤ enviado.
+  A diferença fica na linha e o pedido sai `divergente` — a central é avisada.
+- **Custo.** A transferência não é cobrada: a entrada na loja leva o custo médio da
+  central no momento da saída + o frete rateado pelo valor de cada linha (custo de
+  aquisição). Frete zero = custo da central.
+- **Produto de duas orgs.** O pedido usa o produto da central; no recebimento, o
+  produto da loja vem do vínculo (`estoque_produto_vinculos`), ou do SKU, ou do
+  nome, ou é criado com os dados da central — uma vez só.
+- **FK.** `network_id` é carimbo sem FK (como `inbox_item_id`): o estoque não
+  depende da tabela da rede, só da função `fn_rede_central_da_org`. As FKs de
+  `estoque_*` continuam só para `estoque_*`, catálogo, organizations e auth.users.
+- **Avisos.** Cada passo, na mesma transação: linha do tempo
+  (`estoque_transferencia_eventos`), aviso na Central da org que precisa agir
+  (kind `estoque_transferencia`; o anterior do pedido é resolvido) e evento
+  `estoque_transferencia.status` no event_log, cujo consumidor manda o e-mail
+  (gerentes e donos; na loja, também quem pediu). E-mail é canal a mais: sem
+  Resend configurado, o aviso na Central continua.
+- **RLS.** A loja e a central do pedido leem (as duas com o módulo); outra loja da
+  mesma rede não vê. Escrita só pelas funções.

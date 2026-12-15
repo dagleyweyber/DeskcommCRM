@@ -379,4 +379,17 @@ export type AuditAction =
   | "estoque.inventory_opened"
   | "estoque.inventory_counted"
   | "estoque.inventory_concluded"
-  | "estoque.inventory_cancelled";
+  | "estoque.inventory_cancelled"
+  // Pedidos de transferência da rede (migration 0253)
+  | "estoque.transfer_requested"
+  | "estoque.transfer_accepted"
+  | "estoque.transfer_picking"
+  | "estoque.transfer_dispatched"
+  | "estoque.transfer_received"
+  | "estoque.transfer_cancelled"
+  | "estoque.transfer_refused"
+  // Rede de franquia (migration 0252) — escrita só do admin da plataforma
+  | "network.created"
+  | "network.renamed"
+  | "network.member_added"
+  | "network.member_removed";

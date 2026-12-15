@@ -118,6 +118,11 @@ export {
   Key,
   UserCircle,
   ClockCounterClockwise,
+  // Pedidos de transferência da rede (estoque 4f)
+  Truck,
+  ShoppingCart,
+  Minus,
+  XCircle,
   // funil real (Fase 3 do dashboard): agendar visita/reunião, registrar presença
   CalendarPlus,
   Calendar,

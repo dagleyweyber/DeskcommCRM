@@ -74,6 +74,7 @@ export type InboxKind =
   // (fn_estoque_reconciliar_alertas), junto com o estado do alerta.
   | 'estoque_abaixo_minimo'
   | 'estoque_lote_validade'
+  | 'estoque_transferencia'
   | 'other';
 
 export interface InboxItemRow {

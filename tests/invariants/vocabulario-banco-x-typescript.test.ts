@@ -346,6 +346,18 @@ const PARES: Array<{
     arquivo: "lib/clinica/estoque/index.ts",
     simbolo: "STATUS_INVENTARIO",
   },
+  {
+    tabela: "estoque_transferencias",
+    coluna: "status",
+    arquivo: "lib/clinica/estoque/index.ts",
+    simbolo: "STATUS_TRANSFERENCIA",
+  },
+  {
+    tabela: "org_network_members",
+    coluna: "role",
+    arquivo: "lib/rede/index.ts",
+    simbolo: "PAPEIS_NA_REDE",
+  },
 ];
 
 /** Tira um nível de parênteses externos, se ele envolver a expressão inteira. */

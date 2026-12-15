@@ -70,6 +70,9 @@ export const KIND_LABEL = {
   // usar/descartar o lote. O produto, o saldo e a sugestão vão no corpo.
   estoque_abaixo_minimo: "Um produto do estoque ficou abaixo do mínimo — hora de repor",
   estoque_lote_validade: "Um lote do estoque está vencendo ou venceu",
+  // Pedido de transferência da rede (migration 0253): o título diz o passo e o
+  // número; o "Abrir" leva à guia do pedido.
+  estoque_transferencia: "Pedido de produtos da rede (central ↔ loja)",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 
@@ -138,4 +141,16 @@ export function copyDaPromessaSemDono(
   };
 
   return { title, body: CORPO[porque] };
+}
+
+/**
+ * Para onde o aviso leva ("Abrir"): a tela em que se resolve o que ele pede.
+ * null = o aviso não tem tela própria (só ler e marcar resolvido).
+ */
+export function linkDoAviso(refKind: string | null, refId: string | null): string | null {
+  if (refKind === "estoque_transferencia" && refId) {
+    return `/app/clinica/estoque?aba=pedidos&pedido=${encodeURIComponent(refId)}`;
+  }
+  if (refKind === "estoque_alerta") return "/app/clinica/estoque?aba=repor";
+  return null;
 }
