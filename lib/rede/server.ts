@@ -38,7 +38,7 @@ export async function listarRedesAdmin(admin: SupabaseClient): Promise<Resultado
   if (estoque.error) return { ok: false, error: estoque.error };
   if (usuarios.error) return { ok: false, error: usuarios.error };
 
-  type OrgRow = { id: string; display_name: string; settings: Record<string, unknown> | null };
+  type OrgRow = { id: string; display_name: string; status: string; settings: Record<string, unknown> | null };
   const linhas = (orgs.data ?? []) as OrgRow[];
   const nomes = new Map<string, string>();
   for (const o of linhas) nomes.set(o.id, o.display_name);
@@ -71,6 +71,7 @@ export async function listarRedesAdmin(admin: SupabaseClient): Promise<Resultado
     estoque: comEstoque.has(o.id),
     usuarios: qtdUsuarios.get(o.id) ?? 0,
     central_propria: o.settings?.central_da_rede === true,
+    ativa: o.status === "active",
     rede_id: redeDaOrg.get(o.id)?.rede_id ?? null,
     papel: redeDaOrg.get(o.id)?.papel ?? null,
   }));
@@ -90,6 +91,8 @@ export async function criarRede(
   ator: string,
 ): Promise<Resultado<{ id: string; central_criada: CentralCriada | null }>> {
   if ("franqueadora_id" in input) {
+    const inativa = await exigirEmpresaAtiva(admin, input.franqueadora_id);
+    if (inativa) return { ok: false, error: inativa };
     const r = await rpc<{ id: string }>(admin, "fn_rede_admin_criar", {
       p_nome: input.nome,
       p_franqueadora: input.franqueadora_id,
@@ -116,24 +119,43 @@ export const criarCentral = (
     p_antiga_vira_franqueada: "network_id" in destino ? destino.antiga_vira_franqueada : true,
   });
 
-export const trocarCentral = (admin: SupabaseClient, redeId: string, orgId: string, ator: string, antigaViraFranqueada: boolean) =>
-  rpc<{ ja_era: boolean; central_anterior: string | null; antiga_ficou?: boolean }>(admin, "fn_rede_admin_trocar_central", {
+/**
+ * Só empresa ATIVA entra na rede (como central ou franqueada). Suspensa/arquivada
+ * costuma ser cadastro duplicado ou desativado — a tela já não mostra, e isto
+ * barra também a chamada direta à API. Erro 22023 → 422 em `falhaDaRede`.
+ */
+async function exigirEmpresaAtiva(admin: SupabaseClient, orgId: string): Promise<Erro | null> {
+  const { data, error } = await admin.from("organizations").select("status").eq("id", orgId).maybeSingle();
+  if (error) return error;
+  if (!data) return { code: "P0002", message: "rede_org_nao_encontrada" };
+  if ((data as { status: string }).status !== "active") return { code: "22023", message: "rede_org_inativa" };
+  return null;
+}
+
+export async function trocarCentral(admin: SupabaseClient, redeId: string, orgId: string, ator: string, antigaViraFranqueada: boolean) {
+  const inativa = await exigirEmpresaAtiva(admin, orgId);
+  if (inativa) return { ok: false, error: inativa } as const;
+  return rpc<{ ja_era: boolean; central_anterior: string | null; antiga_ficou?: boolean }>(admin, "fn_rede_admin_trocar_central", {
     p_network: redeId,
     p_nova: orgId,
     p_ator: ator,
     p_antiga_vira_franqueada: antigaViraFranqueada,
   });
+}
 
 export const renomearRede = (admin: SupabaseClient, redeId: string, nome: string) =>
   rpc<null>(admin, "fn_rede_admin_renomear", { p_network: redeId, p_nome: nome });
 
-export const incluirNaRede = (admin: SupabaseClient, redeId: string, orgId: string, ator: string, mover: boolean) =>
-  rpc<{ ja_estava: boolean; saiu_de?: string | null }>(admin, "fn_rede_admin_incluir", {
+export async function incluirNaRede(admin: SupabaseClient, redeId: string, orgId: string, ator: string, mover: boolean) {
+  const inativa = await exigirEmpresaAtiva(admin, orgId);
+  if (inativa) return { ok: false, error: inativa } as const;
+  return rpc<{ ja_estava: boolean; saiu_de?: string | null }>(admin, "fn_rede_admin_incluir", {
     p_network: redeId,
     p_org: orgId,
     p_ator: ator,
     p_mover: mover,
   });
+}
 
 export const tirarDaRede = (admin: SupabaseClient, redeId: string, orgId: string, ator: string) =>
   rpc<null>(admin, "fn_rede_admin_remover", { p_network: redeId, p_org: orgId, p_ator: ator });

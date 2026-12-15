@@ -90,6 +90,7 @@ function SinaisDaEmpresa({ org }: { org: OrgParaRede | undefined }) {
   if (!org) return null;
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
+      {!org.ativa ? <Badge variant="error">suspensa — tire da rede</Badge> : null}
       {org.central_propria ? <Badge variant="info">central própria</Badge> : null}
       {org.estoque ? <Badge variant="success">estoque ligado</Badge> : <Badge variant="warning">sem estoque</Badge>}
       {org.usuarios === 0 ? (
@@ -268,7 +269,12 @@ function SeletorDeEmpresa({
   const [busca, setBusca] = useState("");
   const opcoes = useMemo(() => {
     const b = busca.trim().toLowerCase();
-    return orgs.filter(filtro).filter((o) => !b || o.nome.toLowerCase().includes(b)).slice(0, 100);
+    // Só empresas ativas: suspensa/arquivada costuma ser cadastro duplicado ou desativado.
+    return orgs
+      .filter((o) => o.ativa)
+      .filter(filtro)
+      .filter((o) => !b || o.nome.toLowerCase().includes(b))
+      .slice(0, 100);
   }, [orgs, filtro, busca]);
   return (
     <div className="space-y-2">
