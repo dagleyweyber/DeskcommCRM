@@ -24,6 +24,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { copyToClipboard } from "@/lib/clipboard";
 import { useAcaoRede, useAdminRedes, type ConviteDaCentral, type ResultadoDaCentral } from "@/hooks/useAdminRedes";
 import type { OrgParaRede, RedeAdmin } from "@/lib/rede";
 import { Buildings, Copy, Plus, Storefront, Warning } from "@/lib/ui/icons";
@@ -609,10 +610,9 @@ function DialogoConvite({ convite, onClose }: { convite: ConviteDaCentral; onClo
           <Button
             variant="outline"
             onClick={() =>
-              void navigator.clipboard
-                .writeText(convite.accept_url)
-                .then(() => toast.success("Link copiado"))
-                .catch(() => toast.error("Não foi possível copiar. Selecione e copie o link."))
+              void copyToClipboard(convite.accept_url).then((ok) =>
+                ok ? toast.success("Link copiado") : toast.error("Não foi possível copiar. Selecione e copie o link."),
+              )
             }
           >
             <Copy size={16} aria-hidden />
