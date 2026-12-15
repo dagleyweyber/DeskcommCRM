@@ -26028,7 +26028,9 @@ stable
 security definer
 set search_path to 'public'
 as $$
-  select coalesce(nullif(btrim(u.raw_user_meta_data ->> 'full_name'), ''), u.email)
+  -- to_jsonb(u): lê o nome sem depender da coluna raw_user_meta_data (o auth.users
+  -- do self-host e do banco de teste só tem id/email).
+  select coalesce(nullif(btrim(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name'), ''), u.email)
     from auth.users u where u.id = p_user;
 $$;
 
