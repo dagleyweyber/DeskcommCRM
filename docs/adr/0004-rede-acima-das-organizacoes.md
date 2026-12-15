@@ -62,3 +62,22 @@ Implementada quando a central de estoque (Fase 4f) passou a precisar dela.
 - **Gancho de saída**: `fn_rede_pendencias_da_org` — cada módulo que depende da
   rede a redefine para recusar a saída enquanto houver pendência (a 0253 trava
   loja com pedido de transferência em andamento).
+
+## Adendo — central própria (2026-12-16, migration 0254)
+
+- **A central é, por padrão, uma empresa à parte** (prática dos ERPs de franquia:
+  estoque, equipe e custo da franqueadora separados de qualquer loja). Em
+  /admin/redes o caminho recomendado é "Criar central nova":
+  `fn_rede_admin_criar_central` cria, NUMA TRANSAÇÃO, a organização da central
+  (`settings.central_da_rede = true`, estoque ligado, `onboarded_at` preenchido
+  — não passa pelo onboarding de WhatsApp) e a rede, ou a põe como central de uma
+  rede existente. Falhou um passo, a empresa não fica. O responsável recebe
+  convite de administrador (mesma peça do /admin/tenants).
+- **"Usar empresa existente" continua valendo** para a rede pequena em que uma
+  clínica própria abastece as outras.
+- **Trocar a central** (`fn_rede_admin_trocar_central`): a antiga vira franqueada
+  (padrão) ou sai; a nova pode ser livre ou franqueada da própria rede. Pedido de
+  transferência em andamento trava (a guia aberta tem a central antiga como
+  origem).
+- **Não** há "tipo de empresa" que esconda agenda/CRM para a central: decisão do
+  produto (2026-12-15), a central usa só o que precisa.
