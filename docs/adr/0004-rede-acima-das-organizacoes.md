@@ -41,3 +41,24 @@ nada acima delas.
   de todas as tabelas e todos os clientes atuais. Risco desproporcional.
 - **`organizations.parent_id`**: mistura loja e holding na mesma tabela e faria cada policy
   percorrer a árvore.
+
+## Adendo — implementação (2026-12-16, migration 0252)
+
+Implementada quando a central de estoque (Fase 4f) passou a precisar dela.
+
+- **Status:** aceito e implementado. Tabelas `org_networks` e `org_network_members`
+  (`franchisor` = a CENTRAL, uma por rede; `franchisee` = franqueado; uma rede
+  ativa por org). `org_network_users` **não** foi criada: até aqui ninguém opera a
+  rede sem ser membro da org central; entra quando houver painel de rede.
+- **Entrar/sair é histórico** (`left_at`), nunca delete: o pedido antigo continua
+  apontando para a rede de onde veio. "Mover" uma loja de rede é sair + entrar na
+  MESMA transação (`fn_rede_admin_incluir(..., p_mover => true)`).
+- **Escrita só do admin da plataforma** (/admin/redes, MFA), pelas funções
+  `fn_rede_admin_*` executáveis só pelo service role; cada mudança auditada
+  (`network.*`).
+- **Leitura do app por função**, não pela tabela: `fn_rede_minha(org)` devolve à
+  loja a rede e a central (nunca os outros franqueados) e à central a lista de
+  franqueados. A RLS das tabelas só mostra a própria participação.
+- **Gancho de saída**: `fn_rede_pendencias_da_org` — cada módulo que depende da
+  rede a redefine para recusar a saída enquanto houver pendência (a 0253 trava
+  loja com pedido de transferência em andamento).

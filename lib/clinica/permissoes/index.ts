@@ -27,7 +27,11 @@ export const ACOES_CLINICA = {
   "sessao.registrar": "agent",
   "produto.vender": "agent",
   "estoque.receber": "agent",
+  // Pedido de transferência à central da rede (Fase 4f): a loja pede/cancela;
+  // `estoque.receber` dá o recebimento conferido.
   "estoque.pedir_reposicao": "agent",
+  // Central da rede: receber o pedido, separar e despachar.
+  "estoque.atender_pedido": "agent",
   // Contar a prateleira no inventário (Fase 4e). Abrir/concluir é `estoque.inventario` (gerente).
   "estoque.contar": "agent",
   // Gerência (sensíveis)
@@ -44,6 +48,8 @@ export const ACOES_CLINICA = {
   "estoque.ficha_tecnica": "manager",
   // Estoque mínimo/máximo do produto (Fase 4d): decide quando a Central avisa.
   "estoque.niveis": "manager",
+  // Central da rede recusa um pedido da loja (com motivo).
+  "estoque.recusar_pedido": "manager",
   "catalogo.editar": "manager",
   // Rascunho do modelo de contrato. Publicar (o texto que vale para o cliente) é só do dono.
   "contrato_modelo.editar": "manager",

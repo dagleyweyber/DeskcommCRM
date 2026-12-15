@@ -20,6 +20,13 @@ import type {
   NivelEstoqueInput,
   PosicaoProduto,
   ResultadoMovimento,
+  DespacharTransferenciaPayload,
+  MinhaRede,
+  ProdutoDaCentral,
+  ReceberTransferenciaInput,
+  SolicitarTransferenciaInput,
+  Transferencia,
+  TransferenciaDetalhada,
 } from "@/lib/clinica/estoque";
 
 const RAIZ = ["clinica", "estoque"] as const;
@@ -189,6 +196,68 @@ export function useAcaoInventario() {
       return apiClient.post(`${base}/${encodeURIComponent(a.id)}/cancelar`, { motivo: a.motivo });
     },
     // Concluir mexe na posição, nos movimentos e nos alertas: invalida o estoque inteiro.
+    onSuccess: () => void qc.invalidateQueries({ queryKey: RAIZ }),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Pedidos de transferência da rede (Fase 4f)
+// ---------------------------------------------------------------------------
+
+export type RedeDoEstoque = MinhaRede & {
+  catalogo: { central: { id: string; nome: string } | null; produtos: ProdutoDaCentral[]; motivo?: string } | null;
+  pendencias: { novos: number; a_caminho: number };
+};
+
+/** Atualiza sozinho a cada 30 s: pedido novo aparece sem recarregar (como app de delivery). */
+const AO_VIVO = 30_000;
+
+export function useRedeDoEstoque() {
+  return useQuery({
+    queryKey: [...RAIZ, "rede"] as const,
+    refetchInterval: AO_VIVO,
+    queryFn: () => apiClient.get<{ data: RedeDoEstoque }>("/api/v1/clinica/estoque/rede").then((r) => r.data),
+  });
+}
+
+export function useTransferencias(habilitado = true) {
+  return useQuery({
+    queryKey: [...RAIZ, "transferencias"] as const,
+    enabled: habilitado,
+    refetchInterval: AO_VIVO,
+    queryFn: () => apiClient.get<{ data: Transferencia[] }>("/api/v1/clinica/estoque/transferencias").then((r) => r.data),
+  });
+}
+
+export function useTransferencia(id: string | null) {
+  return useQuery({
+    queryKey: [...RAIZ, "transferencias", id] as const,
+    enabled: Boolean(id),
+    refetchInterval: AO_VIVO,
+    queryFn: () =>
+      apiClient.get<{ data: TransferenciaDetalhada }>(`/api/v1/clinica/estoque/transferencias/${encodeURIComponent(id ?? "")}`).then((r) => r.data),
+  });
+}
+
+type AcaoTransferenciaHook =
+  | { tipo: "solicitar"; dados: SolicitarTransferenciaInput }
+  | { tipo: "aceitar" | "separar"; id: string }
+  | { tipo: "despachar"; id: string; dados: DespacharTransferenciaPayload }
+  | { tipo: "receber"; id: string; dados: ReceberTransferenciaInput }
+  | { tipo: "cancelar" | "recusar"; id: string; motivo: string };
+
+export function useAcaoTransferencia() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (a: AcaoTransferenciaHook) => {
+      const base = "/api/v1/clinica/estoque/transferencias";
+      if (a.tipo === "solicitar") return apiClient.post<{ data: { id: string; numero: number } }>(base, a.dados);
+      const url = `${base}/${encodeURIComponent(a.id)}/${a.tipo}`;
+      if (a.tipo === "despachar" || a.tipo === "receber") return apiClient.post(url, a.dados);
+      if (a.tipo === "cancelar" || a.tipo === "recusar") return apiClient.post(url, { motivo: a.motivo });
+      return apiClient.post(url, {});
+    },
+    // Despachar/receber mexem na posição e nos movimentos: invalida o estoque inteiro.
     onSuccess: () => void qc.invalidateQueries({ queryKey: RAIZ }),
   });
 }

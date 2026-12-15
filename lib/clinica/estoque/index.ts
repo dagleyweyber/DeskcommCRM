@@ -570,3 +570,244 @@ export function resumoDoInventario(itens: ReadonlyArray<ItemDoInventario>): Resu
   r.diferencaCents = Math.round(r.diferencaCents);
   return r;
 }
+
+// ---------------------------------------------------------------------------
+// Pedidos de transferência da rede (Fase 4f — migration 0253)
+// ---------------------------------------------------------------------------
+// A loja (franqueado) pede no catálogo da CENTRAL (franqueadora); a central aceita
+// ("Receber pedido"), separa e despacha; a loja confere e dá o recebimento.
+
+export const STATUS_TRANSFERENCIA = [
+  "solicitado",
+  "aceito",
+  "em_separacao",
+  "despachado",
+  "recebido",
+  "recusado",
+  "cancelado",
+] as const;
+export type StatusTransferencia = (typeof STATUS_TRANSFERENCIA)[number];
+
+export const ROTULO_STATUS_TRANSFERENCIA: Record<StatusTransferencia, string> = {
+  solicitado: "Pedido enviado",
+  aceito: "Recebido pela central",
+  em_separacao: "Em separação",
+  despachado: "A caminho",
+  recebido: "Entregue",
+  recusado: "Recusado",
+  cancelado: "Cancelado",
+};
+
+/** A linha do tempo "feliz", na ordem — o que a tela desenha como etapas. */
+export const ETAPAS_TRANSFERENCIA = ["solicitado", "aceito", "em_separacao", "despachado", "recebido"] as const satisfies ReadonlyArray<StatusTransferencia>;
+
+export const STATUS_TRANSFERENCIA_ABERTOS: ReadonlyArray<StatusTransferencia> = ["solicitado", "aceito", "em_separacao", "despachado"];
+
+export function transferenciaEmAndamento(status: StatusTransferencia): boolean {
+  return STATUS_TRANSFERENCIA_ABERTOS.includes(status);
+}
+
+/** De que lado do pedido a org está. */
+export type LadoTransferencia = "loja" | "central";
+
+/** O que cada lado pode fazer em cada status (a tela mostra só o botão que vale; o banco confere de novo). */
+export type AcaoTransferencia = "aceitar" | "separar" | "despachar" | "receber" | "cancelar" | "recusar";
+
+export function acoesDaTransferencia(status: StatusTransferencia, lado: LadoTransferencia): AcaoTransferencia[] {
+  if (lado === "loja") {
+    if (status === "solicitado") return ["cancelar"];
+    if (status === "despachado") return ["receber"];
+    return [];
+  }
+  switch (status) {
+    case "solicitado":
+      return ["aceitar", "recusar"];
+    case "aceito":
+      return ["separar", "despachar", "recusar"];
+    case "em_separacao":
+      return ["despachar", "recusar"];
+    default:
+      return [];
+  }
+}
+
+export const solicitarTransferenciaSchema = z
+  .object({
+    idempotency_key: z.uuid(),
+    observacao: z.string().trim().max(500).optional(),
+    itens: z
+      .array(
+        z
+          .object({
+            produto_id: z.uuid(),
+            quantidade: quantidade.refine((n) => n > 0, "Informe uma quantidade maior que zero."),
+          })
+          .strict(),
+      )
+      .min(1, "Adicione ao menos um produto ao pedido.")
+      .max(300)
+      .refine((itens) => new Set(itens.map((i) => i.produto_id)).size === itens.length, "Produto repetido no pedido."),
+  })
+  .strict();
+export type SolicitarTransferenciaInput = z.infer<typeof solicitarTransferenciaSchema>;
+
+export const despacharTransferenciaSchema = z
+  .object({
+    /** Item ausente = manda o que foi pedido. 0 = não manda este item. */
+    itens: z
+      .array(z.object({ item_id: z.uuid(), quantidade: quantidade.refine((n) => n >= 0, "Quantidade inválida.") }).strict())
+      .max(300)
+      .default([]),
+    frete_cents: z.number().int().min(0).max(100_000_000).default(0),
+    previsao_entrega: z.iso.date().optional(),
+    observacao: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type DespacharTransferenciaInput = z.infer<typeof despacharTransferenciaSchema>;
+export type DespacharTransferenciaPayload = z.input<typeof despacharTransferenciaSchema>;
+
+export const receberTransferenciaSchema = z
+  .object({
+    /** Conferência de TODAS as linhas despachadas. */
+    linhas: z
+      .array(
+        z
+          .object({
+            envio_id: z.uuid(),
+            quantidade_recebida: quantidade.refine((n) => n >= 0, "A quantidade recebida não pode ser negativa."),
+            observacao: z.string().trim().max(300).optional(),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(1000),
+    observacao: z.string().trim().max(500).optional(),
+  })
+  .strict();
+export type ReceberTransferenciaInput = z.infer<typeof receberTransferenciaSchema>;
+
+export const motivoTransferenciaSchema = z.object({ motivo }).strict();
+
+export interface ProdutoDaCentral {
+  id: string;
+  nome: string;
+  sku: string | null;
+  unidade: string;
+  controla_lote: boolean;
+  /** Há saldo na central (a quantidade exata é dado da central). */
+  disponivel: boolean;
+}
+
+export interface MinhaRede {
+  rede: { id: string; nome: string } | null;
+  papel?: "franchisor" | "franchisee";
+  central?: { id: string; nome: string } | null;
+  /** Só para a central: os franqueados ativos. */
+  unidades?: Array<{ id: string; nome: string; desde: string }>;
+}
+
+export interface Transferencia {
+  id: string;
+  numero: number;
+  status: StatusTransferencia;
+  origem_org_id: string;
+  destino_org_id: string;
+  origem_nome: string;
+  destino_nome: string;
+  observacao: string | null;
+  frete_cents: number;
+  previsao_entrega: string | null;
+  divergente: boolean;
+  solicitado_por_nome: string | null;
+  solicitado_em: string;
+  aceito_em: string | null;
+  separacao_em: string | null;
+  despachado_em: string | null;
+  recebido_em: string | null;
+  encerrado_motivo: string | null;
+  encerrado_em: string | null;
+  atualizado_em: string;
+  /** Calculado no servidor a partir da org ativa. */
+  lado: LadoTransferencia;
+  total_itens: number;
+}
+
+export interface EnvioDaTransferencia {
+  id: string;
+  item_id: string;
+  lote_codigo: string | null;
+  validade: string | null;
+  quantidade_enviada: number;
+  custo_unitario_cents: number;
+  frete_unitario_cents: number;
+  quantidade_recebida: number | null;
+  observacao: string | null;
+}
+
+export interface ItemDaTransferencia {
+  id: string;
+  produto_central_id: string;
+  nome: string;
+  unidade: string;
+  quantidade_solicitada: number;
+  quantidade_enviada: number | null;
+  envios: EnvioDaTransferencia[];
+}
+
+export interface EventoDaTransferencia {
+  id: string;
+  status: StatusTransferencia;
+  /** Lado de quem agiu. */
+  lado: LadoTransferencia;
+  ator_nome: string | null;
+  nota: string | null;
+  em: string;
+}
+
+export interface TransferenciaDetalhada extends Transferencia {
+  itens: ItemDaTransferencia[];
+  eventos: EventoDaTransferencia[];
+}
+
+/** Total recebido x enviado de uma transferência — o que a central vê de divergência. */
+export function divergenciaDaTransferencia(itens: ReadonlyArray<ItemDaTransferencia>): {
+  enviado: number;
+  recebido: number;
+  faltou: number;
+  linhasComDiferenca: number;
+} {
+  let enviado = 0;
+  let recebido = 0;
+  let linhasComDiferenca = 0;
+  for (const i of itens) {
+    for (const e of i.envios) {
+      enviado += e.quantidade_enviada;
+      if (e.quantidade_recebida !== null) {
+        recebido += e.quantidade_recebida;
+        if (e.quantidade_recebida !== e.quantidade_enviada) linhasComDiferenca += 1;
+      }
+    }
+  }
+  const arred = (n: number) => Math.round(n * 1000) / 1000;
+  return { enviado: arred(enviado), recebido: arred(recebido), faltou: arred(enviado - recebido), linhasComDiferenca };
+}
+
+/**
+ * Custo de entrada na loja por unidade de uma linha: custo da central + frete
+ * rateado (a transferência não é cobrada; só o frete compõe o custo).
+ */
+export function custoDeEntradaCents(envio: Pick<EnvioDaTransferencia, "custo_unitario_cents" | "frete_unitario_cents">): number {
+  return Math.round((envio.custo_unitario_cents + envio.frete_unitario_cents) * 10000) / 10000;
+}
+
+/** Valor da guia a custo (sem frete): soma de custo × quantidade enviada. */
+export function valorDaGuiaCents(itens: ReadonlyArray<ItemDaTransferencia>): number {
+  let total = 0;
+  for (const i of itens) for (const e of i.envios) total += e.custo_unitario_cents * e.quantidade_enviada;
+  return Math.round(total);
+}
+
+/** "Pedido nº 0042" — numeração única por rede. */
+export function numeroDoPedido(numero: number): string {
+  return `nº ${String(numero).padStart(4, "0")}`;
+}

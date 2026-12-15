@@ -223,6 +223,40 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
     razao: "POST /api/v1/clinica/estoque/inventarios/[id]/cancelar com a sessão do usuário. Gerente+, motivo. Migration 0249.",
   },
   {
+    fn: "fn_estoque_transferencia_solicitar(uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/estoque/transferencias com a sessão do usuário. Atendente+ da LOJA; a org precisa " +
+      "estar numa rede como franqueado; produtos do catálogo da central; idempotente. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_aceitar(uuid,uuid)",
+    razao: "POST .../transferencias/[id]/aceitar com a sessão do usuário. Atendente+ da CENTRAL do pedido; só 'solicitado'. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_separar(uuid,uuid)",
+    razao: "POST .../transferencias/[id]/separar com a sessão do usuário. Atendente+ da CENTRAL do pedido; só 'aceito'. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_despachar(uuid,uuid,jsonb)",
+    razao:
+      "POST .../transferencias/[id]/despachar com a sessão do usuário. Atendente+ da CENTRAL; saída FEFO no " +
+      "depósito da central, sem deixar saldo negativo; idempotente por item. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_receber(uuid,uuid,jsonb)",
+    razao:
+      "POST .../transferencias/[id]/receber com a sessão do usuário. Atendente+ da LOJA do pedido; conferência " +
+      "de todas as linhas (≤ enviado); entrada no depósito da loja, idempotente por linha. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_cancelar(uuid,uuid,text)",
+    razao: "POST .../transferencias/[id]/cancelar com a sessão do usuário. Atendente+ da LOJA, motivo; só 'solicitado'. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_recusar(uuid,uuid,text)",
+    razao: "POST .../transferencias/[id]/recusar com a sessão do usuário. Gerente+ da CENTRAL, motivo; antes do despacho. Migration 0253.",
+  },
+  {
     fn: "fn_clinica_sessao_registrar(uuid,jsonb)",
     razao:
       "POST /api/v1/clinica/sessoes com a sessão do usuário. clinica_sessoes e o livro-razão não têm " +
