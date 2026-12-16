@@ -231,7 +231,9 @@ function ConferirDocumento({ base, bloqueado, aoConfirmar }: { base: string; blo
 }
 
 function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: () => void }) {
-  const [pedido, setPedido] = useState<{ codigo: string; texto: string; whatsapp: string | null } | null>(null);
+  const [pedido, setPedido] = useState<{ codigo: string; texto: string; whatsapp: string | null; numero: string | null } | null>(
+    null,
+  );
   const [erro, setErro] = useState<string | null>(null);
   const [demorando, setDemorando] = useState(false);
   const confirmou = useRef(false);
@@ -239,12 +241,13 @@ function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: (
   useEffect(() => {
     let vivo = true;
     void (async () => {
-      const r = await chamar<{ ok: boolean; codigo?: string; texto?: string; whatsapp?: string | null }>(`${base}/confirmacao`, {
-        method: "POST",
-      });
+      const r = await chamar<{ ok: boolean; codigo?: string; texto?: string; whatsapp?: string | null; numero?: string | null }>(
+        `${base}/confirmacao`,
+        { method: "POST" },
+      );
       if (!vivo) return;
       if (r.ok && r.data?.ok && r.data.codigo && r.data.texto) {
-        setPedido({ codigo: r.data.codigo, texto: r.data.texto, whatsapp: r.data.whatsapp ?? null });
+        setPedido({ codigo: r.data.codigo, texto: r.data.texto, whatsapp: r.data.whatsapp ?? null, numero: r.data.numero ?? null });
       } else setErro(r.erro ?? "Não foi possível gerar o código. Recarregue a página.");
     })();
     return () => {
@@ -279,7 +282,13 @@ function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: (
     <div className="space-y-3">
       <p className="text-sm">
         Para provar que é você, envie este código <strong>do seu WhatsApp</strong> para a clínica — na mesma conversa em que
-        recebeu o link:
+        recebeu o link
+        {pedido.numero ? (
+          <>
+            , o número <strong>{pedido.numero}</strong>
+          </>
+        ) : null}
+        :
       </p>
       <p className="text-center font-mono text-3xl font-semibold tracking-[0.3em]">{pedido.codigo}</p>
       {pedido.whatsapp ? (
@@ -297,7 +306,7 @@ function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: (
       {demorando && (
         <p className="rounded-md bg-warning-bg p-3 text-sm text-warning-fg">
           Ainda não recebemos. Confira se a mensagem saiu do <strong>seu</strong> WhatsApp — o número que recebeu o link —
-          para o número da clínica, e se o código está igual ao de cima.
+          para o número da clínica{pedido.numero ? ` (${pedido.numero})` : ""}, e se o código está igual ao de cima.
         </p>
       )}
     </div>

@@ -87,6 +87,13 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "a função confere sessão, módulo, papel e org (fn_clinica_exigir_acesso). Migration 0229.",
   },
   {
+    fn: "fn_clinica_completar_cadastro_cliente(uuid,uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/vendas chama com a sessão do usuário, antes de fn_clinica_criar_venda. " +
+      "Grava nome completo, CEP e telefone (só se o contato não tem) do cliente da venda; confere " +
+      "sessão, módulo, papel e org (fn_clinica_exigir_acesso). Migration 0255.",
+  },
+  {
     fn: "fn_clinica_aprovar_desconto_venda(uuid,uuid,text)",
     razao:
       "POST /api/v1/clinica/vendas/[id]/aprovar com a sessão do usuário. Confere " +
