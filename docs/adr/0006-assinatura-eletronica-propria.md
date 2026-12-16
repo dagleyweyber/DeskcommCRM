@@ -61,3 +61,21 @@ A tabela acima previa **OTP enviado pela clínica** ao WhatsApp do cliente. Na i
   `pdf-lib` (regerar o contrato mudaria o hash aceito). Código de verificação + QR para
   `/verificar/<código>`; verificação por arquivo calcula o SHA-256 no navegador.
 - Só o cliente assina; a clínica é a emissora do documento.
+
+## Adendo — confirmação sem link wa.me (2026-12-16)
+
+**Problema (RevitaFio Mossoró, 2 testes):** o contrato saiu do número 4155 e o código chegou
+nele, mas o botão "Enviar pelo WhatsApp" (link `wa.me`) abria o WhatsApp **padrão do celular**,
+que no aparelho do teste era o WhatsApp Business da loja (6458). O cliente via "outro número".
+Nenhum link `wa.me` controla qual app/conta abre.
+
+**Considerado e recusado:** inverter o sentido (a clínica envia o código e o cliente digita).
+Derruba a prova de autoria desta ADR: o código ficaria no celular e no inbox da clínica, que já
+conhece CPF e nascimento. Dagley escolheu manter o sentido cliente → clínica.
+
+**Decisão:** sem link. A página mostra o código e **copia a mensagem**; o cliente responde
+**na conversa em que recebeu o contrato** (o número certo por construção), e a tela mostra o
+número do canal só para conferência. A mensagem do link (canal por QR) já avisa que a
+confirmação é respondendo "aqui, nesta conversa". A checagem no banco não muda. Régua:
+`tests/unit/clinica/assinatura-sem-wame.test.ts`.
+
