@@ -99,12 +99,14 @@ export function ConversationListItem({
     <button
       type="button"
       onClick={() => onSelect(conversation.id)}
-      // Selecionada: fundo cheio + barra à esquerda (o `border-l` existe sempre,
-      // transparente, para o texto não pular 3px ao selecionar). Antes era
-      // `bg-accent/60`, que quase não se distinguia do hover.
+      // Selecionada: fundo SUAVE da marca + barra verde à esquerda (o `border-l`
+      // existe sempre, transparente, para o texto não pular 3px ao selecionar).
+      // Já foi `bg-accent` (verde cheio) — cobria nome, prévia e selos com texto
+      // escuro em cima. O hover é neutro e mais fraco que a seleção, como no
+      // WhatsApp Web.
       className={cn(
-        "group flex w-full items-start gap-3 border-b border-l-[3px] border-b-border border-l-transparent px-3 py-3 text-left transition-colors hover:bg-accent/40",
-        isSelected && "border-l-primary bg-accent hover:bg-accent",
+        "group flex w-full items-start gap-3 border-b border-l-[3px] border-b-border border-l-transparent px-3 py-3 text-left transition-colors hover:bg-surface-elevated",
+        isSelected && "border-l-primary bg-accent-soft hover:bg-accent-soft",
       )}
       aria-current={isSelected ? "true" : undefined}
     >
