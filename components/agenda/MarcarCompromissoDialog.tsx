@@ -192,8 +192,12 @@ export function MarcarCompromissoDialog({
       setObservacao("");
     }
     setHorario(null);
-    setModoHorario("grade");
-    setHoraDigitada("");
+    // Veio de um clique na agenda (ou é uma edição): o horário já entra preenchido nos campos de
+    // início e fim, editáveis. Sem horário de partida, começa pela lista de horários livres.
+    const partida = compromisso ? minutosParaHhmm(minutosNoDia(compromisso.starts_at, tz)) : (inicial?.hhmm ?? null);
+    setModoHorario(partida ? "digitado" : "grade");
+    setHoraDigitada(partida ?? "");
+    setHoraDesejada(null);
     setEncaixeConfirmado(false);
     setTermoBusca("");
     setContatos([]);
@@ -323,6 +327,25 @@ export function MarcarCompromissoDialog({
   function atualizarItem(chave: string, parcial: Partial<ItemDoForm>) {
     setItens((atual) => atual.map((i) => (i.chave === chave ? { ...i, ...parcial } : i)));
     setHorario(null);
+  }
+
+  // O término digitado vira a duração do ÚLTIMO serviço (os demais ficam como estão).
+  function alterarTermino(hhmm: string) {
+    if (!/^\d{2}:\d{2}$/.test(hhmm) || !horaDigitadaValida || itens.length === 0) return;
+    const total = hhmmParaMinutos(hhmm) - hhmmParaMinutos(horaDigitada);
+    const ultimo = itens[itens.length - 1]!;
+    const outros = duracaoTotal - (Number.isFinite(ultimo.duracao) ? ultimo.duracao : 0);
+    const nova = total - outros;
+    if (nova < DURACAO_MINIMA_DO_ITEM || nova > DURACAO_MAXIMA_DO_ITEM) {
+      toast.error(
+        nova < DURACAO_MINIMA_DO_ITEM
+          ? "O término precisa ser depois do início (o último serviço tem no mínimo 5 min)."
+          : "Duração grande demais para o último serviço.",
+      );
+      return;
+    }
+    atualizarItem(ultimo.chave, { duracao: nova });
+    setEncaixeConfirmado(false);
   }
 
   function removerItem(chave: string) {
@@ -698,12 +721,20 @@ export function MarcarCompromissoDialog({
                         setEncaixeConfirmado(false);
                       }}
                     />
-                    <span className="text-xs text-muted-foreground">
-                      {horaDigitadaValida
-                        ? `termina às ${minutosParaHhmm(Math.min(24 * 60 - 1, hhmmParaMinutos(horaDigitada) + duracaoTotal))}`
-                        : "Hora e minuto exatos"}
-                    </span>
+                    <span className="text-xs text-muted-foreground">até</span>
+                    <Input
+                      type="time"
+                      aria-label="Horário de término"
+                      data-testid="hora-de-termino"
+                      className="w-32 tabular-nums"
+                      disabled={!horaDigitadaValida}
+                      value={horaDigitadaValida ? minutosParaHhmm(Math.min(24 * 60 - 1, hhmmParaMinutos(horaDigitada) + duracaoTotal)) : ""}
+                      onChange={(e) => alterarTermino(e.target.value)}
+                    />
                   </div>
+                  <p className="text-xs text-muted-foreground">
+                    Mudar o término ajusta a duração do último serviço (total {rotuloDaDuracao(duracaoTotal)}).
+                  </p>
                   {horaDigitadaValida && avaliando && <p className="text-xs text-muted-foreground">Conferindo a agenda…</p>}
                   {horaDigitadaValida && !avaliando && situacao && (
                     <MensagemDoHorario
