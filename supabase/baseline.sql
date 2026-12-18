@@ -27296,6 +27296,257 @@ create trigger trg_ai_agents_limpa_pausa
   before insert or update on public.ai_agents
   for each row execute function public.fn_ai_agents_limpa_pausa();
 
+-- ---- Agendamento com vários serviços (migration 0256) ----
+-- 0256 — Agendamento com vários serviços (itens do agendamento)
+--
+-- Pedido do Dagley (2026-12-18): na clínica de estética o cliente costuma ter mais de um
+-- pacote e faz mais de um serviço na mesma visita. Até aqui um agendamento tinha UM serviço
+-- (`calendar_appointments.event_type_id`) e a duração vinha do cadastro desse serviço.
+--
+-- Modelo (igual ao do Zandu, que manda `items[]` por agendamento):
+--
+--   * UM agendamento continua sendo UM card, UMA sala, UM horário. A duração total é a soma
+--     dos itens (`ends_at` já a reflete — a trava de sala `..._sala_sem_sobreposicao` segue
+--     valendo sem mudança).
+--   * `calendar_appointment_items` guarda os serviços, em ordem. O item de `position = 0` é o
+--     serviço PRINCIPAL e continua espelhado em `calendar_appointments.event_type_id`, então
+--     tudo que já lê essa coluna (IA, relatórios, funil, Meta) segue funcionando.
+--   * `duration_minutes` é do ITEM (pode ser ajustada na hora de marcar); `service_name` é um
+--     retrato do nome — o histórico não muda se o serviço for renomeado ou apagado.
+--   * `saldo_id` liga o item ao saldo de um pacote do cliente (módulo Clínica). Só liga:
+--     o saldo continua sendo consumido no atendimento, como hoje.
+--
+-- Aditiva: tabela nova + backfill. Nada é apagado nem alterado nas tabelas existentes.
+--
+-- Backfill: cada agendamento MANUAL/da IA que já tem serviço ganha 1 item. Os importados
+-- (Belle/Uno/Zandu) ficam de fora de propósito: o sistema de origem é a fonte da verdade e
+-- a ligação serviço→tipo muda por `servicos-handler`; um item gravado aqui ficaria velho.
+-- Quem lê trata "sem itens" como "um item, o `event_type_id` do agendamento".
+
+create table if not exists public.calendar_appointment_items (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  appointment_id uuid not null references public.calendar_appointments(id) on delete cascade,
+  -- `set null` como em calendar_appointments.event_type_id: apagar o serviço não apaga o histórico.
+  event_type_id uuid references public.calendar_event_types(id) on delete set null,
+  position integer not null check (position >= 0),
+  duration_minutes integer not null check (duration_minutes between 1 and 1440),
+  service_name text not null check (length(service_name) between 1 and 200),
+  -- Saldo de pacote do cliente a que este serviço pertence (opcional).
+  saldo_id uuid references public.clinica_pacote_saldos(id) on delete set null,
+  created_at timestamptz not null default now(),
+  constraint calendar_appointment_items_posicao_unica unique (appointment_id, position)
+);
+
+-- "Quais serviços tem este agendamento" — a grade lê por lote de agendamentos.
+create index if not exists calendar_appointment_items_agendamento_idx
+  on public.calendar_appointment_items (appointment_id, position);
+
+-- A FK do saldo precisa de índice (apagar um saldo não pode varrer a tabela inteira).
+create index if not exists calendar_appointment_items_saldo_idx
+  on public.calendar_appointment_items (saldo_id)
+  where saldo_id is not null;
+
+-- Confirmação por serviço pergunta "este agendamento tem o serviço X?".
+create index if not exists calendar_appointment_items_servico_idx
+  on public.calendar_appointment_items (event_type_id)
+  where event_type_id is not null;
+
+alter table public.calendar_appointment_items enable row level security;
+
+drop policy if exists calendar_appointment_items_select on public.calendar_appointment_items;
+create policy calendar_appointment_items_select on public.calendar_appointment_items
+  for select using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+-- Mesma regra de escrita do agendamento desde a 0200: qualquer agent+ da organização.
+drop policy if exists calendar_appointment_items_write on public.calendar_appointment_items;
+create policy calendar_appointment_items_write on public.calendar_appointment_items
+  using (
+    public.fn_is_platform_admin()
+    or auth.uid() is null
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'agent'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or auth.uid() is null
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'agent'))
+  );
+
+revoke all on public.calendar_appointment_items from anon;
+grant select, insert, update, delete on public.calendar_appointment_items to authenticated;
+grant all on public.calendar_appointment_items to service_role;
+
+-- Backfill (idempotente: a unique (appointment_id, position) + on conflict).
+insert into public.calendar_appointment_items
+  (organization_id, appointment_id, event_type_id, position, duration_minutes, service_name)
+select a.organization_id,
+       a.id,
+       a.event_type_id,
+       0,
+       greatest(1, least(1440, round(extract(epoch from (a.ends_at - a.starts_at)) / 60)::integer)),
+       left(coalesce(nullif(btrim(t.name), ''), 'Serviço'), 200)
+  from public.calendar_appointments a
+  join public.calendar_event_types t on t.id = a.event_type_id
+ where a.event_type_id is not null
+   and a.external_provider is null
+on conflict (appointment_id, position) do nothing;
+
+
+-- ---- Confirmação olha todos os serviços (migration 0257) ----
+-- 0257 — Confirmação por serviço olha TODOS os serviços do agendamento (0256).
+-- Com vários serviços no mesmo agendamento, a automação "só para o serviço X" tem de disparar
+-- quando X é QUALQUER um dos serviços, não só o principal. E a automação "geral" (sem serviço)
+-- continua cedendo a vez a uma automação específica que já cobre algum serviço do agendamento.
+-- Agendamento sem itens (importado) usa o `event_type_id` dele, como antes.
+-- Só o filtro da CTE `janela` muda; assinatura, saída e grants são os da 0223.
+
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id,
+           a.timing_kind,
+           coalesce(a.timing_value, 0) as timing_value,
+           (a.confirm_button_text is not null or a.decline_button_text is not null) as pede_confirmacao
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  fuso as (
+    select coalesce(
+      (select s.default_schedule->>'timezone' from public.calendar_settings s where s.organization_id = p_organization_id),
+      'America/Sao_Paulo'
+    ) as tz
+  ),
+  janela as (
+    -- Os agendamentos NÃO cancelados do escopo desta automação, a partir de 1 dia
+    -- atrás (para enxergar o irmão que já começou) até o maior "antes" (7 dias).
+    select c.id, c.contact_id, c.starts_at, c.event_type_id, c.status,
+           -- Serviços do agendamento (0256): os itens; sem itens (importado do Belle/Uno/Zandu),
+           -- o próprio `event_type_id`.
+           coalesce(
+             nullif(array(
+               select i.event_type_id from public.calendar_appointment_items i
+                where i.appointment_id = c.id and i.event_type_id is not null
+             ), '{}'::uuid[]),
+             array[c.event_type_id]
+           ) as tipos,
+           (c.starts_at at time zone f.tz)::date as dia
+      from public.calendar_appointments c
+      cross join fuso f
+      cross join minha m
+     where c.organization_id = p_organization_id
+       and c.status <> 'cancelled'
+       and c.starts_at > p_now - interval '1 day'
+       and c.starts_at <= p_now + interval '8 days'
+       and (
+         (m.event_type_id is not null and m.event_type_id = any(c.tipos))
+         or
+         (
+           m.event_type_id is null
+           and not exists (
+             select 1 from public.whatsapp_template_automations o
+              where o.organization_id = p_organization_id
+                and o.trigger_kind = 'appointment_reminder'
+                and o.status = 'active'
+                and o.event_type_id is not null
+                and o.event_type_id = any(c.tipos)
+                and o.timing_kind = m.timing_kind
+                and coalesce(o.timing_value, 0) = m.timing_value
+           )
+         )
+       )
+  ),
+  lideres as (
+    -- O líder é o primeiro do dia do paciente. Os outros nunca geram mensagem.
+    select j.*,
+           row_number() over (partition by j.contact_id, j.dia order by j.starts_at, j.id) as posicao
+      from janela j
+  ),
+  candidatos as (
+    select l.id, l.contact_id, l.starts_at
+      from lideres l
+      cross join minha m
+      cross join fuso f
+     where l.posicao = 1
+       -- "N dias antes" só vale para consulta em dia FUTURO. Agendamento feito (ou remarcado)
+       -- para hoje já é conversa direta com a paciente: "confirme sua consulta" não faz sentido
+       -- e antes saía na hora, porque o horário de envio (08:00 de ontem) já tinha passado.
+       and (m.timing_kind <> 'days_before'
+            or (l.starts_at at time zone f.tz)::date > (p_now at time zone f.tz)::date)
+       and l.starts_at > p_now
+       and l.status in ('pending', 'confirmed')
+       -- confirmação só faz sentido para quem ainda não confirmou
+       and (not m.pede_confirmacao or l.status = 'pending')
+  ),
+  devidos as (
+    select k.*,
+           case m.timing_kind
+             when 'hours_before' then k.starts_at - make_interval(hours => m.timing_value)
+             when 'days_before' then
+               -- Nunca no domingo: se o dia do aviso cair num domingo, vai para o sábado
+               -- (agenda de segunda confirmada no sábado). Domingo = dow 0.
+               (((k.starts_at at time zone f.tz)::date - m.timing_value
+                 - case when extract(dow from ((k.starts_at at time zone f.tz)::date - m.timing_value)) = 0
+                        then 1 else 0 end)
+                 + time '08:00') at time zone f.tz
+             else
+               ((k.starts_at at time zone f.tz)::date + time '08:00') at time zone f.tz
+           end as enviar_em
+      from candidatos k
+      cross join minha m
+      cross join fuso f
+  )
+  select
+    (select l.id
+       from public.crm_leads l
+      where l.organization_id = p_organization_id
+        and l.contact_id = d.contact_id
+        and l.status = 'open'
+      order by l.last_activity_at desc nulls last, l.created_at desc
+      limit 1) as lead_id,
+    d.contact_id,
+    d.id as activity_id,
+    d.starts_at as scheduled_at,
+    coalesce(ct.display_name, ct.name, ct.phone_number, 'Sem nome') as display_name
+  from devidos d
+  join public.contacts ct on ct.id = d.contact_id
+  where p_now >= d.enviar_em
+    -- Qualquer linha desta automação para este compromisso encerra a ocorrência:
+    -- 'sending' (reservada), 'sent', 'failed' (não reenvia), 'skipped' (dispensada).
+    -- Duas buscas, cada uma no seu índice; nenhuma lê `crm_lead_activities`.
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+       where s.automation_id = p_automation_id and s.occurrence_key = d.id::text
+    )
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+       where s.automation_id = p_automation_id and s.appointment_id = d.id
+    );
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon, authenticated;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
+
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --
 -- ⚠️ ESTE BLOCO É, DE PROPÓSITO, O ÚLTIMO DO ARQUIVO. Apêndice novo entra ANTES

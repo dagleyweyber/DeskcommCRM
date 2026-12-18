@@ -24,6 +24,8 @@ import { AssinaturaNaTela } from "./AssinaturaNaTela";
 export interface AgendamentoDaSessao {
   id: string;
   event_type_id: string | null;
+  /** Serviços do agendamento (0256): o pacote já ligado a cada um vira a sugestão. */
+  servicos?: { event_type_id: string | null; saldo_id: string | null }[];
 }
 
 interface Props {
@@ -70,7 +72,16 @@ function Formulario({ contactId, agendamento, aoFechar }: Omit<Props, "aberto">)
         ),
     [pacotes.data],
   );
-  const sugerido = opcoes.find((o) => agendamento?.event_type_id && o.eventTypeId === agendamento.event_type_id) ?? opcoes[0];
+  // Os serviços do agendamento: todos os itens (0256) ou, sem itens, o serviço principal.
+  const idsDoAgendamento = (
+    agendamento?.servicos && agendamento.servicos.length > 0
+      ? agendamento.servicos.map((s) => s.event_type_id)
+      : [agendamento?.event_type_id ?? null]
+  ).filter((x): x is string => Boolean(x));
+  const sugerido =
+    opcoes.find((o) => agendamento?.servicos?.some((s) => s.saldo_id && s.saldo_id === o.saldoId)) ??
+    opcoes.find((o) => o.eventTypeId && idsDoAgendamento.includes(o.eventTypeId)) ??
+    opcoes[0];
 
   const [saldoEscolhido, setSaldoEscolhido] = useState<string | null>(null);
   const [tipo, setTipo] = useState<TipoSessao>("realizada");
@@ -84,7 +95,7 @@ function Formulario({ contactId, agendamento, aoFechar }: Omit<Props, "aberto">)
   const disponiveis = (canais.data ?? []).filter((c) => !c.bloqueio);
   const canalId = canalEscolhido ?? disponiveis[0]?.id ?? null;
   const servicoDiferente =
-    !!agendamento?.event_type_id && !!saldoId && opcoes.find((o) => o.saldoId === saldoId)?.eventTypeId !== agendamento.event_type_id;
+    idsDoAgendamento.length > 0 && !!saldoId && !idsDoAgendamento.includes(opcoes.find((o) => o.saldoId === saldoId)?.eventTypeId ?? "");
   const ocupado = registrar.isPending || presencial.isPending;
   const pronto = !!saldoId && !servicoDiferente && (modo === "whatsapp" ? !!canalId : !!png);
 
