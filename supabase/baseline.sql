@@ -27439,26 +27439,29 @@ as $$
   janela as (
     -- Os agendamentos NÃO cancelados do escopo desta automação, a partir de 1 dia
     -- atrás (para enxergar o irmão que já começou) até o maior "antes" (7 dias).
-    select c.id, c.contact_id, c.starts_at, c.event_type_id, c.status,
-           -- Serviços do agendamento (0256): os itens; sem itens (importado do Belle/Uno/Zandu),
-           -- o próprio `event_type_id`.
-           coalesce(
-             nullif(array(
-               select i.event_type_id from public.calendar_appointment_items i
-                where i.appointment_id = c.id and i.event_type_id is not null
-             ), '{}'::uuid[]),
-             array[c.event_type_id]
-           ) as tipos,
+    select c.id, c.contact_id, c.starts_at, c.event_type_id, c.status, sv.tipos,
            (c.starts_at at time zone f.tz)::date as dia
       from public.calendar_appointments c
       cross join fuso f
       cross join minha m
+      -- Serviços do agendamento (0256): os itens; sem itens (importado do Belle/Uno/Zandu), o próprio
+      -- `event_type_id`. LATERAL porque o filtro abaixo precisa enxergar a lista (um alias da lista de
+      -- colunas não é visível no WHERE do mesmo SELECT).
+      cross join lateral (
+        select coalesce(
+                 nullif(array(
+                   select i.event_type_id from public.calendar_appointment_items i
+                    where i.appointment_id = c.id and i.event_type_id is not null
+                 ), '{}'::uuid[]),
+                 array[c.event_type_id]
+               ) as tipos
+      ) sv
      where c.organization_id = p_organization_id
        and c.status <> 'cancelled'
        and c.starts_at > p_now - interval '1 day'
        and c.starts_at <= p_now + interval '8 days'
        and (
-         (m.event_type_id is not null and m.event_type_id = any(c.tipos))
+         (m.event_type_id is not null and m.event_type_id = any(sv.tipos))
          or
          (
            m.event_type_id is null
@@ -27468,7 +27471,7 @@ as $$
                 and o.trigger_kind = 'appointment_reminder'
                 and o.status = 'active'
                 and o.event_type_id is not null
-                and o.event_type_id = any(c.tipos)
+                and o.event_type_id = any(sv.tipos)
                 and o.timing_kind = m.timing_kind
                 and coalesce(o.timing_value, 0) = m.timing_value
            )
