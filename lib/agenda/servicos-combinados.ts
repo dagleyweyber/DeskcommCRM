@@ -58,6 +58,27 @@ export function itensGravadosComoPedidos(servicos: ServicoDoCompromisso[]): Item
     .map((s) => ({ event_type_id: s.event_type_id, duration_minutes: s.duration_minutes, saldo_id: s.saldo_id }));
 }
 
+/**
+ * Encaixa as durações num novo TOTAL (o término mudou). O último serviço absorve a diferença;
+ * se ele ficaria menor que o mínimo, os de trás encolhem (até o mínimo) e, se o total cresce
+ * além do máximo do último, o excesso vai para os anteriores. Devolve null se não cabe
+ * (total menor que o mínimo de todos juntos, ou maior que o máximo de todos juntos).
+ */
+export function ajustarDuracoesAoTotal(duracoes: number[], total: number): number[] | null {
+  const n = duracoes.length;
+  if (n === 0 || !Number.isFinite(total)) return null;
+  if (total < n * DURACAO_MINIMA_DO_ITEM || total > n * DURACAO_MAXIMA_DO_ITEM) return null;
+  const novas = [...duracoes];
+  let diferenca = total - novas.reduce((a, b) => a + b, 0);
+  // De trás para frente: cada serviço cede ou recebe o que puder dentro dos limites.
+  for (let i = n - 1; i >= 0 && diferenca !== 0; i--) {
+    const alvo = Math.min(DURACAO_MAXIMA_DO_ITEM, Math.max(DURACAO_MINIMA_DO_ITEM, novas[i]! + diferenca));
+    diferenca -= alvo - novas[i]!;
+    novas[i] = alvo;
+  }
+  return diferenca === 0 ? novas : null;
+}
+
 export function duracaoTotal(itens: Pick<ItemResolvido, "duration_minutes">[]): number {
   return itens.reduce((soma, i) => soma + i.duration_minutes, 0);
 }

@@ -23,6 +23,7 @@ import { apiClient } from "@/lib/api/client";
 import { dataNoFuso, hhmmParaMinutos, minutosNoDia, minutosParaHhmm } from "@/lib/agenda/grade";
 import { dataLocalDe, instanteDoMomentoLocal } from "@/lib/agenda/fuso";
 import {
+  ajustarDuracoesAoTotal,
   DURACAO_MAXIMA_DO_ITEM,
   DURACAO_MINIMA_DO_ITEM,
   MAX_SERVICOS_POR_AGENDAMENTO,
@@ -331,17 +332,20 @@ export function MarcarCompromissoDialog({
     setHorario(null);
   }
 
-  // O término digitado vira a duração do ÚLTIMO serviço (os demais ficam como estão).
-  // Devolve a mensagem de erro, ou null se aplicou.
+  // O término digitado muda o TOTAL: o último serviço absorve a diferença; se ele não aguenta
+  // (ficaria menor que 5 min), os de trás encolhem. Devolve a mensagem de erro, ou null se aplicou.
   function aplicarTermino(hhmm: string): string | null {
     if (!/^\d{2}:\d{2}$/.test(hhmm) || !horaDigitadaValida || itens.length === 0) return "Digite o horário de término completo.";
     const total = hhmmParaMinutos(hhmm) - hhmmParaMinutos(horaDigitada);
-    const ultimo = itens[itens.length - 1]!;
-    const outros = duracaoTotal - (Number.isFinite(ultimo.duracao) ? ultimo.duracao : 0);
-    const nova = total - outros;
-    if (nova < DURACAO_MINIMA_DO_ITEM) return "O término precisa ser depois do início (o último serviço tem no mínimo 5 min).";
-    if (nova > DURACAO_MAXIMA_DO_ITEM) return "Duração grande demais para o último serviço.";
-    atualizarItem(ultimo.chave, { duracao: nova });
+    if (total <= 0) return "O término precisa ser depois do início.";
+    const novas = ajustarDuracoesAoTotal(itens.map((i) => (Number.isFinite(i.duracao) ? i.duracao : DURACAO_MINIMA_DO_ITEM)), total);
+    if (!novas) {
+      return total < itens.length * DURACAO_MINIMA_DO_ITEM
+        ? `Tempo curto demais: cada serviço precisa de pelo menos ${DURACAO_MINIMA_DO_ITEM} min.`
+        : "Tempo longo demais para os serviços escolhidos.";
+    }
+    setItens((atual) => atual.map((it, k) => ({ ...it, duracao: novas[k]! })));
+    setHorario(null);
     setEncaixeConfirmado(false);
     return null;
   }
@@ -743,9 +747,25 @@ export function MarcarCompromissoDialog({
                       onChange={(e) => aoDigitarTermino(e.target.value)}
                       onBlur={aoSairDoTermino}
                     />
+                    {[-15, 15].map((passo) => (
+                      <Button
+                        key={passo}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={!horaDigitadaValida}
+                        aria-label={`${passo > 0 ? "Aumentar" : "Diminuir"} 15 minutos no término`}
+                        onClick={() => {
+                          const erro = aplicarTermino(minutosParaHhmm(Math.min(24 * 60 - 1, hhmmParaMinutos(horaDigitada) + duracaoTotal + passo)));
+                          if (erro) toast.error(erro);
+                        }}
+                      >
+                        {passo > 0 ? "+15" : "−15"}
+                      </Button>
+                    ))}
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Mudar o término ajusta a duração do último serviço (total {rotuloDaDuracao(duracaoTotal)}).
+                    Mudar o término ajusta a duração dos serviços, começando pelo último (total {rotuloDaDuracao(duracaoTotal)}).
                   </p>
                   {horaDigitadaValida && avaliando && <p className="text-xs text-muted-foreground">Conferindo a agenda…</p>}
                   {horaDigitadaValida && !avaliando && situacao && (
