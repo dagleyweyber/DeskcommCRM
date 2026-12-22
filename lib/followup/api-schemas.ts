@@ -28,10 +28,28 @@ export const triggerConfigSchema = z.discriminatedUnion("kind", [
   }),
   z.strictObject({
     kind: z.literal("silence"),
-    params: z.strictObject({
-      threshold_minutes: z.number().int().min(5).max(10_080),
-      segments: z.array(z.string()).optional(),
-    }),
+    params: z
+      .strictObject({
+        threshold_minutes: z.number().int().min(5).max(10_080),
+        segments: z.array(z.string()).optional(),
+        /**
+         * Teto do silêncio: só entra quem ficou calado ENTRE threshold e este valor.
+         * Sem ele o gatilho pega todo contato antigo da base (meses de silêncio) — e,
+         * com texto livre, o WhatsApp só entrega até 24h depois da última fala do lead.
+         */
+        max_silence_minutes: z.number().int().min(10).max(43_200).optional(),
+        /** Só conversas atendidas pelo agente que arma o fluxo, cuja última mensagem foi NOSSA (lead não respondeu). */
+        awaiting_agent_reply: z.boolean().optional(),
+        /** Horas locais (fuso da clínica) em que o fluxo pode COMEÇAR: [start, end). Ex.: 8 e 20. */
+        send_hours: z
+          .strictObject({ start: z.number().int().min(0).max(23), end: z.number().int().min(1).max(24) })
+          .refine((h) => h.start < h.end, { message: "start deve ser menor que end" })
+          .optional(),
+      })
+      .refine((p) => p.max_silence_minutes === undefined || p.max_silence_minutes > p.threshold_minutes, {
+        message: "max_silence_minutes deve ser maior que threshold_minutes",
+        path: ["max_silence_minutes"],
+      }),
     ...CANCEL_ON_REPLY,
   }),
   z.strictObject({

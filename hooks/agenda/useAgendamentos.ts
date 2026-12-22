@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { useRealtimeChannel } from "@/hooks/realtime/useRealtimeChannel";
 import { apiClient } from "@/lib/api/client";
-import type { Compromisso } from "@/lib/agenda/tipos";
+import type { Compromisso, ServicoDoCompromisso } from "@/lib/agenda/tipos";
 import type { AlterarAgendamentoInput, MarcarAgendamentoInput } from "@/lib/schemas/agenda";
 
 export interface CompromissoDaLista extends Compromisso {
   contacts: { display_name: string | null; phone_number: string | null } | null;
   calendar_event_types: { name: string; duration_minutes: number } | null;
+  /** Serviços do agendamento, em ordem (0256). Vazio nos importados — vale `calendar_event_types`. */
+  servicos: ServicoDoCompromisso[];
 }
 
 const chave = (de: string, ate: string) => ["agenda", "agendamentos", de, ate] as const;

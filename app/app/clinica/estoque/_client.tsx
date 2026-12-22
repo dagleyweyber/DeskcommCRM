@@ -2,7 +2,7 @@
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -16,12 +16,21 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
-import { useAcaoEstoque, useFichasTecnicas, useMovimentosEstoque, usePosicaoEstoque, useSalvarFicha } from "@/hooks/clinica/useEstoque";
+import { setActiveOrg } from "@/app/actions/shell/setActiveOrg";
+import {
+  useAcaoEstoque,
+  useFichasTecnicas,
+  useMovimentosEstoque,
+  usePosicaoEstoque,
+  useRedeDoEstoque,
+  useSalvarFicha,
+} from "@/hooks/clinica/useEstoque";
 import { ROTULO_UNIDADE, type Unidade } from "@/lib/clinica/catalogo";
 import {
   ROTULO_MOVIMENTO_ESTOQUE,
   ROTULO_REFERENCIA,
   TIPOS_ESTORNAVEIS,
+  abaixoDoMinimo,
   formatarQuantidade,
   loteVencendo,
   type FichaDoServico,
@@ -32,25 +41,49 @@ import { formatCentsBRL, parseReaisToCents } from "@/lib/money";
 import { randomId } from "@/lib/random-id";
 
 import { Fornecedores, PedidosDeCompra } from "./_compras";
+import { Inventarios } from "./_inventario";
+import { PedidosDaRede, type PodePedidos } from "./_pedidos";
+import { DialogoNivel, Repor } from "./_repor";
 
 interface Pode {
   receber: boolean;
   ajustar: boolean;
   ficha: boolean;
   compra: boolean;
+  niveis: boolean;
+  inventario: boolean;
+  contar: boolean;
   catalogo: boolean;
+  pedidos: PodePedidos;
 }
 
 const dataHora = (iso: string) => format(new Date(iso), "dd/MM/yyyy HH:mm", { locale: ptBR });
 const dataCurta = (d: string) => format(new Date(`${d}T00:00:00`), "dd/MM/yyyy", { locale: ptBR });
 const unidade = (u: string) => ROTULO_UNIDADE[u as Unidade] ?? u;
 
-type Dialogo = { tipo: "entrada"; produtoId?: string } | { tipo: "ajuste"; produtoId?: string } | { tipo: "estorno"; movimento: MovimentoEstoque } | null;
+type Dialogo =
+  | { tipo: "entrada"; produtoId?: string }
+  | { tipo: "ajuste"; produtoId?: string }
+  | { tipo: "estorno"; movimento: MovimentoEstoque }
+  | { tipo: "nivel"; produtoId: string }
+  | null;
 
-export function EstoqueClient({ pode }: { pode: Pode }) {
+/** Vindo do link do e-mail/aviso: abre a aba e o pedido certos, na clínica certa. */
+export interface InicialEstoque {
+  aba: string | null;
+  pedido: string | null;
+  org: string | null;
+}
+
+const ABAS = ["posicao", "repor", "movimentos", "compras", "fornecedores", "inventario", "pedidos", "fichas"];
+
+export function EstoqueClient({ pode, orgAtiva, inicial }: { pode: Pode; orgAtiva: string; inicial: InicialEstoque }) {
   const { data: posicao, isLoading, isError } = usePosicaoEstoque();
   const [dialogo, setDialogo] = useState<Dialogo>(null);
-  const [aba, setAba] = useState("posicao");
+  const [aba, setAba] = useState(inicial.aba && ABAS.includes(inicial.aba) ? inicial.aba : "posicao");
+  const rede = useRedeDoEstoque();
+  const pendentesDaRede = rede.data?.papel === "franchisor" ? (rede.data?.pendencias.novos ?? 0) : (rede.data?.pendencias.a_caminho ?? 0);
+  useTrocarParaAOrgDoLink(inicial.org, orgAtiva);
   const [produtoFiltro, setProdutoFiltro] = useState<string | undefined>(undefined);
 
   const resumo = useMemo(() => {
@@ -58,6 +91,7 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
     return {
       valor: lista.reduce((s, p) => s + p.valor_cents, 0),
       negativos: lista.filter((p) => p.quantidade < 0).length,
+      abaixo: lista.filter((p) => abaixoDoMinimo(p.quantidade, p.minimo)).length,
       vencendo: lista.reduce((s, p) => s + p.lotes.filter((l) => l.quantidade > 0 && loteVencendo(l.validade)).length, 0),
     };
   }, [posicao]);
@@ -87,7 +121,7 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
       </header>
 
       {posicao && posicao.length > 0 && (
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Card className="p-4">
             <p className="text-xs text-muted-foreground">Valor em estoque (custo médio)</p>
             <p className="text-xl font-semibold" data-testid="estoque-valor-total">
@@ -99,6 +133,12 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
             <p className={`text-xl font-semibold ${resumo.negativos > 0 ? "text-error-fg" : ""}`}>{resumo.negativos}</p>
           </Card>
           <Card className="p-4">
+            <p className="text-xs text-muted-foreground">Abaixo do mínimo</p>
+            <p className={`text-xl font-semibold ${resumo.abaixo > 0 ? "text-warning-fg" : ""}`} data-testid="estoque-abaixo-minimo">
+              {resumo.abaixo}
+            </p>
+          </Card>
+          <Card className="p-4">
             <p className="text-xs text-muted-foreground">Lotes vencendo em 30 dias (ou vencidos)</p>
             <p className={`text-xl font-semibold ${resumo.vencendo > 0 ? "text-warning-fg" : ""}`}>{resumo.vencendo}</p>
           </Card>
@@ -108,9 +148,21 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
       <Tabs value={aba} onValueChange={setAba}>
         <TabsList>
           <TabsTrigger value="posicao">Posição</TabsTrigger>
+          <TabsTrigger value="repor">Repor{resumo.abaixo > 0 ? ` (${resumo.abaixo})` : ""}</TabsTrigger>
           <TabsTrigger value="movimentos">Movimentos</TabsTrigger>
           <TabsTrigger value="compras">Compras</TabsTrigger>
           <TabsTrigger value="fornecedores">Fornecedores</TabsTrigger>
+          <TabsTrigger value="inventario">Inventário</TabsTrigger>
+          {rede.data?.rede ? (
+            <TabsTrigger value="pedidos" data-testid="aba-pedidos">
+              Pedidos da rede
+              {pendentesDaRede > 0 ? (
+                <span className="ml-1.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-destructive px-1 text-[10px] font-semibold text-destructive-foreground">
+                  {pendentesDaRede}
+                </span>
+              ) : null}
+            </TabsTrigger>
+          ) : null}
           <TabsTrigger value="fichas">Ficha técnica</TabsTrigger>
         </TabsList>
 
@@ -135,8 +187,17 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
               aoEntrada={(id) => setDialogo({ tipo: "entrada", produtoId: id })}
               aoAjuste={(id) => setDialogo({ tipo: "ajuste", produtoId: id })}
               aoMovimentos={verMovimentos}
+              aoNivel={(id) => setDialogo({ tipo: "nivel", produtoId: id })}
             />
           )}
+        </TabsContent>
+
+        <TabsContent value="repor" className="mt-3">
+          <Repor
+            posicao={posicao ?? []}
+            pode={{ compra: pode.compra, niveis: pode.niveis }}
+            aoEditarNivel={(id) => setDialogo({ tipo: "nivel", produtoId: id })}
+          />
         </TabsContent>
 
         <TabsContent value="movimentos" className="mt-3">
@@ -156,6 +217,14 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
           <Fornecedores podeEditar={pode.compra} />
         </TabsContent>
 
+        <TabsContent value="inventario" className="mt-3">
+          <Inventarios posicao={posicao ?? []} pode={{ inventario: pode.inventario, contar: pode.contar }} />
+        </TabsContent>
+
+        <TabsContent value="pedidos" className="mt-3">
+          <PedidosDaRede pode={pode.pedidos} pedidoInicial={inicial.pedido} />
+        </TabsContent>
+
         <TabsContent value="fichas" className="mt-3">
           <FichasTecnicas posicao={posicao ?? []} podeEditar={pode.ficha} />
         </TabsContent>
@@ -168,6 +237,11 @@ export function EstoqueClient({ pode }: { pode: Pode }) {
         <DialogoAjuste posicao={posicao ?? []} produtoInicial={dialogo.produtoId} aoFechar={() => setDialogo(null)} />
       )}
       {dialogo?.tipo === "estorno" && <DialogoEstorno movimento={dialogo.movimento} aoFechar={() => setDialogo(null)} />}
+      {dialogo?.tipo === "nivel" &&
+        (() => {
+          const produto = (posicao ?? []).find((p) => p.produto_id === dialogo.produtoId);
+          return produto ? <DialogoNivel produto={produto} aoFechar={() => setDialogo(null)} /> : null;
+        })()}
     </div>
   );
 }
@@ -182,12 +256,14 @@ function TabelaPosicao({
   aoEntrada,
   aoAjuste,
   aoMovimentos,
+  aoNivel,
 }: {
   posicao: PosicaoProduto[];
   pode: Pode;
   aoEntrada: (id: string) => void;
   aoAjuste: (id: string) => void;
   aoMovimentos: (id: string) => void;
+  aoNivel: (id: string) => void;
 }) {
   return (
     <Card>
@@ -196,6 +272,7 @@ function TabelaPosicao({
           <TableRow>
             <TableHead>Produto</TableHead>
             <TableHead className="text-right">Saldo</TableHead>
+            <TableHead className="hidden text-right sm:table-cell">Mínimo</TableHead>
             <TableHead className="hidden text-right md:table-cell">Custo médio</TableHead>
             <TableHead className="hidden text-right md:table-cell">Valor</TableHead>
             <TableHead className="text-right">Ações</TableHead>
@@ -222,8 +299,22 @@ function TabelaPosicao({
                   </ul>
                 )}
               </TableCell>
-              <TableCell className={`text-right align-top font-medium tabular-nums ${p.quantidade < 0 ? "text-error-fg" : ""}`}>
+              <TableCell
+                className={`text-right align-top font-medium tabular-nums ${
+                  p.quantidade < 0 ? "text-error-fg" : abaixoDoMinimo(p.quantidade, p.minimo) ? "text-warning-fg" : ""
+                }`}
+              >
                 {formatarQuantidade(p.quantidade)} {unidade(p.unidade)}
+                {abaixoDoMinimo(p.quantidade, p.minimo) && (
+                  <div>
+                    <Badge variant="outline" className="mt-1 text-warning-fg">
+                      Abaixo do mínimo
+                    </Badge>
+                  </div>
+                )}
+              </TableCell>
+              <TableCell className="hidden text-right align-top tabular-nums text-muted-foreground sm:table-cell">
+                {p.minimo > 0 ? formatarQuantidade(p.minimo) : "—"}
               </TableCell>
               <TableCell className="hidden text-right align-top tabular-nums md:table-cell">
                 {p.ultimo_movimento_em ? formatCentsBRL(Math.round(p.custo_medio_cents)) : "—"}
@@ -239,6 +330,11 @@ function TabelaPosicao({
                   {pode.ajustar && p.ultimo_movimento_em && (
                     <Button size="sm" variant="outline" onClick={() => aoAjuste(p.produto_id)}>
                       Ajustar
+                    </Button>
+                  )}
+                  {pode.niveis && (
+                    <Button size="sm" variant="ghost" onClick={() => aoNivel(p.produto_id)}>
+                      Mínimo
                     </Button>
                   )}
                   {p.ultimo_movimento_em && (
@@ -807,4 +903,22 @@ function DialogoFicha({ ficha, insumos, aoFechar }: { ficha: FichaDoServico; ins
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * Link do e-mail do pedido traz `?org=`: se a pessoa está em outra clínica ativa
+ * (ex.: é da central e de uma loja), troca para a clínica do pedido e recarrega.
+ * `setActiveOrg` confere que ela é membro; se não for, fica onde está.
+ */
+function useTrocarParaAOrgDoLink(org: string | null, orgAtiva: string) {
+  const tentou = useRef(false);
+  useEffect(() => {
+    if (!org || org === orgAtiva || tentou.current) return;
+    tentou.current = true;
+    void setActiveOrg(org).then((r) => {
+      // Recarga inteira: o cache das consultas é da clínica anterior.
+      if (r.ok) window.location.reload();
+      else toast.error("Este pedido é de outra clínica, da qual você não participa.");
+    });
+  }, [org, orgAtiva]);
 }

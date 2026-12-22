@@ -7,6 +7,8 @@ import {
   cpfMascarado,
   linkWhatsApp,
   mesmoNumero,
+  numeroCanonicoWhatsApp,
+  numeroParaExibir,
   primeiroNome,
   textoDeConfirmacao,
   textoDoLink,
@@ -41,6 +43,18 @@ describe("textos", () => {
     expect(linkWhatsApp("+55 (84) 99999-0000", "olá 1")).toBe("https://wa.me/5584999990000?text=ol%C3%A1%201");
     expect(linkWhatsApp(null, "x")).toBeNull();
     expect(linkWhatsApp("123", "x")).toBeNull();
+  });
+
+  it("número do canal gravado sem o nono dígito (QR) → link e tela com o 9 (caso Mossoró 2026-12-16)", () => {
+    expect(numeroCanonicoWhatsApp("558499824155")).toBe("5584999824155");
+    expect(linkWhatsApp("558499824155", "x")).toBe("https://wa.me/5584999824155?text=x");
+    expect(numeroParaExibir("558499824155")).toBe("+55 (84) 99982-4155");
+    // já completo, fixo (começa em 2-5) e estrangeiro ficam como estão
+    expect(numeroCanonicoWhatsApp("5584999824155")).toBe("5584999824155");
+    expect(numeroCanonicoWhatsApp("558432124155")).toBe("558432124155");
+    expect(numeroCanonicoWhatsApp("14155550100")).toBe("14155550100");
+    expect(numeroParaExibir("+5584959266458")).toBe("+55 (84) 95926-6458");
+    expect(numeroParaExibir(null)).toBeNull();
   });
 
   it("CPF mascarado no relatório não expõe os dígitos das pontas", () => {

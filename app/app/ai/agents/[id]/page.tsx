@@ -17,7 +17,7 @@ import type { CoberturaPorFunil } from "./_components/FunisDoAgente";
 export const dynamic = "force-dynamic";
 
 const AGENT_COLUMNS =
-  "id, organization_id, name, description, model, system_prompt, is_active, is_default, kind, priority, published_version_id, archived_at, config, guardrails, active_kb_version_id, created_at, updated_at";
+  "id, organization_id, name, description, model, system_prompt, is_active, is_default, kind, priority, published_version_id, paused_version_id, archived_at, config, guardrails, active_kb_version_id, created_at, updated_at";
 
 const VERSION_COLUMNS =
   "id, organization_id, agent_id, version_number, system_prompt, provider, model, credential_id, tool_ids, trigger_config, channel_session_id, max_steps, token_budget, cost_budget_cents, history_message_window, history_token_window, handoff_keywords, handoff_tool_enabled, cases_enabled, split_messages, split_max_chars, followup, operator_enabled, operator_model, operator_tool_ids, status, published_at, superseded_at, created_at, created_by,pipeline_ids";
@@ -127,6 +127,12 @@ export default async function AgentEditorPage({
         null,
       );
   const published = versions.find((v) => v.status === "published") ?? null;
+  // Agente pausado: a versão que estava no ar fica guardada em paused_version_id. O
+  // editor mostra ESTA configuração (e oferece "Reativar") em vez de abrir vazio.
+  const paused =
+    !published && agent.paused_version_id
+      ? (versions.find((v) => v.id === agent.paused_version_id) ?? null)
+      : null;
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -134,6 +140,7 @@ export default async function AgentEditorPage({
         agent={agent}
         draft={draft}
         published={published}
+        paused={paused}
         versions={versions}
         credentials={credentials}
         channelSessions={channelSessions}

@@ -13,6 +13,7 @@ import { temModulo } from "@/lib/clinica/modulos";
 import { can } from "@/lib/clinica/permissoes";
 import { useAlterarAgendamento, useCancelarAgendamento, type CompromissoDaLista } from "@/hooks/agenda/useAgendamentos";
 import { minutosNoDia, minutosParaHhmm } from "@/lib/agenda/grade";
+import { resumoDoCompromisso, rotuloDaDuracao } from "@/lib/agenda/servicos-combinados";
 import { RÓTULO_DO_STATUS, type StatusDoCompromisso } from "@/lib/agenda/tipos";
 import { nomeDoProvedor, PROVEDOR } from "@/lib/agenda-externa/provedor";
 import { cn } from "@/lib/utils";
@@ -145,8 +146,21 @@ export function DetalheDoCompromisso({
               </dd>
             </>
           )}
-          <dt className="text-muted-foreground">Serviço</dt>
-          <dd>{c.calendar_event_types?.name ?? c.title}</dd>
+          <dt className="text-muted-foreground">{(c.servicos ?? []).length > 1 ? "Serviços" : "Serviço"}</dt>
+          <dd>
+            {(c.servicos ?? []).length > 1 ? (
+              <ul className="space-y-0.5" data-testid="servicos-do-compromisso">
+                {c.servicos.map((s) => (
+                  <li key={s.position}>
+                    {s.service_name} <span className="text-muted-foreground">· {rotuloDaDuracao(s.duration_minutes)}</span>
+                    {s.saldo_id && <span className="ml-1.5 rounded bg-muted px-1.5 py-px text-[10px] font-medium">do pacote</span>}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              resumoDoCompromisso(c)
+            )}
+          </dd>
           <dt className="text-muted-foreground">Sala</dt>
           <dd>{nomeDaSala(c.room_id)}</dd>
           <dt className="text-muted-foreground">Profissional</dt>
@@ -184,7 +198,11 @@ export function DetalheDoCompromisso({
         {podeRegistrarSessao && (
           <RegistrarSessao
             contactId={c.contact_id}
-            agendamento={{ id: c.id, event_type_id: c.event_type_id }}
+            agendamento={{
+              id: c.id,
+              event_type_id: c.event_type_id,
+              servicos: (c.servicos ?? []).map((s) => ({ event_type_id: s.event_type_id, saldo_id: s.saldo_id })),
+            }}
             aberto={registrandoSessao}
             aoFechar={() => setRegistrandoSessao(false)}
           />
