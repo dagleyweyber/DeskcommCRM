@@ -141,6 +141,8 @@ export function MarcarCompromissoDialog({
   const [modoHorario, setModoHorario] = useState<"grade" | "digitado">("grade");
   const [horaDigitada, setHoraDigitada] = useState("");
   const [encaixeConfirmado, setEncaixeConfirmado] = useState(false);
+  // O que está sendo digitado no término (só vira duração quando o valor é válido ou ao sair do campo).
+  const [terminoRascunho, setTerminoRascunho] = useState<string | null>(null);
   const [profissional, setProfissional] = useState(NINGUEM);
   const [observacao, setObservacao] = useState("");
   const [calendarioAberto, setCalendarioAberto] = useState(false);
@@ -330,22 +332,31 @@ export function MarcarCompromissoDialog({
   }
 
   // O término digitado vira a duração do ÚLTIMO serviço (os demais ficam como estão).
-  function alterarTermino(hhmm: string) {
-    if (!/^\d{2}:\d{2}$/.test(hhmm) || !horaDigitadaValida || itens.length === 0) return;
+  // Devolve a mensagem de erro, ou null se aplicou.
+  function aplicarTermino(hhmm: string): string | null {
+    if (!/^\d{2}:\d{2}$/.test(hhmm) || !horaDigitadaValida || itens.length === 0) return "Digite o horário de término completo.";
     const total = hhmmParaMinutos(hhmm) - hhmmParaMinutos(horaDigitada);
     const ultimo = itens[itens.length - 1]!;
     const outros = duracaoTotal - (Number.isFinite(ultimo.duracao) ? ultimo.duracao : 0);
     const nova = total - outros;
-    if (nova < DURACAO_MINIMA_DO_ITEM || nova > DURACAO_MAXIMA_DO_ITEM) {
-      toast.error(
-        nova < DURACAO_MINIMA_DO_ITEM
-          ? "O término precisa ser depois do início (o último serviço tem no mínimo 5 min)."
-          : "Duração grande demais para o último serviço.",
-      );
-      return;
-    }
+    if (nova < DURACAO_MINIMA_DO_ITEM) return "O término precisa ser depois do início (o último serviço tem no mínimo 5 min).";
+    if (nova > DURACAO_MAXIMA_DO_ITEM) return "Duração grande demais para o último serviço.";
     atualizarItem(ultimo.chave, { duracao: nova });
     setEncaixeConfirmado(false);
+    return null;
+  }
+
+  function aoDigitarTermino(hhmm: string) {
+    setTerminoRascunho(hhmm);
+    // Aplica na hora se já é um término válido; se está incompleto/provisório, espera sair do campo.
+    if (aplicarTermino(hhmm) === null) setTerminoRascunho(null);
+  }
+
+  function aoSairDoTermino() {
+    if (terminoRascunho === null) return;
+    const erro = aplicarTermino(terminoRascunho);
+    if (erro) toast.error(erro);
+    setTerminoRascunho(null);
   }
 
   function removerItem(chave: string) {
@@ -728,8 +739,9 @@ export function MarcarCompromissoDialog({
                       data-testid="hora-de-termino"
                       className="w-32 tabular-nums"
                       disabled={!horaDigitadaValida}
-                      value={horaDigitadaValida ? minutosParaHhmm(Math.min(24 * 60 - 1, hhmmParaMinutos(horaDigitada) + duracaoTotal)) : ""}
-                      onChange={(e) => alterarTermino(e.target.value)}
+                      value={terminoRascunho ?? (horaDigitadaValida ? minutosParaHhmm(Math.min(24 * 60 - 1, hhmmParaMinutos(horaDigitada) + duracaoTotal)) : "")}
+                      onChange={(e) => aoDigitarTermino(e.target.value)}
+                      onBlur={aoSairDoTermino}
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">
