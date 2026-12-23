@@ -74,7 +74,7 @@ async function login(page: Page): Promise<void> {
 async function mandarMensagem(page: Page, texto: string, id: string): Promise<number> {
   const r = await page.request.post(`/api/v1/webhooks/waha/${creds.nascimento!.webhook_token}`, {
     data: {
-      event: "message",
+      event: "message.any",
       session: creds.nascimento!.session_name,
       payload: {
         id,
