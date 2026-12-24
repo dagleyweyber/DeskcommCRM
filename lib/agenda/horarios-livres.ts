@@ -109,7 +109,7 @@ function subtraiJanela(janelas: JanelaDoDia[], menos: JanelaDoDia): JanelaDoDia[
 }
 
 /** As janelas de trabalho de UM dia civil, já com exceções aplicadas (passo 2 do cabeçalho). */
-function janelasDoDia(dow: number, windows: ScheduleWindow[], excecoesDoDia: ExcecaoDeDisponibilidade[]): JanelaDoDia[] {
+export function janelasDoDia(dow: number, windows: ScheduleWindow[], excecoesDoDia: ExcecaoDeDisponibilidade[]): JanelaDoDia[] {
   const disponivel = excecoesDoDia.find((e) => e.kind === "available");
 
   let janelas: JanelaDoDia[];

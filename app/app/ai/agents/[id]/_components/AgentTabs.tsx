@@ -23,6 +23,8 @@ interface Props {
   agent: AgentRow;
   draft: AgentVersionRow | null;
   published: AgentVersionRow | null;
+  /** Versão que estava no ar quando o agente foi pausado (null se não está pausado). */
+  paused?: AgentVersionRow | null;
   versions: AgentVersionRow[];
   credentials: CredentialRow[];
   channelSessions: ChannelSessionLite[];
@@ -34,7 +36,7 @@ export function AgentTabs(props: Props) {
   const [tab, setTab] = React.useState<
     "configuration" | "test" | "capacidades" | "runs" | "history" | "proposals"
   >("configuration");
-  const hasVersion = !!(props.draft || props.published);
+  const hasVersion = !!(props.draft || props.published || props.paused);
 
   return (
     <Tabs
@@ -59,6 +61,7 @@ export function AgentTabs(props: Props) {
           agent={props.agent}
           draft={props.draft}
           published={props.published}
+          paused={props.paused ?? null}
           credentials={props.credentials}
           channelSessions={props.channelSessions}
           funis={props.funis}
@@ -72,7 +75,7 @@ export function AgentTabs(props: Props) {
         <TestPanel
           agent={props.agent}
           draft={props.draft}
-          published={props.published}
+          published={props.published ?? props.paused ?? null}
           readOnly={props.readOnly}
         />
       </TabsContent>

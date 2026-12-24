@@ -257,6 +257,24 @@ const PARES: Array<{
     simbolo: "FORMAS_PAGAMENTO",
   },
   {
+    tabela: "clinica_caixas",
+    coluna: "status",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "STATUS_CAIXA",
+  },
+  {
+    tabela: "clinica_caixa_movimentos",
+    coluna: "tipo",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "TIPOS_MOVIMENTO_CAIXA",
+  },
+  {
+    tabela: "clinica_caixa_movimentos",
+    coluna: "destino",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "DESTINOS_SANGRIA",
+  },
+  {
     tabela: "clinica_contratos",
     coluna: "status",
     arquivo: "lib/clinica/contratos/index.ts",
@@ -333,6 +351,30 @@ const PARES: Array<{
     coluna: "status",
     arquivo: "lib/clinica/estoque/index.ts",
     simbolo: "STATUS_PEDIDO_COMPRA",
+  },
+  {
+    tabela: "estoque_alertas",
+    coluna: "tipo",
+    arquivo: "lib/clinica/estoque/index.ts",
+    simbolo: "TIPOS_ALERTA_ESTOQUE",
+  },
+  {
+    tabela: "estoque_inventarios",
+    coluna: "status",
+    arquivo: "lib/clinica/estoque/index.ts",
+    simbolo: "STATUS_INVENTARIO",
+  },
+  {
+    tabela: "estoque_transferencias",
+    coluna: "status",
+    arquivo: "lib/clinica/estoque/index.ts",
+    simbolo: "STATUS_TRANSFERENCIA",
+  },
+  {
+    tabela: "org_network_members",
+    coluna: "role",
+    arquivo: "lib/rede/index.ts",
+    simbolo: "PAPEIS_NA_REDE",
   },
 ];
 

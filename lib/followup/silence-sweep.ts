@@ -37,6 +37,9 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { momentoLocal } from "@/lib/agenda/fuso";
+import { horarioPadraoDaClinica } from "@/lib/agenda/consulta";
+
 import { flowGraphSchema } from "./graph-schema";
 import { triggerConfigSchema } from "./api-schemas";
 import { resolveAgentForAutomaticTrigger, type FollowupGateDb } from "./agent-followup-gate";
@@ -47,14 +50,37 @@ export interface SilencePointer {
   active_version_id: string;
   threshold_minutes: number;
   segments: string[];
+  max_silence_minutes: number | null;
+  awaiting_agent_reply: boolean;
+  send_hours: { start: number; end: number } | null;
+}
+
+/** Contato silencioso + quando foi a ÚLTIMA fala dele (define o "episódio" de silêncio). */
+export interface SilentContact {
+  contactId: string;
+  lastInboundAt: string;
+}
+
+export interface SilentContactsQuery {
+  orgId: string;
+  cutoffIso: string;
+  /** Limite inferior (ISO) do silêncio; null = sem teto (comportamento antigo, varre a base toda). */
+  floorIso: string | null;
+  segments: string[];
+  /** Quando definido, só conversas ativas desse agente em que a última mensagem foi nossa. */
+  awaitingAgentId: string | null;
 }
 
 /** DB surface o sweep precisa — narrow por consumidor (mesma doutrina de `AdminClient`/`ReactivityAdminClient`/`FollowupGateDb`). */
 export interface SilenceSweepDb {
   /** Pointers ativos com trigger_config.kind='silence', de TODAS as orgs. */
   loadActiveSilencePointers(): Promise<SilencePointer[]>;
-  /** Contact ids da org sem inbound desde `cutoffIso` (inclusive); `segments` vazio = todos. */
-  loadSilentContactIds(orgId: string, cutoffIso: string, segments: string[]): Promise<string[]>;
+  /** Contatos da org sem inbound desde `cutoffIso` (e, se houver, não antes de `floorIso`); `segments` vazio = todos. */
+  loadSilentContacts(query: SilentContactsQuery): Promise<SilentContact[]>;
+  /** Fuso da organização (agenda); usado só para `send_hours`. */
+  loadOrgTimezone(orgId: string): Promise<string>;
+  /** Último `started_at` de enrollment desse pointer por contato — define se o episódio de silêncio já foi atendido. */
+  loadLastEnrollmentStart(pointerId: string, contactIds: string[]): Promise<Map<string, string>>;
   /** id do nó `trigger` do grafo pinado da version; `null` se version/nó não existir (defensivo — não deveria acontecer, validate-publish garante 1 trigger). */
   loadTriggerNodeId(orgId: string, versionId: string): Promise<string | null>;
   /** Insere o enrollment nascendo no nó trigger; `inserted:false` = 23505 (já vivo nesse pointer) → skip. */
@@ -74,6 +100,10 @@ export interface SilenceSweepSummary {
   pointers_gated_out: number;
   enrolled: number;
   skipped_existing: number;
+  /** Pointers que esperaram o horário de envio (fora de `send_hours`). */
+  pointers_outside_send_hours: number;
+  /** Contatos cujo episódio de silêncio já tinha sido atendido por este fluxo. */
+  skipped_same_episode: number;
 }
 
 export interface SilenceSweepDeps {
@@ -89,6 +119,8 @@ export async function runSilenceSweep(deps: SilenceSweepDeps): Promise<SilenceSw
     pointers_gated_out: 0,
     enrolled: 0,
     skipped_existing: 0,
+    pointers_outside_send_hours: 0,
+    skipped_same_episode: 0,
   };
 
   const pointers = await db.loadActiveSilencePointers();
@@ -120,11 +152,41 @@ export async function runSilenceSweep(deps: SilenceSweepDeps): Promise<SilenceSw
     const triggerNodeId = await db.loadTriggerNodeId(pointer.organization_id, pointer.active_version_id);
     if (!triggerNodeId) continue;
 
-    const cutoffIso = new Date(clock().getTime() - pointer.threshold_minutes * 60_000).toISOString();
-    const contactIds = await db.loadSilentContactIds(pointer.organization_id, cutoffIso, pointer.segments);
+    if (pointer.send_hours) {
+      const tz = await db.loadOrgTimezone(pointer.organization_id);
+      const hora = Number(momentoLocal(clock(), tz).hhmm.slice(0, 2));
+      if (hora < pointer.send_hours.start || hora >= pointer.send_hours.end) {
+        summary.pointers_outside_send_hours++;
+        continue;
+      }
+    }
+
+    const now = clock().getTime();
+    const cutoffIso = new Date(now - pointer.threshold_minutes * 60_000).toISOString();
+    const floorIso =
+      pointer.max_silence_minutes === null ? null : new Date(now - pointer.max_silence_minutes * 60_000).toISOString();
+    const silent = await db.loadSilentContacts({
+      orgId: pointer.organization_id,
+      cutoffIso,
+      floorIso,
+      segments: pointer.segments,
+      awaitingAgentId: pointer.awaiting_agent_reply ? agentId : null,
+    });
+    // Um follow-up por EPISÓDIO de silêncio: se este fluxo já inscreveu o contato depois da
+    // última fala dele, não inscreve de novo (o fluxo terminar não reabre o silêncio). Se o lead
+    // respondeu e sumiu outra vez, a última fala é mais nova e um novo episódio começa.
+    const ultimos = await db.loadLastEnrollmentStart(
+      pointer.id,
+      silent.map((c) => c.contactId),
+    );
     const nextEvalAt = clock().toISOString();
 
-    for (const contactId of contactIds) {
+    for (const { contactId, lastInboundAt } of silent) {
+      const ultimoInicio = ultimos.get(contactId);
+      if (ultimoInicio !== undefined && new Date(ultimoInicio).getTime() >= new Date(lastInboundAt).getTime()) {
+        summary.skipped_same_episode++;
+        continue;
+      }
       const { inserted } = await db.insertEnrollment({
         organization_id: pointer.organization_id,
         pointer_id: pointer.id,
@@ -171,46 +233,89 @@ export function createSupabaseSilenceSweepDb(admin: SupabaseClient): SilenceSwee
           active_version_id: row.active_version_id,
           threshold_minutes: parsed.data.params.threshold_minutes,
           segments: parsed.data.params.segments ?? [],
+          max_silence_minutes: parsed.data.params.max_silence_minutes ?? null,
+          awaiting_agent_reply: parsed.data.params.awaiting_agent_reply === true,
+          send_hours: parsed.data.params.send_hours ?? null,
         });
       }
       return pointers;
     },
 
-    async loadSilentContactIds(orgId, cutoffIso, segments) {
-      // last_inbound_at é POR CONVERSA; o enrollment é POR CONTATO — reduz
-      // client-side pro MAIS RECENTE `last_inbound_at` entre as conversas do
-      // contato (um contato com 2+ channel_sessions não pode ser marcado
-      // silencioso por causa da conversa mais antiga se a mais nova respondeu).
-      const { data, error } = await admin
+    async loadSilentContacts({ orgId, cutoffIso, floorIso, segments, awaitingAgentId }) {
+      // 1) Candidatos: conversas cuja ÚLTIMA fala do lead caiu na faixa [floor, cutoff]. A faixa vai
+      //    para o banco (índice em organization_id, last_inbound_at) — nada de varrer a base toda
+      //    e filtrar na memória quando há teto.
+      let q = admin
         .from("conversations")
-        .select("contact_id, last_inbound_at, contacts:contact_id(tags, is_blocked)")
+        .select("contact_id, last_inbound_at, last_outbound_at, contacts:contact_id(tags, is_blocked)")
         .eq("organization_id", orgId)
-        .not("last_inbound_at", "is", null);
+        .not("last_inbound_at", "is", null)
+        .lte("last_inbound_at", cutoffIso);
+      if (floorIso) q = q.gte("last_inbound_at", floorIso);
+      if (awaitingAgentId) q = q.eq("active_ai_agent_id", awaitingAgentId);
+      const { data, error } = await q;
       if (error) throw new Error(error.message);
 
-      type Row = { contact_id: string; last_inbound_at: string; contacts: ContactEmbed };
-      const cutoff = new Date(cutoffIso).getTime();
-      const latest = new Map<string, { at: number; tags: string[]; blocked: boolean }>();
+      type Row = {
+        contact_id: string;
+        last_inbound_at: string;
+        last_outbound_at: string | null;
+        contacts: ContactEmbed;
+      };
+      const candidatos = new Map<string, { at: number; iso: string }>();
       for (const row of (data ?? []) as unknown as Row[]) {
+        if (row.contacts?.is_blocked) continue;
+        const tags = row.contacts?.tags ?? [];
+        if (segments.length > 0 && !segments.some((s) => tags.includes(s))) continue;
+        // "Lead sumiu" = a última palavra foi NOSSA e ele não respondeu.
+        if (awaitingAgentId && !(row.last_outbound_at && row.last_outbound_at > row.last_inbound_at)) continue;
         const at = new Date(row.last_inbound_at).getTime();
-        const prev = latest.get(row.contact_id);
-        if (!prev || at > prev.at) {
-          latest.set(row.contact_id, {
-            at,
-            tags: row.contacts?.tags ?? [],
-            blocked: row.contacts?.is_blocked ?? false,
-          });
+        const prev = candidatos.get(row.contact_id);
+        if (!prev || at > prev.at) candidatos.set(row.contact_id, { at, iso: row.last_inbound_at });
+      }
+      if (candidatos.size === 0) return [];
+
+      // 2) last_inbound_at é POR CONVERSA; o enrollment é POR CONTATO. Um contato com outra conversa
+      //    que falou depois do corte NÃO está em silêncio — confere em lotes (limite de URL).
+      const cutoff = new Date(cutoffIso).getTime();
+      const ids = [...candidatos.keys()];
+      for (let i = 0; i < ids.length; i += 100) {
+        const lote = ids.slice(i, i + 100);
+        const { data: todas, error: err2 } = await admin
+          .from("conversations")
+          .select("contact_id, last_inbound_at")
+          .eq("organization_id", orgId)
+          .in("contact_id", lote)
+          .gt("last_inbound_at", cutoffIso);
+        if (err2) throw new Error(err2.message);
+        for (const r of (todas ?? []) as Array<{ contact_id: string; last_inbound_at: string }>) {
+          if (new Date(r.last_inbound_at).getTime() > cutoff) candidatos.delete(r.contact_id);
         }
       }
+      return [...candidatos.entries()].map(([contactId, v]) => ({ contactId, lastInboundAt: v.iso }));
+    },
 
-      const silentIds: string[] = [];
-      for (const [contactId, v] of latest) {
-        if (v.blocked) continue;
-        if (v.at > cutoff) continue; // conversou depois do corte — não é silêncio
-        if (segments.length > 0 && !segments.some((s) => v.tags.includes(s))) continue;
-        silentIds.push(contactId);
+    async loadOrgTimezone(orgId) {
+      const horario = await horarioPadraoDaClinica(admin, orgId);
+      return horario.timezone || "America/Sao_Paulo";
+    },
+
+    async loadLastEnrollmentStart(pointerId, contactIds) {
+      const out = new Map<string, string>();
+      for (let i = 0; i < contactIds.length; i += 100) {
+        const lote = contactIds.slice(i, i + 100);
+        const { data, error } = await admin
+          .from("followup_enrollments")
+          .select("contact_id, started_at")
+          .eq("pointer_id", pointerId)
+          .in("contact_id", lote);
+        if (error) throw new Error(error.message);
+        for (const r of (data ?? []) as Array<{ contact_id: string; started_at: string }>) {
+          const prev = out.get(r.contact_id);
+          if (!prev || r.started_at > prev) out.set(r.contact_id, r.started_at);
+        }
       }
-      return silentIds;
+      return out;
     },
 
     async loadTriggerNodeId(orgId, versionId) {

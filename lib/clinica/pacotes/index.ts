@@ -192,6 +192,15 @@ export const registrarSessaoSchema = z
     tipo: z.enum(TIPOS_SESSAO),
     appointment_id: z.uuid().nullish(),
     profissional_user_id: z.uuid().nullish(),
+    /**
+     * Baixa de VÁRIOS serviços do mesmo agendamento (uma sessão por serviço, uma chamada cada).
+     * A primeira manda o pedido ao cliente listando todos os `servicos`; as demais trazem
+     * `pedido_de` (a primeira sessão) e só se juntam ao mesmo pedido — o cliente responde SIM uma vez.
+     */
+    lote: z
+      .object({ servicos: z.array(z.string().min(1).max(200)).min(1).max(12).optional(), pedido_de: z.uuid().optional() })
+      .strict()
+      .nullish(),
     /** Como o cliente confirma: pedido pelo WhatsApp (número escolhido) ou presencial (assinatura na tela). */
     confirmacao: z.discriminatedUnion("modo", [
       z.object({ modo: z.literal("whatsapp"), canal_id: z.uuid() }).strict(),
@@ -240,15 +249,16 @@ export function textoPedidoConfirmacao(d: {
   servico: string;
   quando: string;
   clinica: string;
-  saldo: number;
-  total: number;
+  /** Sem saldo/total (pedido de vários serviços), a linha do saldo não aparece. */
+  saldo?: number | null;
+  total?: number | null;
   falta: boolean;
 }): string {
   const primeiro = d.nome.trim().split(/\s+/)[0] || "tudo bem";
   const evento = d.falta ? `a falta na sessão de ${d.servico} de ${d.quando}` : `sua sessão de ${d.servico} de ${d.quando}`;
   return [
     `Olá, ${primeiro}! A ${d.clinica} registrou ${evento}.`,
-    `Saldo do pacote: ${d.saldo} de ${d.total} sessões.`,
+    ...(d.saldo != null && d.total != null ? [`Saldo do pacote: ${d.saldo} de ${d.total} sessões.`] : []),
     "",
     "Responda *SIM* para confirmar ou *NÃO* se não reconhece.",
   ].join("\n");

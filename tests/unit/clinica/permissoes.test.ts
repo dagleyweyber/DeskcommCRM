@@ -25,6 +25,8 @@ const ESPERADO: Record<AcaoClinica, Record<"viewer" | "agent" | "manager" | "adm
   "produto.vender": { viewer: false, agent: true, manager: true, admin: true },
   "estoque.receber": { viewer: false, agent: true, manager: true, admin: true },
   "estoque.pedir_reposicao": { viewer: false, agent: true, manager: true, admin: true },
+  "estoque.contar": { viewer: false, agent: true, manager: true, admin: true },
+  "estoque.atender_pedido": { viewer: false, agent: true, manager: true, admin: true },
   "venda.cancelar": { viewer: false, agent: false, manager: true, admin: true },
   "desconto.acima_limite": { viewer: false, agent: false, manager: true, admin: true },
   "sessao.estornar": { viewer: false, agent: false, manager: true, admin: true },
@@ -36,7 +38,12 @@ const ESPERADO: Record<AcaoClinica, Record<"viewer" | "agent" | "manager" | "adm
   "estoque.inventario": { viewer: false, agent: false, manager: true, admin: true },
   "estoque.compra": { viewer: false, agent: false, manager: true, admin: true },
   "estoque.ficha_tecnica": { viewer: false, agent: false, manager: true, admin: true },
+  "estoque.niveis": { viewer: false, agent: false, manager: true, admin: true },
+  "estoque.recusar_pedido": { viewer: false, agent: false, manager: true, admin: true },
   "catalogo.editar": { viewer: false, agent: false, manager: true, admin: true },
+  "venda.meta_definir": { viewer: false, agent: false, manager: true, admin: true },
+  "caixa.operar": { viewer: false, agent: true, manager: true, admin: true },
+  "caixa.reabrir": { viewer: false, agent: false, manager: true, admin: true },
   "contrato_modelo.editar": { viewer: false, agent: false, manager: true, admin: true },
   "contrato_modelo.publicar": { viewer: false, agent: false, manager: false, admin: true },
   "clinica.configurar": { viewer: false, agent: false, manager: false, admin: true },
@@ -78,6 +85,7 @@ describe("ações sensíveis exigem motivo", () => {
   it("estorno, override, ajuste, prorrogação, desconto acima do limite e cancelamento", () => {
     expect([...ACOES_COM_MOTIVO].sort()).toEqual(
       [
+        "caixa.reabrir",
         "desconto.acima_limite",
         "estoque.ajustar",
         "pacote.ajustar_saldo",

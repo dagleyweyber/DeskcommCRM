@@ -22,7 +22,10 @@ export default async function VendasPage() {
   const ator = { role: org.role };
   return (
     <div className="flex h-full min-h-0 flex-col gap-4 p-4 md:p-6">
-      <VendasClient podeVender={user.is_platform_admin || can(ator, "venda.criar")} />
+      <VendasClient
+        podeVender={user.is_platform_admin || can(ator, "venda.criar")}
+        podeDefinirMeta={user.is_platform_admin || can(ator, "venda.meta_definir")}
+      />
     </div>
   );
 }

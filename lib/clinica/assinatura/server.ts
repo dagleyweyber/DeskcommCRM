@@ -33,8 +33,8 @@ import {
   RE_TOKEN,
   TEMPLATE_LINK_ASSINATURA,
   cpfMascarado,
-  linkWhatsApp,
   mesmoNumero,
+  numeroParaExibir,
   primeiroNome,
   textoDeConfirmacao,
   textoDoLink,
@@ -419,11 +419,17 @@ export async function conferirDocumentoDoLink(
   return { ok: true, data: data as { ok: boolean; motivo?: string; restantes?: number } };
 }
 
-/** Código que o CLIENTE manda do WhatsApp dele + o link wa.me já preenchido. */
+/**
+ * Código que o CLIENTE manda do WhatsApp dele, respondendo NA CONVERSA em que
+ * recebeu o link. Sem link wa.me de propósito: ele abre o WhatsApp padrão do
+ * celular, que pode ser outra conta (ex.: o Business da loja) — caso Mossoró
+ * 2026-12-16. A tela mostra o número do canal que enviou o contrato só para o
+ * cliente conferir.
+ */
 export async function pedirConfirmacaoDoLink(
   admin: SupabaseClient,
   token: string,
-): Promise<Resultado<{ ok: boolean; motivo?: string; codigo?: string; texto?: string; whatsapp?: string | null }>> {
+): Promise<Resultado<{ ok: boolean; motivo?: string; codigo?: string; texto?: string; numero?: string | null }>> {
   const h = hashDoToken(token);
   if (!h) return { ok: true, data: { ok: false, motivo: "link_invalido" } };
   const { data, error } = await admin.rpc("fn_clinica_assinatura_pedir_confirmacao", { p_token_hash: h });
@@ -440,9 +446,12 @@ export async function pedirConfirmacaoDoLink(
     .eq("organization_id", a.data.organization_id)
     .maybeSingle();
   const texto = textoDeConfirmacao(codigoDoContrato(a.data.contrato_id), r.codigo);
+  // O número é o do canal que ENVIOU o contrato (gravado na assinatura) — nunca
+  // o "principal" da clínica: o código só é aceito se chegar nessa conversa.
+  const telefone = (canal as { phone_number: string | null } | null)?.phone_number ?? null;
   return {
     ok: true,
-    data: { ok: true, codigo: r.codigo, texto, whatsapp: linkWhatsApp((canal as { phone_number: string | null } | null)?.phone_number ?? null, texto) },
+    data: { ok: true, codigo: r.codigo, texto, numero: numeroParaExibir(telefone) },
   };
 }
 

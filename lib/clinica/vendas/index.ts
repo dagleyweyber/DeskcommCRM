@@ -28,7 +28,16 @@ export const ROTULO_STATUS_VENDA: Record<StatusVenda, string> = {
 export const TIPOS_ITEM_VENDA = ["pacote", "produto"] as const;
 export type TipoItemVenda = (typeof TIPOS_ITEM_VENDA)[number];
 
-export const FORMAS_PAGAMENTO = ["pix", "cartao_credito", "cartao_debito", "dinheiro", "boleto", "outro"] as const;
+export const FORMAS_PAGAMENTO = [
+  "pix",
+  "cartao_credito",
+  "cartao_debito",
+  "dinheiro",
+  "transferencia",
+  "link_pagamento",
+  "boleto",
+  "outro",
+] as const;
 export type FormaPagamento = (typeof FORMAS_PAGAMENTO)[number];
 
 export const ROTULO_FORMA_PAGAMENTO: Record<FormaPagamento, string> = {
@@ -36,12 +45,14 @@ export const ROTULO_FORMA_PAGAMENTO: Record<FormaPagamento, string> = {
   cartao_credito: "Cartão de crédito",
   cartao_debito: "Cartão de débito",
   dinheiro: "Dinheiro",
+  transferencia: "Transferência",
+  link_pagamento: "Link de pagamento",
   boleto: "Boleto",
   outro: "Outro",
 };
 
 /** Formas que aceitam mais de uma parcela (CHECK `clinica_venda_pagamentos_parcelado`). */
-export const FORMAS_PARCELAVEIS: readonly FormaPagamento[] = ["cartao_credito", "boleto", "outro"];
+export const FORMAS_PARCELAVEIS: readonly FormaPagamento[] = ["cartao_credito", "link_pagamento", "boleto", "outro"];
 
 export const MAX_PARCELAS = 24;
 
@@ -57,6 +68,49 @@ export const documentoVendaSchema = z
     nascimento: dataIso.optional(),
   })
   .strict();
+
+/** "Maria  da silva " → "Maria da silva"; completo = nome + sobrenome. */
+export function nomeLimpo(nome: string): string {
+  return nome.trim().replace(/\s+/g, " ");
+}
+export function nomeCompleto(nome: string): boolean {
+  const n = nomeLimpo(nome);
+  return n.length >= 5 && n.length <= 200 && /^\S+( \S+)+$/.test(n);
+}
+
+/** CEP só dígitos (8), não "00000000". */
+export function cepLimpo(cep: string): string {
+  return cep.replace(/\D/g, "");
+}
+export function cepValido(cep: string): boolean {
+  const d = cepLimpo(cep);
+  return /^\d{8}$/.test(d) && d !== "00000000";
+}
+export function formatarCep(cep: string): string {
+  const d = cepLimpo(cep).slice(0, 8);
+  return d.length > 5 ? `${d.slice(0, 5)}-${d.slice(5)}` : d;
+}
+
+/**
+ * Cadastro do cliente exigido na venda — para o contrato sair completo (0255).
+ * `telefone` só vai quando o contato ainda não tem (o banco ignora nos demais:
+ * o telefone é a identidade do WhatsApp e se troca em Contatos).
+ */
+export const cadastroClienteSchema = z
+  .object({
+    nome: z
+      .string()
+      .transform(nomeLimpo)
+      .refine(nomeCompleto, "Informe o nome completo (nome e sobrenome)."),
+    cep: z.string().refine(cepValido, "CEP inválido.").transform(cepLimpo),
+    telefone: z
+      .string()
+      .trim()
+      .regex(/^\+\d{10,15}$/, "Telefone inválido.")
+      .optional(),
+  })
+  .strict();
+export type CadastroCliente = z.infer<typeof cadastroClienteSchema>;
 
 export const itemVendaInputSchema = z
   .object({
@@ -94,6 +148,7 @@ export const vendaInputSchema = z
     lead_id: z.uuid().nullish(),
     observacoes: z.string().trim().max(1000).nullish(),
     documento: documentoVendaSchema.optional(),
+    cadastro: cadastroClienteSchema,
     itens: z.array(itemVendaInputSchema).min(1, "Adicione ao menos um item.").max(50),
     desconto: descontoVendaSchema.optional(),
     pagamentos: z.array(pagamentoVendaInputSchema).max(10),
@@ -235,3 +290,13 @@ export interface VendaCriada {
   status: StatusVenda;
   ja_existia: boolean;
 }
+
+// Painel de vendas + meta do mês (migration 0259).
+export {
+  derivarPainel,
+  metaInputSchema,
+  normalizarPainel,
+  type MetaInput,
+  type PainelVendas,
+  type PainelVendasBruto,
+} from "./painel";

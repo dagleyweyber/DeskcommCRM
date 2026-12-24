@@ -103,3 +103,70 @@ Decisões tomadas ao construir a fundação, para quem for estender:
 - **R-EST-09:** `solicitado_em` nasce com o pedido; `enviado_em` e `recebido_em`
   são exigidos por CHECK quando o status os implica.
 - Pedido cancelado mantém o que já chegou; desfazer recebimento é estorno.
+
+## Adendo — Fase 4d (2026-12-14, migration 0245)
+
+- **Alerta é ESTADO, não evento.** `estoque_alertas` guarda o alerta aberto
+  enquanto a condição vale e o fecha quando passa; o índice único parcial
+  (um aberto por depósito+produto+tipo, ou depósito+lote+tipo) é o que garante
+  "uma vez por cruzamento" (R-EST-10). Não publicamos `EstoqueAbaixoDoMinimo`
+  no `event_log`: o único consumidor hoje é a Central, e evento sem handler
+  registrado vira `done` e se perde.
+- **Reconciliação, não gatilho no movimento.** `fn_estoque_reconciliar_alertas`
+  compara o que vale agora (`fn_estoque_condicoes_alerta`) com o que está
+  aberto. Roda no cron de 10 min e ao salvar um mínimo. Não pesa na venda nem na
+  sessão, cobre o que muda sem movimento (mínimo editado, a data passando para a
+  validade) e é idempotente.
+- **Central na mesma transação.** O item de `agent_inbox_items` (kinds
+  `estoque_abaixo_minimo` / `estoque_lote_validade`) nasce e é resolvido junto
+  com o alerta. `inbox_item_id` fica sem FK (regra deste ADR); a função é a
+  única que escreve os dois.
+- **Mínimo por depósito.** `estoque_niveis` já é por `(deposito, produto)`:
+  quando vier a central da rede (4f), cada depósito terá o seu.
+- "Abaixo" é estrito (saldo < mínimo). A sugestão de compra repõe até o máximo
+  ou, sem máximo, até 2× o mínimo — mesma regra no SQL e no TypeScript.
+
+## Adendo — Fase 4e (2026-12-15, migration 0249)
+
+- **Saldo do sistema fotografado NA CONTAGEM, não na abertura.** A clínica não
+  para durante o inventário. Cada linha guarda o contado e o saldo do sistema no
+  mesmo instante; ao concluir, o ajuste é `contado − saldo_na_contagem`, lançado
+  por cima do saldo atual, então o que saiu depois da contagem continua valendo.
+- **Um movimento `inventario` por linha com diferença**, motivo "Inventário nº N",
+  idempotente por item (`inventario:<item>`), referência
+  `estoque_inventario_item`. Nada é sobrescrito (R-EST-07). Não se reabre um
+  inventário concluído: correção depois é ajuste com motivo.
+- **Produto com lote conta por lote.** A parte "sem lote" (deixada pela venda sem
+  saldo de lote, 4b) não existe na prateleira: a linha dela só aceita 0, e por isso
+  o gatilho do movimento passa a aceitar `inventario` sem lote.
+- **Contagem às cegas** é da tela: quem conta não vê o saldo do sistema; a
+  revisão (gerente) vê contado × sistema × diferença em R$ antes de concluir.
+- Concluir reconcilia os alertas da 0245 na mesma transação.
+
+## Adendo — Fase 4f (2026-12-16, migration 0253): central da rede e transferências
+
+- **Pedido, não movimento solto.** A loja pede no catálogo da CENTRAL; a guia tem
+  número único por rede e passa por solicitado → aceito ("Receber pedido") →
+  em separação → despachado → recebido (ou recusado/cancelado). Cada passo é uma
+  função com a trava do lado certo (loja ou central), do estado e do papel.
+- **R-EST-06.** `transferencia_saida` no despacho (a mercadoria fica "em trânsito"),
+  por FEFO e sem lote vencido, sem deixar a central negativa (sem saldo = recusa);
+  `transferencia_entrada` só no recebimento CONFERIDO, linha a linha, ≤ enviado.
+  A diferença fica na linha e o pedido sai `divergente` — a central é avisada.
+- **Custo.** A transferência não é cobrada: a entrada na loja leva o custo médio da
+  central no momento da saída + o frete rateado pelo valor de cada linha (custo de
+  aquisição). Frete zero = custo da central.
+- **Produto de duas orgs.** O pedido usa o produto da central; no recebimento, o
+  produto da loja vem do vínculo (`estoque_produto_vinculos`), ou do SKU, ou do
+  nome, ou é criado com os dados da central — uma vez só.
+- **FK.** `network_id` é carimbo sem FK (como `inbox_item_id`): o estoque não
+  depende da tabela da rede, só da função `fn_rede_central_da_org`. As FKs de
+  `estoque_*` continuam só para `estoque_*`, catálogo, organizations e auth.users.
+- **Avisos.** Cada passo, na mesma transação: linha do tempo
+  (`estoque_transferencia_eventos`), aviso na Central da org que precisa agir
+  (kind `estoque_transferencia`; o anterior do pedido é resolvido) e evento
+  `estoque_transferencia.status` no event_log, cujo consumidor manda o e-mail
+  (gerentes e donos; na loja, também quem pediu). E-mail é canal a mais: sem
+  Resend configurado, o aviso na Central continua.
+- **RLS.** A loja e a central do pedido leem (as duas com o módulo); outra loja da
+  mesma rede não vê. Escrita só pelas funções.
