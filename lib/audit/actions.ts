@@ -342,6 +342,12 @@ export type AuditAction =
   | "clinica_venda.created"
   // Meta de vendas do mês da unidade (painel de vendas, migration 0259).
   | "clinica_meta.defined"
+  // Caixa diário (migration 0260). Reabrir é sensível: metadata leva o motivo.
+  | "clinica_caixa.opened"
+  | "clinica_caixa.movement_added"
+  | "clinica_caixa.movement_removed"
+  | "clinica_caixa.closed"
+  | "clinica_caixa.reopened"
   | "clinica_venda.discount_approved"
   | "clinica_venda.cancelled"
   // Contrato da clínica (migration 0230). `downloaded` existe porque o PDF tem

@@ -136,4 +136,6 @@ export {
   ArrowBendUpLeft,
   // estoque da clínica
   Warehouse,
+  // caixa do dia da clínica
+  CashRegister,
 } from "@phosphor-icons/react/dist/ssr";

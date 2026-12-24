@@ -257,6 +257,24 @@ const PARES: Array<{
     simbolo: "FORMAS_PAGAMENTO",
   },
   {
+    tabela: "clinica_caixas",
+    coluna: "status",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "STATUS_CAIXA",
+  },
+  {
+    tabela: "clinica_caixa_movimentos",
+    coluna: "tipo",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "TIPOS_MOVIMENTO_CAIXA",
+  },
+  {
+    tabela: "clinica_caixa_movimentos",
+    coluna: "destino",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "DESTINOS_SANGRIA",
+  },
+  {
     tabela: "clinica_contratos",
     coluna: "status",
     arquivo: "lib/clinica/contratos/index.ts",

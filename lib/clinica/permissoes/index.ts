@@ -34,6 +34,8 @@ export const ACOES_CLINICA = {
   "estoque.atender_pedido": "agent",
   // Contar a prateleira no inventário (Fase 4e). Abrir/concluir é `estoque.inventario` (gerente).
   "estoque.contar": "agent",
+  // Caixa do dia (migration 0260): ver, abrir, lançar movimento, fechar.
+  "caixa.operar": "agent",
   // Gerência (sensíveis)
   "venda.cancelar": "manager",
   "desconto.acima_limite": "manager",
@@ -53,6 +55,8 @@ export const ACOES_CLINICA = {
   "catalogo.editar": "manager",
   // Meta de vendas do mês da unidade (painel de vendas, migration 0259).
   "venda.meta_definir": "manager",
+  // Reabrir caixa fechado (só o último; exige motivo).
+  "caixa.reabrir": "manager",
   // Rascunho do modelo de contrato. Publicar (o texto que vale para o cliente) é só do dono.
   "contrato_modelo.editar": "manager",
   // Dono
@@ -74,6 +78,7 @@ export const ACOES_COM_MOTIVO: ReadonlySet<AcaoClinica> = new Set<AcaoClinica>([
   "pacote.prorrogar",
   "pacote.ajustar_saldo",
   "estoque.ajustar",
+  "caixa.reabrir",
 ]);
 
 export interface AtorClinica {

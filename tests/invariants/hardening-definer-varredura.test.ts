@@ -101,6 +101,36 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "Migration 0259.",
   },
   {
+    fn: "fn_clinica_caixa_abrir(uuid,bigint)",
+    razao:
+      "POST /api/v1/clinica/caixa/abrir chama com a sessão do usuário. Abre o caixa de hoje da unidade (atendente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_caixa_movimentar(uuid,uuid,text,bigint,text,text,text)",
+    razao:
+      "POST /api/v1/clinica/caixa/[id]/movimentos chama com a sessão do usuário. Lança entrada, saída ou sangria no caixa aberto (atendente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_caixa_movimento_excluir(uuid,uuid)",
+    razao:
+      "DELETE /api/v1/clinica/caixa/movimentos/[id] chama com a sessão do usuário. Exclusão lógica de movimento do caixa aberto (atendente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_caixa_fechar(uuid,uuid,bigint,text)",
+    razao:
+      "POST /api/v1/clinica/caixa/[id]/fechar chama com a sessão do usuário. Fecha o caixa com a contagem e congela o resumo (atendente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_caixa_reabrir(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/caixa/[id]/reabrir chama com a sessão do usuário. Reabre o último caixa fechado, com motivo (gerente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
     fn: "fn_clinica_aprovar_desconto_venda(uuid,uuid,text)",
     razao:
       "POST /api/v1/clinica/vendas/[id]/aprovar com a sessão do usuário. Confere " +

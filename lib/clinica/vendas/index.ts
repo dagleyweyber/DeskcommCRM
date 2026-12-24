@@ -28,7 +28,16 @@ export const ROTULO_STATUS_VENDA: Record<StatusVenda, string> = {
 export const TIPOS_ITEM_VENDA = ["pacote", "produto"] as const;
 export type TipoItemVenda = (typeof TIPOS_ITEM_VENDA)[number];
 
-export const FORMAS_PAGAMENTO = ["pix", "cartao_credito", "cartao_debito", "dinheiro", "boleto", "outro"] as const;
+export const FORMAS_PAGAMENTO = [
+  "pix",
+  "cartao_credito",
+  "cartao_debito",
+  "dinheiro",
+  "transferencia",
+  "link_pagamento",
+  "boleto",
+  "outro",
+] as const;
 export type FormaPagamento = (typeof FORMAS_PAGAMENTO)[number];
 
 export const ROTULO_FORMA_PAGAMENTO: Record<FormaPagamento, string> = {
@@ -36,12 +45,14 @@ export const ROTULO_FORMA_PAGAMENTO: Record<FormaPagamento, string> = {
   cartao_credito: "Cartão de crédito",
   cartao_debito: "Cartão de débito",
   dinheiro: "Dinheiro",
+  transferencia: "Transferência",
+  link_pagamento: "Link de pagamento",
   boleto: "Boleto",
   outro: "Outro",
 };
 
 /** Formas que aceitam mais de uma parcela (CHECK `clinica_venda_pagamentos_parcelado`). */
-export const FORMAS_PARCELAVEIS: readonly FormaPagamento[] = ["cartao_credito", "boleto", "outro"];
+export const FORMAS_PARCELAVEIS: readonly FormaPagamento[] = ["cartao_credito", "link_pagamento", "boleto", "outro"];
 
 export const MAX_PARCELAS = 24;
 
