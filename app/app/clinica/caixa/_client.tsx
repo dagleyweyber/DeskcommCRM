@@ -44,6 +44,7 @@ import {
   type MovimentoCaixa,
   type TipoMovimentoCaixa,
 } from "@/lib/clinica/caixa";
+import { copyToClipboard } from "@/lib/clipboard";
 import { formatCentsBRL, parseReaisToCents } from "@/lib/money";
 import { cn } from "@/lib/utils";
 
@@ -430,12 +431,8 @@ function CaixaFechado({
   const depois = vendasDepoisDoFechamento(dia);
 
   async function copiar() {
-    try {
-      await navigator.clipboard.writeText(mensagem);
-      toast.success("Mensagem copiada. É só colar no WhatsApp do gestor.");
-    } catch {
-      toast.error("Não deu para copiar. Selecione o texto e copie.");
-    }
+    if (await copyToClipboard(mensagem)) toast.success("Mensagem copiada. É só colar no WhatsApp do gestor.");
+    else toast.error("Não deu para copiar. Selecione o texto e copie.");
   }
 
   return (
