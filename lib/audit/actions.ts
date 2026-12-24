@@ -82,6 +82,9 @@ export type AuditAction =
   | "contact.blocked"
   | "ai.handoff_triggered"
   | "ai.reactivated_by_agent"
+  // Botão "Responder com IA" do inbox: a pessoa pediu ao agente que respondesse
+  // agora a última mensagem do cliente (lib/escalacao/responder-com-ia.ts).
+  | "ai.reply_requested_by_user"
   | "conversation.usable_for_rag_toggled"
   | "rag.conversations_batch_run"
   | "lgpd.redact_received"
@@ -136,6 +139,7 @@ export type AuditAction =
   | "ai_agent.archived"
   | "ai_agent.duplicated"
   | "ai_agent.paused"
+  | "ai_agent.resumed"
   | "ai_agent.published"
   | "ai_agent.version_created"
   | "ai_agent.version_updated"
@@ -371,4 +375,25 @@ export type AuditAction =
   | "estoque.purchase_order_saved"
   | "estoque.purchase_order_sent"
   | "estoque.purchase_order_cancelled"
-  | "estoque.purchase_order_received";
+  | "estoque.purchase_order_received"
+  // Alertas (migration 0245): mínimo/máximo do produto
+  | "estoque.stock_level_saved"
+  // Inventário (migration 0249)
+  | "estoque.inventory_opened"
+  | "estoque.inventory_counted"
+  | "estoque.inventory_concluded"
+  | "estoque.inventory_cancelled"
+  // Pedidos de transferência da rede (migration 0253)
+  | "estoque.transfer_requested"
+  | "estoque.transfer_accepted"
+  | "estoque.transfer_picking"
+  | "estoque.transfer_dispatched"
+  | "estoque.transfer_received"
+  | "estoque.transfer_cancelled"
+  | "estoque.transfer_refused"
+  // Rede de franquia (migration 0252) — escrita só do admin da plataforma
+  | "network.created"
+  | "network.renamed"
+  | "network.member_added"
+  | "network.member_removed"
+  | "network.central_changed";

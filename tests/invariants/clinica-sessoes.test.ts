@@ -174,6 +174,21 @@ describe("registrar: débito no registro e idempotência", () => {
     expect(registrar(saldo, { appointment_id: ag }).status).toBe("pendente");
   });
 
+  it("0258: agendamento de vários serviços baixa um pacote por serviço; o mesmo serviço continua travado", () => {
+    const um = saldoNovo().saldo;
+    const dois = saldoNovo().saldo;
+    // Principal = Limpeza de pele; o pacote é de Laser (SERV): só vale se Laser for ITEM do agendamento.
+    const ag = agendamento(OUTRO_SERV);
+    expect(registrarErro(um, { appointment_id: ag })).toContain("clinica_sessao_servico_diferente");
+    sql(`insert into public.calendar_appointment_items (organization_id, appointment_id, event_type_id, position, duration_minutes, service_name)
+          select organization_id, id, '${SERV}', 1, 30, 'Laser' from public.calendar_appointments where id = '${ag}';`);
+    const a = registrar(um, { appointment_id: ag });
+    const b = registrar(dois, { appointment_id: ag });
+    expect([a.status, b.status]).toEqual(["pendente", "pendente"]);
+    expect(registrarErro(um, { appointment_id: ag })).toContain("clinica_sessao_agendamento_ja_baixado");
+    expect(registrarErro(dois, { appointment_id: ag })).toContain("clinica_sessao_agendamento_ja_baixado");
+  });
+
   it("0234: sessão com agendamento emite clinica_sessao.registrada (o handler atualiza a Agenda); sem agendamento, não", () => {
     const { saldo } = saldoNovo();
     const ag = agendamento();
