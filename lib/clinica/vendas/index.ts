@@ -279,3 +279,13 @@ export interface VendaCriada {
   status: StatusVenda;
   ja_existia: boolean;
 }
+
+// Painel de vendas + meta do mês (migration 0259).
+export {
+  derivarPainel,
+  metaInputSchema,
+  normalizarPainel,
+  type MetaInput,
+  type PainelVendas,
+  type PainelVendasBruto,
+} from "./painel";

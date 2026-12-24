@@ -340,6 +340,8 @@ export type AuditAction =
   // Venda da clínica (migration 0229). Aprovar desconto e cancelar são ações
   // sensíveis (spec §10): metadata leva o motivo. CPF nunca entra em metadata.
   | "clinica_venda.created"
+  // Meta de vendas do mês da unidade (painel de vendas, migration 0259).
+  | "clinica_meta.defined"
   | "clinica_venda.discount_approved"
   | "clinica_venda.cancelled"
   // Contrato da clínica (migration 0230). `downloaded` existe porque o PDF tem

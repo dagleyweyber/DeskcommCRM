@@ -94,6 +94,13 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "sessão, módulo, papel e org (fn_clinica_exigir_acesso). Migration 0255.",
   },
   {
+    fn: "fn_clinica_meta_definir(uuid,date,bigint,bigint)",
+    razao:
+      "PUT /api/v1/clinica/vendas/meta chama com a sessão do usuário. Grava a meta do mês da " +
+      "unidade (upsert); confere sessão, módulo, papel ≥ gerente e org (fn_clinica_exigir_acesso). " +
+      "Migration 0259.",
+  },
+  {
     fn: "fn_clinica_aprovar_desconto_venda(uuid,uuid,text)",
     razao:
       "POST /api/v1/clinica/vendas/[id]/aprovar com a sessão do usuário. Confere " +

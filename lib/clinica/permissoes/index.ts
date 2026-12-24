@@ -51,6 +51,8 @@ export const ACOES_CLINICA = {
   // Central da rede recusa um pedido da loja (com motivo).
   "estoque.recusar_pedido": "manager",
   "catalogo.editar": "manager",
+  // Meta de vendas do mês da unidade (painel de vendas, migration 0259).
+  "venda.meta_definir": "manager",
   // Rascunho do modelo de contrato. Publicar (o texto que vale para o cliente) é só do dono.
   "contrato_modelo.editar": "manager",
   // Dono
