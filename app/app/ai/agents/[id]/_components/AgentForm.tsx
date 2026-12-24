@@ -46,6 +46,7 @@ import { PainelDoOperador } from "./PainelDoOperador";
 import { PainelDeSeguranca } from "./PainelDeSeguranca";
 import { FunisDoAgente, type CoberturaPorFunil } from "./FunisDoAgente";
 import { PublishConfirmDialog } from "./PublishConfirmDialog";
+import { unpauseAgentAction } from "../../_actions";
 import {
   saveAgentDraftAction,
   publishAgentAction,
@@ -79,6 +80,12 @@ interface EditProps extends BaseProps {
   agent: AgentRow;
   draft: AgentVersionRow | null;
   published: AgentVersionRow | null;
+  /**
+   * Versão que estava no ar quando o agente foi PAUSADO. Sem ela, pausar deixava o
+   * formulário vazio (sem publicada e sem rascunho) e a pessoa achava que tinha
+   * perdido as instruções.
+   */
+  paused?: AgentVersionRow | null;
 }
 
 interface CreateProps extends BaseProps {
@@ -227,7 +234,7 @@ export function AgentForm(props: Props) {
 
   const baseline = React.useMemo(() => {
     if (isEdit) {
-      const ref = props.draft ?? props.published;
+      const ref = props.draft ?? props.published ?? props.paused ?? null;
       return buildState({ agent: props.agent, version: ref });
     }
     return buildState({ version: null });
@@ -236,6 +243,7 @@ export function AgentForm(props: Props) {
   const [form, setForm] = React.useState<FormState>(baseline);
   const [saving, setSaving] = React.useState(false);
   const [publishing, setPublishing] = React.useState(false);
+  const [resuming, setResuming] = React.useState(false);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   /**
    * Qual papel está aberto. Estado LOCAL e não rota: trocar de papel não é
@@ -373,11 +381,28 @@ export function AgentForm(props: Props) {
     }
   }
 
+  async function handleResume() {
+    if (!isEdit) return;
+    setResuming(true);
+    try {
+      const res = await unpauseAgentAction(props.agent.id);
+      if (!res.ok) {
+        toast.error(res.message ?? `Não foi possível reativar: ${res.error}`);
+        return;
+      }
+      toast.success("Agente reativado.");
+      router.refresh();
+    } finally {
+      setResuming(false);
+    }
+  }
+
   function handleReset() {
     setForm(baseline);
   }
 
-  const disabled = readOnly || saving || publishing;
+  const disabled = readOnly || saving || publishing || resuming;
+  const pausedN = isEdit && !props.published ? (props.paused?.version_number ?? null) : null;
 
   // Status badge
   const statusBadge = (() => {
@@ -392,6 +417,14 @@ export function AgentForm(props: Props) {
       );
     }
     if (pubN) return <Badge variant="default">Publicado v{pubN}</Badge>;
+    if (pausedN && draftN) {
+      return (
+        <Badge variant="outline">
+          Pausado (v{pausedN}) + Rascunho v{draftN}
+        </Badge>
+      );
+    }
+    if (pausedN) return <Badge variant="outline">Pausado (v{pausedN})</Badge>;
     if (draftN) return <Badge variant="outline">Rascunho v{draftN}</Badge>;
     return <Badge variant="outline">Sem versão</Badge>;
   })();
@@ -425,6 +458,11 @@ export function AgentForm(props: Props) {
           <Button onClick={handleSave} disabled={(!dirty && isEdit) || disabled || !isValid}>
             {saving ? "Salvando…" : isEdit ? "Salvar rascunho" : "Criar agente"}
           </Button>
+          {pausedN ? (
+            <Button variant="default" onClick={handleResume} disabled={disabled}>
+              {resuming ? "Reativando…" : `Reativar v${pausedN}`}
+            </Button>
+          ) : null}
           {isEdit ? (
             <span title={publishBlockReason ?? undefined}>
               <Button

@@ -18,7 +18,6 @@ import {
   COMBINADORES,
   comparador,
   comparadoresDoCampo,
-  fraseDaCondicao,
   opcoes,
   type CampoDaCondicao,
   type Combinador,
@@ -27,6 +26,7 @@ import {
 import { Plus, Trash } from "@/lib/ui/icons";
 
 import type { ConfigOf } from "./shared";
+import { ValorDaCondicao } from "./ValorDaCondicao";
 
 /**
  * Trocar de campo pode deixar o operador órfão: `gte` faz sentido em "passos
@@ -245,7 +245,20 @@ export function ConditionForm({
               onValueChange={(v) => {
                 const campo = v as CampoDaCondicao;
                 const next = checks.map((c, i) =>
-                  i === idx ? { ...c, field: campo, op: operadorValidoPara(campo, c.op) } : c,
+                  i === idx
+                    ? {
+                        ...c,
+                        field: campo,
+                        op: operadorValidoPara(campo, c.op),
+                        // Valor de um tipo não serve a outro (código de etapa num campo de número).
+                        value:
+                          CAMPOS_DA_CONDICAO[campo].tipoDeValor === CAMPOS_DA_CONDICAO[c.field].tipoDeValor
+                            ? c.value
+                            : CAMPOS_DA_CONDICAO[campo].tipoDeValor === "numero"
+                              ? 0
+                              : "",
+                      }
+                    : c,
                 );
                 setChecks(next);
                 commit({ checks: next });
@@ -281,22 +294,16 @@ export function ConditionForm({
                 ))}
               </SelectContent>
             </Select>
-            <Input
-              aria-label="Valor"
-              placeholder={CAMPOS_DA_CONDICAO[check.field].tipoDeValor === "numero" ? "Ex.: 3" : "Valor"}
-              value={String(check.value)}
-              onChange={(e) => {
-                const next = checks.map((c, i) => (i === idx ? { ...c, value: e.target.value } : c));
+            <ValorDaCondicao
+              campo={check.field}
+              operador={check.op}
+              valor={check.value}
+              onChange={(valor) => {
+                const next = checks.map((c, i) => (i === idx ? { ...c, value: valor } : c));
                 setChecks(next);
                 commit({ checks: next });
               }}
             />
-            {/* A frase inteira, para quem não tem certeza do que os três campos
-                acima somam — e o aviso quando o motor nunca satisfaz o par. */}
-            <p className="text-xs text-text-muted">{fraseDaCondicao(check.field, check.op, check.value)}</p>
-            {comparador(check.field, check.op).aviso && (
-              <p className="text-xs text-warning-fg">{comparador(check.field, check.op).aviso}</p>
-            )}
           </div>
         ))}
       </div>

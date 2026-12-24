@@ -87,6 +87,20 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "a função confere sessão, módulo, papel e org (fn_clinica_exigir_acesso). Migration 0229.",
   },
   {
+    fn: "fn_clinica_completar_cadastro_cliente(uuid,uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/vendas chama com a sessão do usuário, antes de fn_clinica_criar_venda. " +
+      "Grava nome completo, CEP e telefone (só se o contato não tem) do cliente da venda; confere " +
+      "sessão, módulo, papel e org (fn_clinica_exigir_acesso). Migration 0255.",
+  },
+  {
+    fn: "fn_clinica_meta_definir(uuid,date,bigint,bigint)",
+    razao:
+      "PUT /api/v1/clinica/vendas/meta chama com a sessão do usuário. Grava a meta do mês da " +
+      "unidade (upsert); confere sessão, módulo, papel ≥ gerente e org (fn_clinica_exigir_acesso). " +
+      "Migration 0259.",
+  },
+  {
     fn: "fn_clinica_aprovar_desconto_venda(uuid,uuid,text)",
     razao:
       "POST /api/v1/clinica/vendas/[id]/aprovar com a sessão do usuário. Confere " +
@@ -195,6 +209,66 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
     razao:
       "POST /api/v1/clinica/estoque/compras/[id]/receber com a sessão do usuário. Atendente+; movimento compra; " +
       "não recebe além do pedido; idempotente. Migration 0242.",
+  },
+  {
+    fn: "fn_estoque_nivel_salvar(uuid,uuid,numeric,numeric)",
+    razao:
+      "PUT /api/v1/clinica/estoque/niveis/[produto] com a sessão do usuário. Gerente+ com o módulo clinica_estoque; " +
+      "só produto ativo da própria org; reconcilia os alertas da org na hora. Migration 0245.",
+  },
+  {
+    fn: "fn_estoque_inventario_abrir(uuid,jsonb)",
+    razao: "POST /api/v1/clinica/estoque/inventarios com a sessão do usuário. Gerente+; um aberto por depósito; idempotente. Migration 0249.",
+  },
+  {
+    fn: "fn_estoque_inventario_contar(uuid,uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/estoque/inventarios/[id]/contagem com a sessão do usuário. Atendente+; só inventário aberto " +
+      "da própria org; fotografa o saldo do sistema. Migration 0249.",
+  },
+  {
+    fn: "fn_estoque_inventario_concluir(uuid,uuid)",
+    razao:
+      "POST /api/v1/clinica/estoque/inventarios/[id]/concluir com a sessão do usuário. Gerente+; movimento inventario " +
+      "por diferença, idempotente por item. Migration 0249.",
+  },
+  {
+    fn: "fn_estoque_inventario_cancelar(uuid,uuid,text)",
+    razao: "POST /api/v1/clinica/estoque/inventarios/[id]/cancelar com a sessão do usuário. Gerente+, motivo. Migration 0249.",
+  },
+  {
+    fn: "fn_estoque_transferencia_solicitar(uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/estoque/transferencias com a sessão do usuário. Atendente+ da LOJA; a org precisa " +
+      "estar numa rede como franqueado; produtos do catálogo da central; idempotente. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_aceitar(uuid,uuid)",
+    razao: "POST .../transferencias/[id]/aceitar com a sessão do usuário. Atendente+ da CENTRAL do pedido; só 'solicitado'. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_separar(uuid,uuid)",
+    razao: "POST .../transferencias/[id]/separar com a sessão do usuário. Atendente+ da CENTRAL do pedido; só 'aceito'. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_despachar(uuid,uuid,jsonb)",
+    razao:
+      "POST .../transferencias/[id]/despachar com a sessão do usuário. Atendente+ da CENTRAL; saída FEFO no " +
+      "depósito da central, sem deixar saldo negativo; idempotente por item. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_receber(uuid,uuid,jsonb)",
+    razao:
+      "POST .../transferencias/[id]/receber com a sessão do usuário. Atendente+ da LOJA do pedido; conferência " +
+      "de todas as linhas (≤ enviado); entrada no depósito da loja, idempotente por linha. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_cancelar(uuid,uuid,text)",
+    razao: "POST .../transferencias/[id]/cancelar com a sessão do usuário. Atendente+ da LOJA, motivo; só 'solicitado'. Migration 0253.",
+  },
+  {
+    fn: "fn_estoque_transferencia_recusar(uuid,uuid,text)",
+    razao: "POST .../transferencias/[id]/recusar com a sessão do usuário. Gerente+ da CENTRAL, motivo; antes do despacho. Migration 0253.",
   },
   {
     fn: "fn_clinica_sessao_registrar(uuid,jsonb)",

@@ -8,7 +8,17 @@ import type { StatusVenda, Venda, VendaCriada, VendaInput, VendaResumo } from "@
 const RAIZ = ["clinica", "vendas"] as const;
 
 export interface ContextoNovaVenda {
-  contato: { id: string; nome: string; tem_cpf: boolean; nascimento: string | null; telefone: string | null };
+  contato: {
+    id: string;
+    nome: string;
+    /** Nome gravado no cadastro — a venda pede o completo (0255). */
+    nome_cadastro: string;
+    tem_cpf: boolean;
+    nascimento: string | null;
+    telefone: string | null;
+    /** CEP só dígitos (0255). */
+    cep: string | null;
+  };
   lead: { id: string; titulo: string; origem: string } | null;
   config: ConfigClinica;
 }

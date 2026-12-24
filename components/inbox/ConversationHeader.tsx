@@ -5,7 +5,9 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { JanelaSelo } from "@/components/inbox/JanelaSelo";
-import { Phone, ArrowRight } from "@/lib/ui/icons";
+import { Phone, ArrowRight, Sparkle } from "@/lib/ui/icons";
+import { estadoDaJanela } from "@/lib/channels/janela";
+import { useResponderComIa } from "@/hooks/inbox/useResponderComIa";
 import { useAuth } from "@/hooks/auth/AuthProvider";
 import { useClaimConversation } from "@/hooks/inbox/useClaimConversation";
 import { useReleaseConversation } from "@/hooks/inbox/useReleaseConversation";
@@ -41,6 +43,7 @@ export function ConversationHeader({ conversation }: Props) {
   const release = useReleaseConversation();
   const close = useCloseConversation();
   const retomar = useResumeAiAttendance();
+  const responderComIa = useResponderComIa();
   const [reassignOpen, setReassignOpen] = useState(false);
 
   const c = conversation.contacts ?? null;
@@ -73,6 +76,41 @@ export function ConversationHeader({ conversation }: Props) {
    * verdade — a MESMA trava que já decide se o botão "Devolver ao
    * automático" aparece, não uma segunda checagem divergente.
    */
+  /**
+   * "Responder com IA" só aparece quando há o que responder: a última palavra é
+   * do cliente e ninguém respondeu depois. Com a janela de 24h fechada no número
+   * oficial o botão some — a IA escreve texto livre, que a plataforma recusaria.
+   * O servidor confere tudo de novo (e se há agente publicado para o número);
+   * aqui é só para não oferecer o que não pode dar certo.
+   */
+  const semResposta =
+    conversation.last_inbound_at !== null &&
+    (conversation.last_outbound_at === null ||
+      new Date(conversation.last_inbound_at).getTime() >
+        new Date(conversation.last_outbound_at).getTime());
+  const podeResponderComIa =
+    semResposta &&
+    status !== "closed" &&
+    status !== "archived" &&
+    conversation.is_group !== true &&
+    c?.is_blocked !== true &&
+    estadoDaJanela(
+      conversation.channel_sessions?.provider ?? null,
+      conversation.last_inbound_at,
+      new Date(),
+    ).tipo !== "fechada";
+
+  function handleResponderComIa(): void {
+    // Tirar a conversa de outra pessoa sem avisar é a pior surpresa possível
+    // para quem atende — pergunta antes.
+    const comOutraPessoa =
+      conversation.assigned_to_user_id !== null && conversation.assigned_to_user_id !== user.id;
+    if (comOutraPessoa && !confirm(t("Esta conversa está com outra pessoa. Passar para a IA responder?"))) {
+      return;
+    }
+    responderComIa.mutate({ conversation_id: conversation.id });
+  }
+
   async function handleFechar(): Promise<void> {
     if (!confirm(t("Fechar esta conversa?"))) return;
     if (emAtendimentoHumano) {
@@ -137,6 +175,21 @@ export function ConversationHeader({ conversation }: Props) {
           barra pode encolher e quebrar internamente, e os botões continuam
           todos visíveis e clicáveis — só que em duas linhas quando preciso. */}
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {/* Primeiro da barra: é a ação para o cliente que está ESPERANDO. */}
+        {podeResponderComIa && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={responderComIa.isPending}
+            data-testid="responder-com-ia"
+            title="O agente de IA deste número responde agora a última mensagem do cliente"
+            onClick={handleResponderComIa}
+            className="gap-1.5"
+          >
+            <Sparkle size={14} weight="fill" aria-hidden className="text-primary" />
+            {responderComIa.isPending ? t("Acionando IA...") : t("Responder com IA")}
+          </Button>
+        )}
         {isOpen && (
           <Button
             size="sm"
