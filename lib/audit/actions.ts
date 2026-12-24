@@ -348,6 +348,13 @@ export type AuditAction =
   | "clinica_caixa.movement_removed"
   | "clinica_caixa.closed"
   | "clinica_caixa.reopened"
+  // Conferência financeira (migration 0261). A trilha detalhada (de/para, texto)
+  // fica em clinica_conferencia_eventos; aqui vai o registro da ação.
+  | "clinica_conferencia.checked"
+  | "clinica_conferencia.divergence_raised"
+  | "clinica_conferencia.divergence_answered"
+  | "clinica_conferencia.unchecked"
+  | "clinica_financeiro.member_set"
   | "clinica_venda.discount_approved"
   | "clinica_venda.cancelled"
   // Contrato da clínica (migration 0230). `downloaded` existe porque o PDF tem

@@ -75,6 +75,8 @@ export type InboxKind =
   | 'estoque_abaixo_minimo'
   | 'estoque_lote_validade'
   | 'estoque_transferencia'
+  // (migration 0261) Conferência financeira: divergência apontada / respondida.
+  | 'clinica_conferencia'
   | 'other';
 
 export interface InboxItemRow {

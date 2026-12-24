@@ -131,6 +131,18 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "(fn_clinica_exigir_acesso). Migration 0260.",
   },
   {
+    fn: "fn_clinica_conferencia_acao(uuid,uuid[],text,text)",
+    razao:
+      "POST /api/v1/clinica/conferencia chama com a sessão do usuário: conferir em lote, apontar divergência, responder, desfazer; grava a trilha de auditoria e o aviso da Central. Confere sessão, módulo e a capacidade (fn_clinica_financeiro_acesso: equipe financeira, " +
+      "gerente ou dono). Migration 0261.",
+  },
+  {
+    fn: "fn_clinica_financeiro_membro_definir(uuid,uuid,boolean)",
+    razao:
+      "PUT /api/v1/clinica/conferencia/equipe chama com a sessão do dono: põe/tira alguém da equipe financeira. Confere sessão, módulo e a capacidade (fn_clinica_financeiro_acesso: equipe financeira, " +
+      "gerente ou dono). Migration 0261.",
+  },
+  {
     fn: "fn_clinica_aprovar_desconto_venda(uuid,uuid,text)",
     razao:
       "POST /api/v1/clinica/vendas/[id]/aprovar com a sessão do usuário. Confere " +
