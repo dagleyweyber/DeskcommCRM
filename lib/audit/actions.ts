@@ -82,6 +82,9 @@ export type AuditAction =
   | "contact.blocked"
   | "ai.handoff_triggered"
   | "ai.reactivated_by_agent"
+  // Botão "Responder com IA" do inbox: a pessoa pediu ao agente que respondesse
+  // agora a última mensagem do cliente (lib/escalacao/responder-com-ia.ts).
+  | "ai.reply_requested_by_user"
   | "conversation.usable_for_rag_toggled"
   | "rag.conversations_batch_run"
   | "lgpd.redact_received"
