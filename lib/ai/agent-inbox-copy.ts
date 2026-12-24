@@ -73,6 +73,8 @@ export const KIND_LABEL = {
   // Pedido de transferência da rede (migration 0253): o título diz o passo e o
   // número; o "Abrir" leva à guia do pedido.
   estoque_transferencia: "Pedido de produtos da rede (central ↔ loja)",
+  // Conferência financeira (migration 0261): divergência num pagamento de venda.
+  clinica_conferencia: "Conferência de vendas: divergência apontada pelo financeiro",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 
@@ -152,5 +154,8 @@ export function linkDoAviso(refKind: string | null, refId: string | null): strin
     return `/app/clinica/estoque?aba=pedidos&pedido=${encodeURIComponent(refId)}`;
   }
   if (refKind === "estoque_alerta") return "/app/clinica/estoque?aba=repor";
+  if (refKind === "clinica_conferencia" && refId) {
+    return `/app/clinica/conferencia?pagamento=${encodeURIComponent(refId)}`;
+  }
   return null;
 }

@@ -275,6 +275,18 @@ const PARES: Array<{
     simbolo: "DESTINOS_SANGRIA",
   },
   {
+    tabela: "clinica_conferencias",
+    coluna: "status",
+    arquivo: "lib/clinica/conferencia/index.ts",
+    simbolo: "STATUS_CONFERENCIA",
+  },
+  {
+    tabela: "clinica_conferencia_eventos",
+    coluna: "acao",
+    arquivo: "lib/clinica/conferencia/index.ts",
+    simbolo: "ACOES_CONFERENCIA",
+  },
+  {
     tabela: "clinica_contratos",
     coluna: "status",
     arquivo: "lib/clinica/contratos/index.ts",

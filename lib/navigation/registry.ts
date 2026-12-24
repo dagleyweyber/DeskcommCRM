@@ -29,6 +29,7 @@ import {
   PuzzlePiece,
   Receipt,
   CashRegister,
+  Checks,
   Robot,
   ScalesSimple,
   ShieldCheck,
@@ -225,6 +226,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     sidebar: true,
     module: "clinica_pacotes",
     minRole: "agent",
+  },
+  {
+    href: "/app/clinica/conferencia",
+    label: "Conferência de vendas",
+    description: "Extrato linha a linha de cada pagamento para o financeiro conferir com banco e maquininha; divergências com resposta da unidade e histórico auditável.",
+    icon: Checks,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
   },
   {
     href: "/app/clinica/pacotes",
