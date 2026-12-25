@@ -493,7 +493,7 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     href: "/app/integrations",
     label: "Integrações",
     description:
-      "Traga para a Agenda os agendamentos do sistema da clínica (Belle, Uno, Zandu): horário, sala, serviço e paciente.",
+      "Agenda do sistema da clínica (Belle, Uno, Zandu) e e-mail marketing (Brevo): o lead do formulário entra no funil com a tag da lista.",
     icon: CalendarCheck,
     group: "canais",
     minRole: "manager",

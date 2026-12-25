@@ -75,6 +75,7 @@ export const KIND_LABEL = {
   estoque_transferencia: "Pedido de produtos da rede (central ↔ loja)",
   // Conferência financeira (migration 0261): divergência num pagamento de venda.
   clinica_conferencia: "Conferência de vendas: divergência apontada pelo financeiro",
+  email_marketing_falha: "E-mail marketing: a sincronização com a Brevo parou",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 
@@ -154,6 +155,7 @@ export function linkDoAviso(refKind: string | null, refId: string | null): strin
     return `/app/clinica/estoque?aba=pedidos&pedido=${encodeURIComponent(refId)}`;
   }
   if (refKind === "estoque_alerta") return "/app/clinica/estoque?aba=repor";
+  if (refKind === "email_marketing") return "/app/integrations/brevo";
   if (refKind === "clinica_conferencia" && refId) {
     return `/app/clinica/conferencia?pagamento=${encodeURIComponent(refId)}`;
   }

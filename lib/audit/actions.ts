@@ -355,6 +355,11 @@ export type AuditAction =
   | "clinica_conferencia.divergence_answered"
   | "clinica_conferencia.unchecked"
   | "clinica_financeiro.member_set"
+  // E-mail marketing / Brevo (migration 0262).
+  | "email_marketing.connected"
+  | "email_marketing.configured"
+  | "email_marketing.disconnected"
+  | "email_marketing.sync_requested"
   | "clinica_venda.discount_approved"
   | "clinica_venda.cancelled"
   // Contrato da clínica (migration 0230). `downloaded` existe porque o PDF tem

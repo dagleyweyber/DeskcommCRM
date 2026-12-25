@@ -287,6 +287,18 @@ const PARES: Array<{
     simbolo: "ACOES_CONFERENCIA",
   },
   {
+    tabela: "email_marketing_conexoes",
+    coluna: "provider",
+    arquivo: "lib/email-marketing/schemas.ts",
+    simbolo: "PROVEDORES_DE_EMAIL",
+  },
+  {
+    tabela: "email_marketing_conexoes",
+    coluna: "status",
+    arquivo: "lib/email-marketing/schemas.ts",
+    simbolo: "STATUS_DA_CONEXAO_EMAIL",
+  },
+  {
     tabela: "clinica_contratos",
     coluna: "status",
     arquivo: "lib/clinica/contratos/index.ts",
