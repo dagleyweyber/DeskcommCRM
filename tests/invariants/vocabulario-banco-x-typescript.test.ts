@@ -286,6 +286,14 @@ const PARES: Array<{
     arquivo: "lib/clinica/conferencia/index.ts",
     simbolo: "ACOES_CONFERENCIA",
   },
+  // `email_marketing_conexoes.provider` fica fora: o CHECK tem UM valor só (`provider = 'brevo'`),
+  // que o Postgres não escreve como lista. Quando entrar o segundo provedor, o par volta.
+  {
+    tabela: "email_marketing_conexoes",
+    coluna: "status",
+    arquivo: "lib/email-marketing/schemas.ts",
+    simbolo: "STATUS_DA_CONEXAO_EMAIL",
+  },
   {
     tabela: "clinica_contratos",
     coluna: "status",

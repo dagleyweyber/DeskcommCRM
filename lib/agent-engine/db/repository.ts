@@ -77,6 +77,7 @@ export type InboxKind =
   | 'estoque_transferencia'
   // (migration 0261) Conferência financeira: divergência apontada / respondida.
   | 'clinica_conferencia'
+  | 'email_marketing_falha'
   | 'other';
 
 export interface InboxItemRow {
