@@ -320,7 +320,10 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     label: "Tags",
     description: "Todas as tags em uso: quantos contatos e negócios têm cada uma. Renomeie, junte as repetidas e apague.",
     icon: Tag,
-    group: "crm",
+    // No hub de Configurações (Sua empresa): o grupo "crm" não tem hub, e fora
+    // do sidebar a tela só aparecia na busca — o usuário não achou (2026-12-26).
+    group: "organizacao",
+    section: "Sua empresa",
     minRole: "manager",
   },
   {
