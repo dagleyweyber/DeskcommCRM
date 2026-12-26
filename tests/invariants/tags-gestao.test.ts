@@ -86,7 +86,8 @@ describe("0264 — fn_tags_trocar", () => {
 describe("0264 — fn_tags_em_uso e fn_tags_substituir", () => {
   it("conta cada tag da empresa (e só dela)", () => {
     const r = sql(`select tag || '=' || contatos from public.fn_tags_em_uso('${ORG}') order by tag;`);
-    expect(r.split("\n")).toEqual(["AGENDA CLARA=3", "agenda clara=1", "lixo=1", "vip=3"]);
+    // Ordem do banco segue a collation (minúscula pode vir antes): compara como conjunto.
+    expect(r.split(/\r?\n/).sort()).toEqual(["AGENDA CLARA=3", "agenda clara=1", "lixo=1", "vip=3"].sort());
   });
 
   it("recusa origem vazia e destino igual à origem", () => {
