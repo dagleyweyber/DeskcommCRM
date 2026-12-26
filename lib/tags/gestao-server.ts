@@ -5,6 +5,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 
+import { canonicalConversationTagsSchema } from "@/lib/schemas/settings";
+
 import {
   montarLinhas,
   semMudanca,
@@ -21,6 +23,9 @@ export const substituirTagSchema = z.object({
   /** null = apagar a tag de todo mundo. */
   para: z.string().max(200).nullable(),
 });
+
+/** Chave do vocabulário oficial em organizations.settings (sugestões do Inbox). */
+const CHAVE_DO_VOCABULARIO = "canonical_conversation_tags";
 
 /** Campanha que ainda vai mandar mensagem — terminada/cancelada não importa mais. */
 const CAMPANHA_ENCERRADA = ["completed", "cancelled"];
@@ -95,9 +100,48 @@ export async function tagsEmUso(admin: SupabaseClient, organizationId: string): 
   }));
 }
 
+export const criarTagSchema = z.object({ nome: z.string().min(1).max(200) });
+
+async function lerSettings(admin: SupabaseClient, organizationId: string): Promise<Record<string, unknown>> {
+  const { data, error } = await admin.from("organizations").select("settings").eq("id", organizationId).maybeSingle();
+  if (error) throw new Error(error.message);
+  return ((data?.settings as Record<string, unknown> | null) ?? {}) as Record<string, unknown>;
+}
+
+/** Tags criadas na tela = vocabulário oficial que o Inbox sugere. */
+export async function lerSugeridas(admin: SupabaseClient, organizationId: string): Promise<string[]> {
+  return canonicalConversationTagsSchema.parse((await lerSettings(admin, organizationId))[CHAVE_DO_VOCABULARIO] ?? []);
+}
+
+/**
+ * Regrava o vocabulário oficial. Lê o `settings` inteiro e troca só esta chave
+ * (mesmo padrão das outras rotas que escrevem em settings). Devolve a lista
+ * salva; não escreve se nada mudou.
+ */
+export async function mudarSugeridas(
+  admin: SupabaseClient,
+  organizationId: string,
+  mudar: (atuais: string[]) => string[],
+): Promise<{ antes: string[]; depois: string[] }> {
+  const settings = await lerSettings(admin, organizationId);
+  const antes = canonicalConversationTagsSchema.parse(settings[CHAVE_DO_VOCABULARIO] ?? []);
+  const depois = mudar(antes);
+  if (depois.length === antes.length && depois.every((t, i) => t === antes[i])) return { antes, depois };
+  const { error } = await admin
+    .from("organizations")
+    .update({ settings: { ...settings, [CHAVE_DO_VOCABULARIO]: depois } })
+    .eq("id", organizationId);
+  if (error) throw new Error(error.message);
+  return { antes, depois };
+}
+
 export async function lerTagsDaTela(admin: SupabaseClient, organizationId: string): Promise<LinhaDeTag[]> {
-  const [emUso, configuracoes] = await Promise.all([tagsEmUso(admin, organizationId), configuracoesComTags(admin, organizationId)]);
-  return montarLinhas(emUso, configuracoes);
+  const [emUso, configuracoes, sugeridas] = await Promise.all([
+    tagsEmUso(admin, organizationId),
+    configuracoesComTags(admin, organizationId),
+    lerSugeridas(admin, organizationId),
+  ]);
+  return montarLinhas(emUso, configuracoes, sugeridas);
 }
 
 export interface ResultadoDaTroca {

@@ -33,8 +33,9 @@ export default async function TagsPage() {
         <h1 className="text-2xl font-semibold tracking-tight">Tags</h1>
         <p className="max-w-3xl text-sm text-muted-foreground">
           Todas as tags usadas na empresa e em quantos contatos, negócios e conversas cada uma está. Uma tag nova nasce quando
-          alguém a escreve (no atendimento, no card do funil, na importação ou pela Brevo). Aqui você arruma a grafia: renomeia,
-          junta as repetidas e apaga as que não servem mais.
+          alguém a escreve (no atendimento, no card do funil, na importação ou pela Brevo), ou quando você a cria aqui — aí ela
+          vira sugestão de um clique no atendimento. Aqui você também arruma a grafia: renomeia, junta as repetidas e apaga as
+          que não servem mais.
         </p>
       </header>
       <TagsClient inicial={inicial} podeMudar={podeMudar} />

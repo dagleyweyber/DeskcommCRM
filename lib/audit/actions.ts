@@ -361,6 +361,7 @@ export type AuditAction =
   | "email_marketing.disconnected"
   | "email_marketing.sync_requested"
   // Tela de Tags (migration 0264): troca em massa, sem evento de tag nova.
+  | "tags.created"
   | "tags.renamed"
   | "tags.merged"
   | "tags.deleted"

@@ -28,8 +28,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiClient } from "@/lib/api/client";
-import { MagnifyingGlass, PencilSimple, Trash, Warning } from "@/lib/ui/icons";
-import { chaveDeSemelhanca, validarDestino, type LinhaDeTag, type TotaisDaTroca, type UsoEmConfiguracao } from "@/lib/tags/gestao";
+import { MagnifyingGlass, PencilSimple, Plus, Trash, Warning } from "@/lib/ui/icons";
+import {
+  chaveDeSemelhanca,
+  LIMITE_DA_SUGESTAO,
+  validarDestino,
+  validarNovaTag,
+  type LinhaDeTag,
+  type TotaisDaTroca,
+  type UsoEmConfiguracao,
+} from "@/lib/tags/gestao";
 
 const ROTA = "/api/v1/tags";
 const CHAVE = ["tags"] as const;
@@ -198,7 +206,9 @@ function Apagar({ linha, onFechar }: { linha: LinhaDeTag; onFechar: () => void }
         <AlertDialogHeader>
           <AlertDialogTitle>Apagar a tag &ldquo;{linha.tag}&rdquo;?</AlertDialogTitle>
           <AlertDialogDescription>
-            Ela sai de {resumo(linha)}. Os contatos e negócios continuam; só a tag some. Não dá para desfazer.
+            Ela sai de {resumo(linha)}
+            {linha.sugerida ? " e deixa de ser sugerida no atendimento" : ""}. Os contatos e negócios continuam; só a tag some. Não
+            dá para desfazer.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AvisoDeUsos usos={linha.usos} />
@@ -228,6 +238,68 @@ function Apagar({ linha, onFechar }: { linha: LinhaDeTag; onFechar: () => void }
   );
 }
 
+function CriarTag({ sugeridas, onFechar }: { sugeridas: ReadonlySet<string>; onFechar: () => void }) {
+  const qc = useQueryClient();
+  const [texto, setTexto] = useState("");
+  const nova = validarNovaTag(texto, sugeridas);
+  const mostrarErro = texto.trim().length > 0 && !nova.ok;
+  const criar = useMutation({
+    mutationFn: async (nome: string) => (await apiClient.post<{ data: { nome: string } }>(ROTA, { nome })).data,
+    onSuccess: (r) => {
+      toast.success(`Tag "${r.nome}" criada. Ela já aparece como sugestão no atendimento.`);
+      void qc.invalidateQueries({ queryKey: CHAVE });
+      void qc.invalidateQueries({ queryKey: ["conversation-tag-vocabulary"] });
+      onFechar();
+    },
+    onError: showApiError,
+  });
+
+  return (
+    <Dialog open onOpenChange={(aberto) => !aberto && !criar.isPending && onFechar()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Nova tag</DialogTitle>
+          <DialogDescription>
+            A tag fica pronta para o time usar: aparece como sugestão de um clique nas tags do atendimento (Inbox), e todos usam a
+            mesma grafia. Ela passa a contar aqui quando for colocada num contato, negócio ou conversa.
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          id="criar-tag"
+          className="space-y-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (nova.ok) criar.mutate(nova.nome);
+          }}
+        >
+          <Label htmlFor="nome-da-tag">Nome</Label>
+          <Input
+            id="nome-da-tag"
+            autoFocus
+            placeholder="ex.: cliente vip"
+            maxLength={LIMITE_DA_SUGESTAO + 10}
+            value={texto}
+            disabled={criar.isPending}
+            onChange={(e) => setTexto(e.target.value)}
+          />
+          {mostrarErro && !nova.ok && <p className="text-sm text-destructive">{nova.erro}</p>}
+          {nova.ok && nova.nome !== texto.trim() && (
+            <p className="text-sm text-muted-foreground">Será salva como &ldquo;{nova.nome}&rdquo; (o atendimento grava tags em minúsculas).</p>
+          )}
+        </form>
+        <DialogFooter>
+          <Button variant="ghost" disabled={criar.isPending} onClick={onFechar}>
+            Cancelar
+          </Button>
+          <Button type="submit" form="criar-tag" disabled={!nova.ok || criar.isPending}>
+            {criar.isPending ? "Criando…" : "Criar tag"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function Contagens({ l }: { l: LinhaDeTag }) {
   return (
     <>
@@ -252,7 +324,10 @@ function Cabecalho({ comAcoes }: { comAcoes: boolean }) {
   );
 }
 
-type Acao = { tipo: "renomear"; linha: LinhaDeTag; sugestao: string } | { tipo: "apagar"; linha: LinhaDeTag };
+type Acao =
+  | { tipo: "criar" }
+  | { tipo: "renomear"; linha: LinhaDeTag; sugestao: string }
+  | { tipo: "apagar"; linha: LinhaDeTag };
 
 export function TagsClient({ inicial, podeMudar }: { inicial: LinhaDeTag[] | null; podeMudar: boolean }) {
   const { data, isError } = useQuery({
@@ -265,6 +340,7 @@ export function TagsClient({ inicial, podeMudar }: { inicial: LinhaDeTag[] | nul
 
   const linhas = useMemo(() => data ?? [], [data]);
   const existentes = useMemo(() => new Set(linhas.map((l) => l.tag)), [linhas]);
+  const sugeridas = useMemo(() => new Set(linhas.filter((l) => l.sugerida).map((l) => l.tag)), [linhas]);
   const filtro = chaveDeSemelhanca(busca);
   const visiveis = linhas.filter((l) => !filtro || chaveDeSemelhanca(l.tag).includes(filtro));
   const comuns = visiveis.filter((l) => !l.grupo);
@@ -292,7 +368,12 @@ export function TagsClient({ inicial, podeMudar }: { inicial: LinhaDeTag[] | nul
             {repetidas} tag{repetidas === 1 ? "" : "s"} parecida{repetidas === 1 ? "" : "s"} com outra — vale juntar
           </Badge>
         )}
-        {!podeMudar && <p className="text-sm text-muted-foreground">Só o dono ou um admin renomeia e apaga tags.</p>}
+        {!podeMudar && <p className="text-sm text-muted-foreground">Só o dono ou um admin cria, renomeia e apaga tags.</p>}
+        {podeMudar && (
+          <Button className="ml-auto" onClick={() => setAcao({ tipo: "criar" })}>
+            <Plus size={14} aria-hidden /> Nova tag
+          </Button>
+        )}
       </div>
 
       <Card className="overflow-hidden p-0">
@@ -302,7 +383,11 @@ export function TagsClient({ inicial, podeMudar }: { inicial: LinhaDeTag[] | nul
             {comuns.length === 0 && (
               <TableRow>
                 <TableCell colSpan={podeMudar ? 5 : 4} className="py-8 text-center text-sm text-muted-foreground">
-                  {busca ? "Nenhuma tag com esse nome." : "Nenhuma tag em uso ainda."}
+                  {busca
+                    ? "Nenhuma tag com esse nome."
+                    : podeMudar
+                      ? "Nenhuma tag ainda. Clique em “Nova tag” para criar a primeira."
+                      : "Nenhuma tag ainda."}
                 </TableCell>
               </TableRow>
             )}
@@ -310,6 +395,11 @@ export function TagsClient({ inicial, podeMudar }: { inicial: LinhaDeTag[] | nul
               <TableRow key={l.tag}>
                 <TableCell className="align-top">
                   <span className="font-medium">{l.tag}</span>
+                  {l.sugerida && (
+                    <Badge variant="info" className="ml-2" title="Aparece como sugestão de um clique nas tags do atendimento">
+                      Sugerida no Inbox
+                    </Badge>
+                  )}
                   {l.parecidas.length > 0 && (
                     <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">
                       Parecida com {l.parecidas.map((p) => `"${p}"`).join(", ")}
@@ -388,6 +478,7 @@ export function TagsClient({ inicial, podeMudar }: { inicial: LinhaDeTag[] | nul
         </details>
       )}
 
+      {acao?.tipo === "criar" && <CriarTag sugeridas={sugeridas} onFechar={() => setAcao(null)} />}
       {acao?.tipo === "renomear" && (
         <Renomear linha={acao.linha} sugestao={acao.sugestao} existentes={existentes} onFechar={() => setAcao(null)} />
       )}

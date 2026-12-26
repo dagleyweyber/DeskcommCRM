@@ -5,8 +5,10 @@ import {
   chaveDeSemelhanca,
   grupoDaTag,
   montarLinhas,
+  sugeridasDepoisDaTroca,
   textosDoJson,
   validarDestino,
+  validarNovaTag,
 } from "@/lib/tags/gestao";
 
 describe("tela de Tags — regras puras (0264)", () => {
@@ -61,8 +63,34 @@ describe("tela de Tags — regras puras (0264)", () => {
       ],
       [{ uso, textos: new Set(["vip"]) }],
     );
-    expect(linhas[0]).toMatchObject({ tag: "vip", grupo: null, parecidas: ["VIP"], usos: [uso] });
-    expect(linhas[1]!.usos).toEqual([]);
-    expect(linhas[2]).toMatchObject({ grupo: "Origem", parecidas: [] });
+    const por = (t: string) => linhas.find((l) => l.tag === t);
+    expect(por("vip")).toMatchObject({ grupo: null, parecidas: ["VIP"], usos: [uso], sugerida: false });
+    expect(por("VIP")!.usos).toEqual([]);
+    expect(por("origem:instagram")).toMatchObject({ grupo: "Origem", parecidas: [] });
+  });
+
+  it("tag criada aparece mesmo sem uso (zerada) e marcada como sugerida", () => {
+    const linhas = montarLinhas([{ tag: "vip", contatos: 2, negocios: 0, conversas: 0 }], [], ["vip", "retorno"]);
+    expect(linhas.map((l) => l.tag).sort()).toEqual(["retorno", "vip"]);
+    expect(linhas.find((l) => l.tag === "retorno")).toMatchObject({ contatos: 0, negocios: 0, conversas: 0, sugerida: true });
+    expect(linhas.find((l) => l.tag === "vip")).toMatchObject({ contatos: 2, sugerida: true });
+  });
+
+  it("criar: minúscula, sem nome do sistema, até 40 letras, sem repetir, no máximo 50", () => {
+    expect(validarNovaTag("  Cliente   VIP ", new Set())).toEqual({ ok: true, nome: "cliente vip" });
+    expect(validarNovaTag("  ", new Set()).ok).toBe(false);
+    expect(validarNovaTag("origem:google", new Set()).ok).toBe(false);
+    expect(validarNovaTag("a".repeat(41), new Set()).ok).toBe(false);
+    expect(validarNovaTag("VIP", new Set(["vip"])).ok).toBe(false);
+    const cheias = new Set(Array.from({ length: 50 }, (_, i) => `t${i}`));
+    expect(validarNovaTag("nova", cheias).ok).toBe(false);
+  });
+
+  it("renomear/apagar leva a sugestão junto; nome que não cabe só tira a antiga", () => {
+    expect(sugeridasDepoisDaTroca(["a", "vip", "b"], "vip", "cliente vip")).toEqual(["a", "cliente vip", "b"]);
+    expect(sugeridasDepoisDaTroca(["a", "vip"], "vip", null)).toEqual(["a"]);
+    expect(sugeridasDepoisDaTroca(["a", "vip"], "vip", "a")).toEqual(["a"]);
+    expect(sugeridasDepoisDaTroca(["vip"], "vip", "VIP")).toEqual([]);
+    expect(sugeridasDepoisDaTroca(["a"], "outra", null)).toEqual(["a"]);
   });
 });

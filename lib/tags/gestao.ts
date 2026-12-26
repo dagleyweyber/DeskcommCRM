@@ -27,7 +27,19 @@ export interface UsoEmConfiguracao {
   href: string;
 }
 
+/**
+ * Tag CRIADA na tela = entra no vocabulário oficial da empresa
+ * (`organizations.settings.canonical_conversation_tags`), que o Inbox mostra
+ * como sugestão de um clique. Mesmas regras daquele vocabulário
+ * (`canonicalConversationTagsSchema`): minúscula, até 40 letras, até 50 tags —
+ * passar de 50 faz o schema descartar a lista inteira, por isso o teto aqui.
+ */
+export const LIMITE_DA_SUGESTAO = 40;
+export const MAXIMO_DE_SUGESTOES = 50;
+
 export interface LinhaDeTag extends TagEmUso {
+  /** true = criada na tela (vocabulário oficial): aparece como sugestão no Inbox. */
+  sugerida: boolean;
   /** Rótulo do grupo automático (Origem, Campanha…) ou null se é tag comum. */
   grupo: string | null;
   /** Tags comuns que parecem a mesma, escritas de outro jeito. */
@@ -67,6 +79,40 @@ export function validarDestino(de: string, texto: string, existentes: ReadonlySe
   const juntar = existentes.has(nome);
   if (!juntar && nome.length > LIMITE_DO_NOME) return { ok: false, erro: `Use até ${LIMITE_DO_NOME} letras.` };
   return { ok: true, nome, juntar };
+}
+
+export type ResultadoDaNovaTag = { ok: true; nome: string } | { ok: false; erro: string };
+
+/**
+ * Confere o nome de uma tag nova. Minúscula porque o Inbox grava toda tag em
+ * minúscula: criar "VIP" e o atendente aplicar "vip" daria duas tags.
+ */
+export function validarNovaTag(texto: string, sugeridas: ReadonlySet<string>): ResultadoDaNovaTag {
+  const nome = limparNome(texto).toLowerCase();
+  if (!nome) return { ok: false, erro: "Escreva o nome da tag." };
+  if (grupoDaTag(nome)) {
+    return { ok: false, erro: `Nomes que começam com ${GRUPOS.map((g) => g.chave + SEPARADOR).join(", ")} são do sistema.` };
+  }
+  if (nome.length > LIMITE_DA_SUGESTAO) return { ok: false, erro: `Use até ${LIMITE_DA_SUGESTAO} letras.` };
+  if (sugeridas.has(nome)) return { ok: false, erro: "Essa tag já foi criada." };
+  if (sugeridas.size >= MAXIMO_DE_SUGESTOES) {
+    return { ok: false, erro: `Já são ${MAXIMO_DE_SUGESTOES} tags criadas. Apague uma que não usa mais para criar outra.` };
+  }
+  return { ok: true, nome };
+}
+
+/**
+ * O vocabulário depois de renomear/juntar/apagar `de`. Se `de` não estava lá,
+ * nada muda. O nome novo só entra se cabe nas regras do vocabulário (minúsculo,
+ * até 40); senão `de` apenas sai — a tag continua nos registros, só deixa de ser
+ * sugerida.
+ */
+export function sugeridasDepoisDaTroca(sugeridas: readonly string[], de: string, para: string | null): string[] {
+  if (!sugeridas.includes(de)) return [...sugeridas];
+  const cabe = para !== null && para === para.toLowerCase() && para.length <= LIMITE_DA_SUGESTAO;
+  const resto = sugeridas.filter((t) => t !== de);
+  if (!cabe || para === null || resto.includes(para)) return resto;
+  return sugeridas.map((t) => (t === de ? para : t));
 }
 
 /** Chave de semelhança: sem acento, sem diferença de maiúscula, espaço = _ = -. */
@@ -112,10 +158,19 @@ export interface ConfiguracaoComTextos {
 export function montarLinhas(
   emUso: readonly TagEmUso[],
   configuracoes: readonly ConfiguracaoComTextos[],
+  sugeridas: readonly string[] = [],
 ): LinhaDeTag[] {
-  const parecidas = agruparParecidas(emUso.map((t) => t.tag));
-  return emUso.map((t) => ({
+  // Tag criada e ainda sem uso também aparece (com zero), senão sumiria da tela.
+  const nomes = new Set(emUso.map((t) => t.tag));
+  const todas: TagEmUso[] = [
+    ...emUso,
+    ...sugeridas.filter((s) => !nomes.has(s)).map((tag) => ({ tag, contatos: 0, negocios: 0, conversas: 0 })),
+  ].sort((a, b) => a.tag.localeCompare(b.tag, "pt-BR"));
+  const oficiais = new Set(sugeridas);
+  const parecidas = agruparParecidas(todas.map((t) => t.tag));
+  return todas.map((t) => ({
     ...t,
+    sugerida: oficiais.has(t.tag),
     grupo: grupoDaTag(t.tag),
     parecidas: parecidas.get(t.tag) ?? [],
     usos: configuracoes.filter((c) => c.textos.has(t.tag)).map((c) => c.uso),

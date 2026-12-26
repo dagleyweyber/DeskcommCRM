@@ -18,8 +18,8 @@ import { audit } from "@/lib/audit";
 import { requireRole } from "@/lib/auth/require-role";
 import { logger } from "@/lib/logger";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { grupoDaTag, validarDestino } from "@/lib/tags/gestao";
-import { substituirTag, substituirTagSchema, tagsEmUso } from "@/lib/tags/gestao-server";
+import { grupoDaTag, sugeridasDepoisDaTroca, validarDestino } from "@/lib/tags/gestao";
+import { lerSugeridas, mudarSugeridas, substituirTag, substituirTagSchema, tagsEmUso } from "@/lib/tags/gestao-server";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -51,7 +51,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   if (parsed.data.para !== null) {
     let existentes: Set<string>;
     try {
-      existentes = new Set((await tagsEmUso(admin, organizationId)).map((t) => t.tag));
+      // Tag criada sem uso ainda também conta: renomear para ela é juntar.
+      const [emUso, sugeridas] = await Promise.all([tagsEmUso(admin, organizationId), lerSugeridas(admin, organizationId)]);
+      existentes = new Set([...emUso.map((t) => t.tag), ...sugeridas]);
     } catch (err) {
       logger.error("[tags] leitura falhou", { requestId, error: (err as Error).message });
       return fail("internal_error", "Não foi possível ler as tags.", 500, { requestId });
@@ -65,6 +67,10 @@ export async function POST(req: NextRequest): Promise<Response> {
   let resultado;
   try {
     resultado = await substituirTag(admin, organizationId, de, para, { orcamentoMs: 45_000 });
+    // A sugestão do Inbox acompanha: senão a tag apagada voltaria pelo clique.
+    if (resultado.terminou) {
+      await mudarSugeridas(admin, organizationId, (atuais) => sugeridasDepoisDaTroca(atuais, de, para));
+    }
   } catch (err) {
     logger.error("[tags] troca falhou", { requestId, de, para, error: (err as Error).message });
     return fail("internal_error", "Não foi possível mudar a tag. Nada se perde: tente de novo.", 500, { requestId });
