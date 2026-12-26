@@ -36,6 +36,7 @@ import {
   PaperPlaneTilt,
   Signpost,
   Storefront,
+  Tag,
   Megaphone,
   Package,
   CalendarCheck,
@@ -311,6 +312,16 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "crm",
     minRole: "manager",
     sidebar: true,
+  },
+  {
+    // Tag nasce digitada em vários lugares e não havia onde ver nem arrumar
+    // (migration 0264): renomear, juntar repetidas, apagar.
+    href: "/app/settings/tags",
+    label: "Tags",
+    description: "Todas as tags em uso: quantos contatos e negócios têm cada uma. Renomeie, junte as repetidas e apague.",
+    icon: Tag,
+    group: "crm",
+    minRole: "manager",
   },
   {
     href: "/app/tasks",

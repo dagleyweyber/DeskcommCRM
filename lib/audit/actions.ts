@@ -360,6 +360,10 @@ export type AuditAction =
   | "email_marketing.configured"
   | "email_marketing.disconnected"
   | "email_marketing.sync_requested"
+  // Tela de Tags (migration 0264): troca em massa, sem evento de tag nova.
+  | "tags.renamed"
+  | "tags.merged"
+  | "tags.deleted"
   | "clinica_venda.discount_approved"
   | "clinica_venda.cancelled"
   // Contrato da clínica (migration 0230). `downloaded` existe porque o PDF tem
