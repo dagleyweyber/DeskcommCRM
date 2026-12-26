@@ -120,8 +120,10 @@ describe("0262 — regras", () => {
 
   it("a Central aceita o kind email_marketing_falha", () => {
     expect(
-      sql(`insert into public.agent_inbox_items (organization_id, kind, severity, title, ref_kind, ref_id)
-             values ('${ORG}', 'email_marketing_falha', 'warn', 'teste', 'email_marketing', '${CONEXAO}') returning kind;`),
+      sql(`with novo as (
+             insert into public.agent_inbox_items (organization_id, kind, severity, title, ref_kind, ref_id)
+             values ('${ORG}', 'email_marketing_falha', 'warn', 'teste', 'email_marketing', '${CONEXAO}') returning kind)
+           select kind from novo;`),
     ).toBe("email_marketing_falha");
   });
 
