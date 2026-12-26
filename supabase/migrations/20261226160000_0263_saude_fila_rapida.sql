@@ -129,7 +129,4 @@ $$;
 revoke execute on function public.fn_saude_das_clinicas(text[]) from public, anon, authenticated;
 grant  execute on function public.fn_saude_das_clinicas(text[]) to service_role;
 
-revoke execute on function public.fn_saude_das_clinicas(text[]) from public, anon, authenticated;
-grant  execute on function public.fn_saude_das_clinicas(text[]) to service_role;
-
 notify pgrst, 'reload schema';

@@ -28616,9 +28616,6 @@ $$;
 revoke execute on function public.fn_saude_das_clinicas(text[]) from public, anon, authenticated;
 grant  execute on function public.fn_saude_das_clinicas(text[]) to service_role;
 
-revoke execute on function public.fn_saude_das_clinicas(text[]) from public, anon, authenticated;
-grant  execute on function public.fn_saude_das_clinicas(text[]) to service_role;
-
 -- ---- tabela publicada no Realtime não é acessível por anon (migration 0235) ----
 --
 -- Assinatura `anon` em `postgres_changes` fazia o `realtime.apply_rls` rodar a
