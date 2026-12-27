@@ -62,6 +62,7 @@ function job(): JobRow {
 
 function fakePool() {
   const query = vi.fn(async (sql: string) => {
+    if (/from followup_enrollments e/.test(sql)) return { rows: [{ segue: true }] };
     if (/from conversations/.test(sql)) {
       return { rows: [{ id: CONVERSA, channel_session_id: CANAL, channel_archived_at: null }] };
     }

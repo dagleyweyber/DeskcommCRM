@@ -356,6 +356,42 @@ interface ReentrySendTarget {
 }
 
 /**
+ * O job espera na fila (e é re-tentado): entre o motor pedir e o worker executar, a pessoa pode
+ * ter respondido, pedido para sair ou o fluxo ter sido cancelado. Confere AGORA, antes de enviar.
+ *
+ * Também olha a última fala direto na conversa, porque o cancelamento por resposta chega pelo
+ * `event_log`, drenado uma vez por minuto — sem isso, quem respondeu há segundos ainda receberia.
+ * O encerramento em si continua sendo só do `reactivity.ts`.
+ */
+async function fluxoAindaQuerEsteTurno(
+  pool: pg.Pool,
+  target: ReentrySendTarget,
+  enrollmentId: string,
+  nodeId: string,
+): Promise<boolean> {
+  const { rows } = await pool.query<{ segue: boolean }>(
+    `select (
+        e.status in ('active', 'waiting_reply')
+        and e.current_node_id = $3
+        and not (
+          coalesce((p.trigger_config ->> 'cancel_on_reply')::boolean, false)
+          and exists (
+            select 1 from conversations v
+             where v.organization_id = e.organization_id
+               and v.contact_id = e.contact_id
+               and v.last_inbound_at > e.started_at
+          )
+        )
+      ) as segue
+       from followup_enrollments e
+       join followup_flow_pointers p on p.id = e.pointer_id and p.organization_id = e.organization_id
+      where e.id = $1 and e.organization_id = $2`,
+    [enrollmentId, target.tenantId, nodeId],
+  );
+  return rows[0]?.segue === true;
+}
+
+/**
  * Onda 5 (Task 5.1) — turno dirigido por fluxo (`payload.followup_enrollment_id`
  * presente). Roteia pelos 3 `purpose` que `lib/followup/node-handlers.ts` pode
  * pedir; ao terminar, chama `deps.completeFollowupTurn` (injetado — a ponte de
@@ -407,6 +443,11 @@ async function runFlowDrivenTurn(
   }
   const { enrollmentId, nodeId } = input;
   const runLog = withFields(deps.log, { job_id: job.id, tenant_id: target.tenantId, lead_id: target.leadId, enrollment_id: enrollmentId });
+
+  if (!(await fluxoAindaQuerEsteTurno(pool, target, enrollmentId, nodeId))) {
+    runLog.info('followup_turn descartado — a pessoa respondeu ou saiu do fluxo antes do envio', { node_id: nodeId });
+    return;
+  }
 
   if (input.purpose === 'send_message') {
     // `runAgentTurn` devolve `Promise<void>` — não diz se o turno realmente
