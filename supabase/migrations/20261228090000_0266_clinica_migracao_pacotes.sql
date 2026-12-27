@@ -228,10 +228,10 @@ begin
        and c.phone_number = any (public.fn_telefone_variantes(it.cliente ->> 'telefone'));
     if v_n = 0 then
       v_contato := null;
-      v_bloq := v_bloq || 'sem_contato';
+      v_bloq := array_append(v_bloq, 'sem_contato');
     elsif v_n > 1 then
       v_contato := null;
-      v_bloq := v_bloq || 'contato_ambiguo';
+      v_bloq := array_append(v_bloq, 'contato_ambiguo');
     else
       v_contato_por := 'telefone';
     end if;
@@ -239,7 +239,7 @@ begin
 
   -- Serviços: nome igual a um tipo de agendamento da clínica; conta fechada.
   if jsonb_typeof(it.pacote -> 'servicos') <> 'array' or jsonb_array_length(it.pacote -> 'servicos') = 0 then
-    v_bloq := v_bloq || 'sem_servicos';
+    v_bloq := array_append(v_bloq, 'sem_servicos');
   else
     for v_srv in select * from jsonb_array_elements(it.pacote -> 'servicos') loop
       v_nome := btrim(coalesce(v_srv ->> 'servico', ''));
@@ -249,22 +249,22 @@ begin
       v_agendado := coalesce((v_srv ->> 'agendado')::integer, 0);
       v_a_agendar := coalesce((v_srv ->> 'a_agendar')::integer, 0);
       if lower(v_nome) = any (v_vistos) then
-        v_bloq := v_bloq || ('servico_repetido:' || v_nome);
+        v_bloq := array_append(v_bloq, 'servico_repetido:' || v_nome);
       end if;
-      v_vistos := v_vistos || lower(v_nome);
+      v_vistos := array_append(v_vistos, lower(v_nome));
       if not exists (
            select 1 from public.calendar_event_types t
             where t.organization_id = it.organization_id and lower(btrim(t.name)) = lower(v_nome)) then
-        v_bloq := v_bloq || ('servico_desconhecido:' || v_nome);
+        v_bloq := array_append(v_bloq, 'servico_desconhecido:' || v_nome);
       end if;
       if v_comprado <= 0 or v_consumido < 0 or v_agendado < 0 or v_a_agendar < 0
          or v_comprado + v_ajustes - v_consumido <> v_agendado + v_a_agendar then
-        v_bloq := v_bloq || ('saldo_divergente:' || v_nome);
+        v_bloq := array_append(v_bloq, 'saldo_divergente:' || v_nome);
       end if;
       v_saldo_total := v_saldo_total + greatest(v_comprado + v_ajustes - v_consumido, 0);
     end loop;
     if v_saldo_total = 0 then
-      v_bloq := v_bloq || 'sem_saldo';
+      v_bloq := array_append(v_bloq, 'sem_saldo');
     end if;
   end if;
 
@@ -272,17 +272,17 @@ begin
        select 1 from public.clinica_pacotes_cliente p
         where p.organization_id = it.organization_id and p.origem = 'migracao'
           and p.origem_sistema = v_sistema and p.origem_ref = it.origem_ref and p.status <> 'cancelado') then
-    v_bloq := v_bloq || 'ja_migrado';
+    v_bloq := array_append(v_bloq, 'ja_migrado');
   end if;
 
   if it.contrato is null or jsonb_typeof(it.contrato) <> 'object' then
-    v_avisos := v_avisos || 'sem_contrato';
+    v_avisos := array_append(v_avisos, 'sem_contrato');
   else
     if nullif(it.contrato #>> '{assinatura,assinado_em}', '') is null then
-      v_avisos := v_avisos || 'contrato_nao_assinado';
+      v_avisos := array_append(v_avisos, 'contrato_nao_assinado');
     end if;
     if coalesce((it.contrato ->> 'outros_contratos')::integer, 0) > 0 then
-      v_avisos := v_avisos || 'contratos_duplicados';
+      v_avisos := array_append(v_avisos, 'contratos_duplicados');
     end if;
   end if;
 
