@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  cadastroClienteSchema,
+  cepValido,
   descontoEmCentavos,
+  formatarCep,
+  nomeCompleto,
   excedeLimite,
   parcelasDoPagamento,
   somarMeses,
@@ -75,6 +79,7 @@ describe("vendaInputSchema", () => {
     contact_id: "1f1c4e8a-7f5b-4c3d-9a2e-1b6d5f4e3c2a",
     itens: [{ tipo: "pacote", ref_id: "2f1c4e8a-7f5b-4c3d-9a2e-1b6d5f4e3c2a", quantidade: 1 }],
     pagamentos: [{ forma: "pix", valor_cents: 1000, parcelas: 1 }],
+    cadastro: { nome: "Maria da Silva", cep: "59600-000" },
   };
 
   it("aceita a venda mínima", () => {
@@ -100,5 +105,38 @@ describe("vendaInputSchema", () => {
 
   it("venda sem item é recusada", () => {
     expect(vendaInputSchema.safeParse({ ...base, itens: [] }).success).toBe(false);
+  });
+});
+
+describe("cadastro do cliente na venda (0255): contrato completo", () => {
+  it("venda sem o cadastro é recusada", () => {
+    const { cadastro: _c, ...semCadastro } = {
+      idempotency_key: "8f1c4e8a-7f5b-4c3d-9a2e-1b6d5f4e3c2a",
+      contact_id: "1f1c4e8a-7f5b-4c3d-9a2e-1b6d5f4e3c2a",
+      itens: [{ tipo: "pacote", ref_id: "2f1c4e8a-7f5b-4c3d-9a2e-1b6d5f4e3c2a", quantidade: 1 }],
+      pagamentos: [],
+      cadastro: null,
+    };
+    expect(vendaInputSchema.safeParse(semCadastro).success).toBe(false);
+  });
+
+  it("nome completo = nome e sobrenome; espaços sobrando somem", () => {
+    expect(nomeCompleto("Dagley")).toBe(false);
+    expect(nomeCompleto("  Dagley   Weyber ")).toBe(true);
+    expect(cadastroClienteSchema.parse({ nome: "  Maria   da  Silva ", cep: "59600000" }).nome).toBe("Maria da Silva");
+    expect(cadastroClienteSchema.safeParse({ nome: "Maria", cep: "59600000" }).success).toBe(false);
+  });
+
+  it("CEP: 8 números, com ou sem traço; grava só dígitos", () => {
+    expect(cepValido("59600-000")).toBe(true);
+    expect(cepValido("5960-000")).toBe(false);
+    expect(cepValido("00000-000")).toBe(false);
+    expect(formatarCep("59600000")).toBe("59600-000");
+    expect(cadastroClienteSchema.parse({ nome: "Maria Silva", cep: "59600-000" }).cep).toBe("59600000");
+  });
+
+  it("telefone (quando o contato não tem) só no formato do CRM", () => {
+    expect(cadastroClienteSchema.safeParse({ nome: "Maria Silva", cep: "59600000", telefone: "+5584999990000" }).success).toBe(true);
+    expect(cadastroClienteSchema.safeParse({ nome: "Maria Silva", cep: "59600000", telefone: "84 99999-0000" }).success).toBe(false);
   });
 });

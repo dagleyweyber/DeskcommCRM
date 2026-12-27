@@ -15,6 +15,7 @@ import { cifrarCpfBytes, hashCpf } from "@/lib/contacts/cpf";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 import type { StatusVenda, Venda, VendaCriada, VendaInput, VendaResumo } from "./index";
+import { derivarPainel, normalizarPainel, type MetaInput, type PainelVendas } from "./painel";
 
 type Resultado<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message?: string } };
 
@@ -47,6 +48,10 @@ export const MENSAGENS_VENDA: Record<string, string> = {
   clinica_desconto_acima_do_seu_limite: "Este desconto passa do seu limite. Peça ao dono da clínica para aprovar.",
   clinica_sem_permissao: "Seu papel não permite esta ação.",
   clinica_modulo_inativo: "Módulo não contratado.",
+  clinica_cliente_nome_incompleto: "Informe o nome completo do cliente (nome e sobrenome).",
+  clinica_cliente_cep_invalido: "Informe um CEP válido (8 números).",
+  clinica_cliente_telefone_invalido: "Informe o telefone do cliente com DDD.",
+  clinica_cliente_telefone_em_uso: "Este telefone já é de outro contato desta clínica. Confira o número ou use aquele contato.",
 };
 
 // ---------------------------------------------------------------------------
@@ -58,6 +63,16 @@ export async function criarVenda(
   orgId: string,
   input: VendaInput,
 ): Promise<Resultado<VendaCriada>> {
+  // 1º o cadastro do cliente (0255): o contrato sai com nome completo, CEP e
+  // telefone. Fica gravado mesmo se a venda falhar depois — é dado correto do
+  // cliente, e a venda reenviada (mesma chave) não repete nada.
+  const cadastro = await sb.rpc("fn_clinica_completar_cadastro_cliente", {
+    p_org: orgId,
+    p_contato: input.contact_id,
+    p_dados: input.cadastro,
+  });
+  if (cadastro.error) return { ok: false, error: cadastro.error };
+
   const documento: Record<string, string> = {};
   if (input.documento?.cpf) {
     documento.cpf_hash = hashCpf(input.documento.cpf);
@@ -178,7 +193,16 @@ export async function lerVenda(sb: SupabaseClient, orgId: string, id: string): P
 // ---------------------------------------------------------------------------
 
 export interface ContextoNovaVenda {
-  contato: { id: string; nome: string; tem_cpf: boolean; nascimento: string | null; telefone: string | null };
+  contato: {
+    id: string;
+    nome: string;
+    /** Nome gravado no cadastro (pode estar incompleto — a tela pede o completo). */
+    nome_cadastro: string;
+    tem_cpf: boolean;
+    nascimento: string | null;
+    telefone: string | null;
+    cep: string | null;
+  };
   lead: { id: string; titulo: string; origem: string } | null;
 }
 
@@ -190,7 +214,7 @@ export async function contextoNovaVenda(
 ): Promise<Resultado<ContextoNovaVenda | null>> {
   const { data: c, error } = await sb
     .from("contacts")
-    .select("id, name, display_name, cpf_hash, birthdate, phone_number, is_anonymized, is_merged_into")
+    .select("id, name, display_name, cpf_hash, birthdate, phone_number, postal_code, is_anonymized, is_merged_into")
     .eq("organization_id", orgId)
     .eq("id", contactId)
     .maybeSingle();
@@ -203,6 +227,7 @@ export async function contextoNovaVenda(
         cpf_hash: string | null;
         birthdate: string | null;
         phone_number: string | null;
+        postal_code: string | null;
         is_anonymized: boolean;
         is_merged_into: string | null;
       }
@@ -227,9 +252,11 @@ export async function contextoNovaVenda(
       contato: {
         id: contato.id,
         nome: rotuloDoContato(contato),
+        nome_cadastro: (contato.name ?? contato.display_name ?? "").trim(),
         tem_cpf: !!contato.cpf_hash,
         nascimento: contato.birthdate,
         telefone: contato.phone_number,
+        cep: contato.postal_code,
       },
       lead: lead ? { id: lead.id, titulo: lead.title, origem: lead.source } : null,
     },
@@ -239,3 +266,41 @@ export async function contextoNovaVenda(
 // Consumidor do event_log: exposto por aqui porque fora do módulo só se importa
 // `index` ou `server` (fronteira do ADR-0002, regra do ESLint).
 export { clinicaVendaLeadGanhoHandler } from "./lead-ganho.handler";
+
+// ---------------------------------------------------------------------------
+// Painel + meta do mês (migration 0259)
+// ---------------------------------------------------------------------------
+
+export const MENSAGENS_META: Record<string, string> = {
+  clinica_meta_mes_invalido: "Mês inválido.",
+  clinica_meta_valor_invalido: "Informe uma meta maior que zero.",
+  clinica_meta_ticket_invalido: "A meta de ticket médio precisa ser maior que zero.",
+  clinica_sem_permissao: "Só o gerente pode definir a meta.",
+  clinica_modulo_inativo: "Módulo não contratado.",
+};
+
+/** O painel inteiro numa chamada; a RLS da sessão limita o que entra na conta. */
+export async function lerPainelVendas(
+  sb: SupabaseClient,
+  orgId: string,
+): Promise<Resultado<PainelVendas | null>> {
+  const { data, error } = await sb.rpc("fn_clinica_painel_vendas", { p_org: orgId });
+  if (error) return { ok: false, error };
+  const bruto = normalizarPainel(data);
+  return { ok: true, data: bruto ? derivarPainel(bruto) : null };
+}
+
+export async function definirMeta(
+  sb: SupabaseClient,
+  orgId: string,
+  input: MetaInput,
+): Promise<Resultado<{ mes: string; meta_vendas_cents: number; meta_ticket_cents: number | null }>> {
+  const { data, error } = await sb.rpc("fn_clinica_meta_definir", {
+    p_org: orgId,
+    p_mes: input.mes,
+    p_meta_vendas_cents: input.meta_vendas_cents,
+    p_meta_ticket_cents: input.meta_ticket_cents ?? null,
+  });
+  if (error) return { ok: false, error };
+  return { ok: true, data: data as { mes: string; meta_vendas_cents: number; meta_ticket_cents: number | null } };
+}

@@ -14,7 +14,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { availabilityScheduleSchema } from "@/lib/schemas/routing";
 import { dataLocalDe, somaDias } from "./fuso";
+import { dataNoFuso } from "./grade";
+import { avaliarHorarioPersonalizado, GRAVIDADE_DA_SITUACAO, type SituacaoDoHorario } from "./horario-personalizado";
 import { horariosLivres, type ExcecaoDeDisponibilidade } from "./horarios-livres";
+import { duracaoTotal, resolverItens, salasEmComum, tipoCombinado, ServicoNaoEncontrado, type ItemPedido, type ItemResolvido } from "./servicos-combinados";
 import type { HorarioDeFuncionamento, HorarioLivre, IntervaloOcupado, Sala, TipoDeCompromisso } from "./tipos";
 import { STATUS_QUE_OCUPAM } from "./tipos";
 
@@ -48,6 +51,11 @@ const JANELA_DA_EQUIPE_DIAS = 366;
 export interface FiltroDeHorariosLivres {
   organizationId: string;
   eventTypeId: string;
+  /**
+   * Vários serviços no mesmo agendamento (0256). Quando presente, VALE NO LUGAR de `eventTypeId`:
+   * a consulta calcula para a sequência (duração somada, salas que atendem a todos).
+   */
+  itens?: ItemPedido[];
   /** Sala fixa; nulo/vazio = qualquer sala permitida para o serviço (a primeira livre, por ordem). */
   roomId?: string | null;
   /** "YYYY-MM-DD" no fuso da clínica — calcula só este dia. Sem ele, varre a janela inteira. */
@@ -64,16 +72,39 @@ export class SalaInvalida extends Error {}
 const COLUNAS_DO_TIPO =
   "id, organization_id, name, slug, duration_minutes, buffer_before_minutes, buffer_after_minutes, minimum_notice_minutes, booking_window_days, slot_interval_minutes, location_kind, location_detail, default_owner_user_id, is_active";
 
-async function buscaTipo(admin: SupabaseClient, organizationId: string, eventTypeId: string): Promise<TipoDeCompromisso> {
+/** Os serviços (ativos) pedidos, por id. Serviço inexistente/inativo → `TipoDeCompromissoInvalido`. */
+export async function buscaTipos(
+  admin: SupabaseClient,
+  organizationId: string,
+  eventTypeIds: string[],
+): Promise<Map<string, TipoDeCompromisso>> {
+  const unicos = [...new Set(eventTypeIds)];
   const { data, error } = await admin
     .from("calendar_event_types")
     .select(COLUNAS_DO_TIPO)
     .eq("organization_id", organizationId)
-    .eq("id", eventTypeId)
-    .maybeSingle();
+    .in("id", unicos);
   if (error) throw new Error(`calendar_event_types_query_failed: ${error.message}`);
-  if (!data || !(data as TipoDeCompromisso).is_active) throw new TipoDeCompromissoInvalido(eventTypeId);
-  return data as TipoDeCompromisso;
+  const porId = new Map<string, TipoDeCompromisso>();
+  for (const t of (data ?? []) as TipoDeCompromisso[]) if (t.is_active) porId.set(t.id, t);
+  for (const id of unicos) if (!porId.has(id)) throw new TipoDeCompromissoInvalido(id);
+  return porId;
+}
+
+/** Os itens do filtro (ou o serviço único dele) já casados com o banco. */
+export async function resolverItensDoFiltro(
+  admin: SupabaseClient,
+  organizationId: string,
+  filtro: Pick<FiltroDeHorariosLivres, "eventTypeId" | "itens">,
+): Promise<ItemResolvido[]> {
+  const pedidos: ItemPedido[] = filtro.itens && filtro.itens.length > 0 ? filtro.itens : [{ event_type_id: filtro.eventTypeId }];
+  const tipos = await buscaTipos(admin, organizationId, pedidos.map((p) => p.event_type_id));
+  try {
+    return resolverItens(pedidos, tipos);
+  } catch (err) {
+    if (err instanceof ServicoNaoEncontrado) throw new TipoDeCompromissoInvalido(err.eventTypeId);
+    throw err;
+  }
 }
 
 /** Converte o jsonb do banco em horário válido — inválido vira `null` (quem chama decide o fallback). */
@@ -110,24 +141,39 @@ export async function salasAtivas(admin: SupabaseClient, organizationId: string)
   return ((data ?? []) as Sala[]).map((s) => ({ ...s, schedule: lerHorario(s.schedule) }));
 }
 
-/** Salas onde ESTE serviço pode ser feito — nenhuma restrição cadastrada = todas as ativas. */
-export async function salasDoTipo(
+/**
+ * Salas onde TODOS os serviços dados podem ser feitos — serviço sem restrição cadastrada aceita
+ * qualquer sala ativa; com restrição, vale a interseção (ver `salasEmComum`).
+ */
+export async function salasDosTipos(
   admin: SupabaseClient,
   organizationId: string,
-  eventTypeId: string,
+  eventTypeIds: string[],
 ): Promise<Sala[]> {
+  const unicos = [...new Set(eventTypeIds)];
   const [salas, vinculos] = await Promise.all([
     salasAtivas(admin, organizationId),
     admin
       .from("calendar_event_type_rooms")
-      .select("room_id")
+      .select("event_type_id, room_id")
       .eq("organization_id", organizationId)
-      .eq("event_type_id", eventTypeId),
+      .in("event_type_id", unicos),
   ]);
   if (vinculos.error) throw new Error(`calendar_event_type_rooms_query_failed: ${vinculos.error.message}`);
-  const permitidas = new Set(((vinculos.data ?? []) as { room_id: string }[]).map((v) => v.room_id));
-  if (permitidas.size === 0) return salas;
-  return salas.filter((s) => permitidas.has(s.id));
+  const porServico = new Map<string, string[]>();
+  for (const v of (vinculos.data ?? []) as { event_type_id: string; room_id: string }[]) {
+    const lista = porServico.get(v.event_type_id) ?? [];
+    lista.push(v.room_id);
+    porServico.set(v.event_type_id, lista);
+  }
+  const permitidas = salasEmComum(unicos.map((id) => porServico.get(id) ?? null));
+  if (permitidas === null) return salas;
+  return salas.filter((s) => permitidas.includes(s.id));
+}
+
+/** Salas onde ESTE serviço pode ser feito — nenhuma restrição cadastrada = todas as ativas. */
+export function salasDoTipo(admin: SupabaseClient, organizationId: string, eventTypeId: string): Promise<Sala[]> {
+  return salasDosTipos(admin, organizationId, [eventTypeId]);
 }
 
 interface ExcecaoDoBanco extends ExcecaoDeDisponibilidade {
@@ -183,9 +229,10 @@ export async function horariosLivresDaOrg(
   admin: SupabaseClient,
   filtro: FiltroDeHorariosLivres,
 ): Promise<{ tipo: TipoDeCompromisso; salas: Sala[]; horarios: HorarioLivre[] }> {
-  const tipo = await buscaTipo(admin, filtro.organizationId, filtro.eventTypeId);
+  const itens = await resolverItensDoFiltro(admin, filtro.organizationId, filtro);
+  const tipo = tipoCombinado(itens);
   const [permitidas, padrao] = await Promise.all([
-    salasDoTipo(admin, filtro.organizationId, filtro.eventTypeId),
+    salasDosTipos(admin, filtro.organizationId, itens.map((i) => i.tipo.id)),
     horarioPadraoDaClinica(admin, filtro.organizationId),
   ]);
 
@@ -265,4 +312,88 @@ export async function horarioEstaLivre(
   const { horarios } = await horariosLivresDaOrg(admin, { ...filtro, data });
   const alvo = new Date(startsAt).toISOString();
   return horarios.find((h) => h.starts_at === alvo) ?? null;
+}
+
+/** Resultado de avaliar um horário digitado à mão — `horario` é a melhor sala encontrada (ou nula). */
+export interface HorarioPersonalizadoAvaliado {
+  situacao: SituacaoDoHorario;
+  horario: HorarioLivre | null;
+  /** Duração total usada na conta (soma dos serviços, com os ajustes). */
+  duracao_minutos: number;
+}
+
+/**
+ * Avalia um horário DIGITADO (fora da grade de intervalos) — só para a equipe. Mesmo cuidado do
+ * motor da grade: conflito de sala e bloqueio pontual são recusa; fora do expediente é aviso que
+ * quem chama decide se aceita. Sem sala fixa, procura a primeira sala (em ordem de exibição) em
+ * que o horário está livre; senão a primeira que só está fora do expediente; senão devolve o
+ * motivo da primeira sala.
+ */
+export async function avaliarHorarioPersonalizadoDaOrg(
+  admin: SupabaseClient,
+  filtro: Omit<FiltroDeHorariosLivres, "data" | "origem">,
+  startsAt: string,
+): Promise<HorarioPersonalizadoAvaliado> {
+  const itens = await resolverItensDoFiltro(admin, filtro.organizationId, filtro);
+  const tipo = tipoCombinado(itens);
+  const duracao = duracaoTotal(itens);
+  const [permitidas, padrao] = await Promise.all([
+    salasDosTipos(admin, filtro.organizationId, itens.map((i) => i.tipo.id)),
+    horarioPadraoDaClinica(admin, filtro.organizationId),
+  ]);
+
+  let salas = permitidas;
+  if (filtro.roomId) {
+    salas = permitidas.filter((s) => s.id === filtro.roomId);
+    if (salas.length === 0) throw new SalaInvalida(filtro.roomId);
+  }
+  if (salas.length === 0) return { situacao: "ocupado", horario: null, duracao_minutos: duracao };
+
+  const timezone = padrao.timezone || "America/Sao_Paulo";
+  const inicio = new Date(startsAt);
+  const data = dataNoFuso(inicio.toISOString(), timezone);
+  const deInstante = new Date(`${somaDias(data, -1)}T00:00:00Z`).toISOString();
+  const ateInstante = new Date(`${somaDias(data, 2)}T00:00:00Z`).toISOString();
+
+  const [excecoes, ocupados] = await Promise.all([
+    buscaExcecoes(admin, filtro.organizationId, data, data),
+    ocupadosDasSalas(
+      admin,
+      filtro.organizationId,
+      salas.map((s) => s.id),
+      deInstante,
+      ateInstante,
+    ),
+  ]);
+
+  const avaliacoes = salas.map((sala) => {
+    const schedule = sala.schedule ?? padrao;
+    const situacao = avaliarHorarioPersonalizado({
+      agora: filtro.agora,
+      timezone,
+      windows: schedule.windows,
+      excecoes: excecoes.filter((e) => e.room_id === sala.id || (e.room_id === null && e.user_id === null)),
+      ocupados: ocupados.filter((o) => o.room_id === sala.id && o.id !== filtro.ignorarCompromissoId),
+      inicio,
+      duracaoMinutos: duracao,
+      bufferBeforeMinutes: tipo.buffer_before_minutes,
+      bufferAfterMinutes: tipo.buffer_after_minutes,
+    });
+    return { sala, situacao };
+  });
+
+  const melhor = [...avaliacoes].sort((a, b) => GRAVIDADE_DA_SITUACAO[a.situacao] - GRAVIDADE_DA_SITUACAO[b.situacao])[0]!;
+  const servem = melhor.situacao === "livre" || melhor.situacao === "fora_do_expediente";
+  return {
+    situacao: melhor.situacao,
+    duracao_minutos: duracao,
+    horario: servem
+      ? {
+          starts_at: inicio.toISOString(),
+          ends_at: new Date(inicio.getTime() + duracao * 60_000).toISOString(),
+          room_id: melhor.sala.id,
+          room_name: melhor.sala.name,
+        }
+      : null,
+  };
 }

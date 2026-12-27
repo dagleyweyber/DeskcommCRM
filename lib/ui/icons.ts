@@ -118,6 +118,11 @@ export {
   Key,
   UserCircle,
   ClockCounterClockwise,
+  // Pedidos de transferência da rede (estoque 4f)
+  Truck,
+  ShoppingCart,
+  Minus,
+  XCircle,
   // funil real (Fase 3 do dashboard): agendar visita/reunião, registrar presença
   CalendarPlus,
   Calendar,
@@ -126,9 +131,13 @@ export {
   Megaphone,
   // agenda externa (Belle)
   CalendarCheck,
+  // e-mail marketing (Brevo)
+  EnvelopeSimple,
   // botões de mensagem de modelo no inbox
   ArrowSquareOut,
   ArrowBendUpLeft,
   // estoque da clínica
   Warehouse,
+  // caixa do dia da clínica
+  CashRegister,
 } from "@phosphor-icons/react/dist/ssr";

@@ -82,7 +82,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
   const [savedGraph, setSavedGraph] = useState<FlowGraph>(initialData.draft_graph ?? EMPTY_GRAPH);
   const nextId = useRef(1);
   const nextEdgeId = useRef(1);
-  const { screenToFlowPosition } = useReactFlow();
+  const { screenToFlowPosition, deleteElements } = useReactFlow();
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
 
@@ -112,6 +112,29 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
     setSelectedNodeId(null);
     setSelectedEdgeId(null);
   }, []);
+
+  // Excluir leva as ligações da etapa junto (o React Flow cuida disso) e fecha o painel dela.
+  // O início do fluxo não se exclui: o fluxo publicado precisa de exatamente um gatilho.
+  const deleteNode = useCallback(
+    (id: string) => {
+      void deleteElements({ nodes: [{ id }] });
+      setSelectedNodeId((atual) => (atual === id ? null : atual));
+    },
+    [deleteElements],
+  );
+  // Mesma regra para a tecla Delete/Backspace do canvas: tira o gatilho da seleção e deixa
+  // passar as ligações que o usuário selecionou ou que pertencem a uma etapa que sai.
+  const onBeforeDelete = useCallback(
+    async ({ nodes: aExcluir, edges: ligacoes }: { nodes: RFNode[]; edges: RFEdge[] }) => {
+      const nos = aExcluir.filter((n) => n.type !== "trigger");
+      const saem = new Set(nos.map((n) => n.id));
+      return {
+        nodes: nos,
+        edges: ligacoes.filter((e) => e.selected || saem.has(e.source) || saem.has(e.target)),
+      };
+    },
+    [],
+  );
 
   const updateNodeData = useCallback(
     (id: string, patch: Partial<RFNodeData>) => {
@@ -258,6 +281,10 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
             onNodeClick={onNodeClick}
             onEdgeClick={onEdgeClick}
             onPaneClick={onPaneClick}
+            onBeforeDelete={onBeforeDelete}
+            onNodesDelete={(excluidos) =>
+              setSelectedNodeId((atual) => (excluidos.some((n) => n.id === atual) ? null : atual))
+            }
             fitView
           >
             <Background />
@@ -276,6 +303,7 @@ function FlowCanvasInner({ flowId, initialData }: Props) {
               key={selectedNode.id}
               node={selectedNode}
               onChange={(patch) => updateNodeData(selectedNode.id, patch)}
+              onDelete={selectedNode.type === "trigger" ? undefined : () => deleteNode(selectedNode.id)}
               ramosLigados={ramosLigadosDoSelecionado}
             />
           </aside>

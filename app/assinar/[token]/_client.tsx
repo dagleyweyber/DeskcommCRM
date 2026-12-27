@@ -6,13 +6,16 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { VisaoDoLink } from "@/lib/clinica/assinatura";
+import { copyToClipboard } from "@/lib/clipboard";
 
 /**
  * As quatro etapas, nesta ordem (o banco exige a mesma ordem):
  *  1. ler o contrato (PDF);
  *  2. confirmar CPF e nascimento;
- *  3. confirmar pelo PRÓPRIO WhatsApp — o cliente manda um código para a
- *     clínica; a página espera o banco encontrar a mensagem;
+ *  3. confirmar pelo PRÓPRIO WhatsApp — o cliente RESPONDE com um código na
+ *     conversa em que recebeu o link (sem link wa.me: ele abre o app padrão do
+ *     celular, que pode ser OUTRO WhatsApp — caso Mossoró 2026-12-16); a página
+ *     espera o banco encontrar a mensagem;
  *  4. marcar o aceite (texto exato da cláusula) e assinar.
  */
 
@@ -231,20 +234,21 @@ function ConferirDocumento({ base, bloqueado, aoConfirmar }: { base: string; blo
 }
 
 function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: () => void }) {
-  const [pedido, setPedido] = useState<{ codigo: string; texto: string; whatsapp: string | null } | null>(null);
+  const [pedido, setPedido] = useState<{ codigo: string; texto: string; numero: string | null } | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [demorando, setDemorando] = useState(false);
+  const [copiado, setCopiado] = useState(false);
   const confirmou = useRef(false);
 
   useEffect(() => {
     let vivo = true;
     void (async () => {
-      const r = await chamar<{ ok: boolean; codigo?: string; texto?: string; whatsapp?: string | null }>(`${base}/confirmacao`, {
+      const r = await chamar<{ ok: boolean; codigo?: string; texto?: string; numero?: string | null }>(`${base}/confirmacao`, {
         method: "POST",
       });
       if (!vivo) return;
       if (r.ok && r.data?.ok && r.data.codigo && r.data.texto) {
-        setPedido({ codigo: r.data.codigo, texto: r.data.texto, whatsapp: r.data.whatsapp ?? null });
+        setPedido({ codigo: r.data.codigo, texto: r.data.texto, numero: r.data.numero ?? null });
       } else setErro(r.erro ?? "Não foi possível gerar o código. Recarregue a página.");
     })();
     return () => {
@@ -272,32 +276,43 @@ function ConfirmarWhatsApp({ base, aoConfirmar }: { base: string; aoConfirmar: (
     };
   }, [pedido, base, aoConfirmar]);
 
+  async function copiar() {
+    if (!pedido) return;
+    setCopiado(await copyToClipboard(pedido.texto));
+  }
+
   if (erro) return <p className="text-sm text-error-fg">{erro}</p>;
   if (!pedido) return <p className="text-sm text-muted-foreground">Gerando seu código…</p>;
 
   return (
     <div className="space-y-3">
       <p className="text-sm">
-        Para provar que é você, envie este código <strong>do seu WhatsApp</strong> para a clínica — na mesma conversa em que
-        recebeu o link:
+        Para provar que é você, <strong>responda com este código na conversa do WhatsApp em que você recebeu o link</strong>
+        {pedido.numero ? (
+          <>
+            {" "}
+            (número da clínica: <strong>{pedido.numero}</strong>)
+          </>
+        ) : null}
+        :
       </p>
       <p className="text-center font-mono text-3xl font-semibold tracking-[0.3em]">{pedido.codigo}</p>
-      {pedido.whatsapp ? (
-        <Button asChild className="w-full">
-          <a href={pedido.whatsapp} target="_blank" rel="noopener noreferrer">
-            Enviar pelo WhatsApp
-          </a>
-        </Button>
-      ) : (
-        <p className="text-sm text-muted-foreground">Abra a conversa com a clínica no WhatsApp e envie o código acima.</p>
-      )}
+      <Button className="w-full" onClick={() => void copiar()}>
+        {copiado ? "Mensagem copiada ✓" : "Copiar mensagem com o código"}
+      </Button>
+      <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
+        <li>Toque em “Copiar mensagem com o código”.</li>
+        <li>Volte ao WhatsApp, na conversa em que recebeu este link.</li>
+        <li>Cole a mensagem e envie. Esta tela avança sozinha.</li>
+      </ol>
       <p className="text-center text-xs text-muted-foreground" role="status">
-        Aguardando a sua mensagem… esta tela avança sozinha quando ela chegar.
+        Aguardando a sua mensagem…
       </p>
       {demorando && (
         <p className="rounded-md bg-warning-bg p-3 text-sm text-warning-fg">
-          Ainda não recebemos. Confira se a mensagem saiu do <strong>seu</strong> WhatsApp — o número que recebeu o link —
-          para o número da clínica, e se o código está igual ao de cima.
+          Ainda não recebemos. Confira se você respondeu <strong>na mesma conversa</strong> em que recebeu o link
+          {pedido.numero ? ` (número ${pedido.numero})` : ""}, a partir do <strong>seu</strong> WhatsApp, e se o código
+          está igual ao de cima.
         </p>
       )}
     </div>

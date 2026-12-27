@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,6 +15,12 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { ACTION_MEDIA_TYPES, actionConfigSchema, type ActionMediaType } from "@/lib/followup/graph-schema";
 import { MODOS_DA_ACAO, TIPOS_DE_MIDIA_DA_ACAO, opcoes, type ModoDaAcao } from "@/lib/followup/vocabulario";
+import { TemplateEVariaveisPicker } from "@/components/campaigns/TemplateEVariaveisPicker";
+import { slotsDeLinkDaCampanha } from "@/lib/channels/template-conteudo";
+import { valoresSemFonte, fraseDosValoresSemFonte, type Definicao } from "@/lib/channels/valores-sem-fonte";
+import type { VariableMapping } from "@/lib/messaging/variable-mapping";
+import { followupVariableSourceSchema, type FollowupVariableMapping } from "@/lib/messaging/variable-source-schema";
+import { useTemplates } from "@/hooks/channels/useTemplates";
 import { useMessageTemplates } from "@/hooks/inbox/useMessageTemplates";
 import { useUploadFollowupMedia } from "@/hooks/followup/useUploadFollowupMedia";
 
@@ -144,6 +150,38 @@ function UploaderDeMidia({
   );
 }
 
+/** O seletor é o das campanhas e fala `VariableMapping`; o follow-up só aceita as origens sem agendamento. */
+function soOrigensDoFollowup(mapping: VariableMapping): FollowupVariableMapping {
+  const out: FollowupVariableMapping = {};
+  for (const [chave, origem] of Object.entries(mapping)) {
+    const ok = followupVariableSourceSchema.safeParse(origem);
+    if (ok.success) out[chave] = ok.data;
+  }
+  return out;
+}
+
+/**
+ * A frase que o usuário lê quando a configuração ainda não está completa. O Zod fala inglês
+ * ("Too small: expected string to have >=1 characters") e isso não ajuda ninguém: aqui cada
+ * modo diz o que falta, na língua de quem está montando o fluxo.
+ */
+function mensagemDeErro(mode: ModoDaAcao, detalhe: string | undefined): string {
+  switch (mode) {
+    case "ai_message":
+      return "Escreva a instrução para a IA.";
+    case "template":
+      return "Escolha um modelo de mensagem.";
+    case "meta_template":
+      return "Escolha um modelo aprovado pela Meta.";
+    case "custom_text":
+      return "Digite a mensagem que será enviada.";
+    case "media":
+      return "Escolha o arquivo que será enviado.";
+    default:
+      return detalhe ?? "Configuração inválida.";
+  }
+}
+
 export function ActionForm({
   config,
   onChange,
@@ -165,7 +203,28 @@ export function ActionForm({
   // Só pra exibir "arquivo já escolhido" na tela — não é campo do grafo.
   const [fileName, setFileName] = useState<string | null>(null);
   const [caption, setCaption] = useState(config.mode === "media" ? (config.caption ?? "") : "");
+  const [customText, setCustomText] = useState(config.mode === "custom_text" ? config.text : "");
+  const [metaTemplate, setMetaTemplate] = useState(
+    config.mode === "meta_template" ? `${config.template_name}|${config.template_language}` : "",
+  );
+  const [metaMapping, setMetaMapping] = useState<FollowupVariableMapping>(
+    config.mode === "meta_template" ? config.variable_mapping : {},
+  );
+  // O seletor troca modelo e zera as variáveis em duas chamadas seguidas; o commit só roda na
+  // segunda e precisa já enxergar o modelo novo — o estado do React ainda não atualizou ali.
+  const metaTemplateRef = useRef(metaTemplate);
   const [error, setError] = useState<string | null>(null);
+
+  const templatesMeta = useTemplates();
+  const aprovados = useMemo(
+    () =>
+      (templatesMeta.data?.data.templates ?? []).filter(
+        // Modelo cujo botão leva ao "link da campanha" depende do encurtador das campanhas;
+        // num follow-up o link sairia quebrado, então nem aparece na lista.
+        (t) => t.status === "APPROVED" && slotsDeLinkDaCampanha(t.components).length === 0,
+      ),
+    [templatesMeta.data],
+  );
 
   const commit = (next: {
     mode: ModoDaAcao;
@@ -176,7 +235,11 @@ export function ActionForm({
     storagePath: string;
     mediaMime: string;
     caption: string;
+    customText: string;
+    metaTemplate: string;
+    metaMapping: FollowupVariableMapping;
   }) => {
+    const [metaName = "", metaLanguage = ""] = next.metaTemplate.split("|");
     const candidate =
       next.mode === "ai_message"
         ? {
@@ -186,7 +249,16 @@ export function ActionForm({
           }
         : next.mode === "template"
           ? { mode: "template" as const, template_id: next.templateId }
-          : {
+          : next.mode === "custom_text"
+            ? { mode: "custom_text" as const, text: next.customText }
+            : next.mode === "meta_template"
+              ? {
+                  mode: "meta_template" as const,
+                  template_name: metaName,
+                  template_language: metaLanguage,
+                  variable_mapping: next.metaMapping,
+                }
+              : {
               mode: "media" as const,
               media_type: next.mediaType,
               storage_path: next.storagePath,
@@ -195,14 +267,45 @@ export function ActionForm({
             };
     const parsed = actionConfigSchema.safeParse(candidate);
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? "Configuração inválida.");
+      setError(mensagemDeErro(next.mode, parsed.error.issues[0]?.message));
       return;
+    }
+    // Toda variável do modelo precisa de uma origem, senão o primeiro envio é recusado.
+    if (parsed.data.mode === "meta_template") {
+      const modelo = aprovados.find((t) => t.name === metaName && t.language === metaLanguage);
+      if (modelo) {
+        const faltando = valoresSemFonte(
+          {
+            name: modelo.name,
+            language: modelo.language,
+            parameter_format: modelo.parameterFormat,
+            components: modelo.components as Definicao["components"],
+          },
+          parsed.data.variable_mapping,
+        );
+        if (faltando.length > 0) {
+          setError(fraseDosValoresSemFonte(faltando));
+          return;
+        }
+      }
     }
     setError(null);
     onChange(parsed.data);
   };
 
-  const commitState = { mode, promptHint, fallbackTemplateId, templateId, mediaType, storagePath, mediaMime, caption };
+  const commitState = {
+    mode,
+    promptHint,
+    fallbackTemplateId,
+    templateId,
+    mediaType,
+    storagePath,
+    mediaMime,
+    caption,
+    customText,
+    metaTemplate,
+    metaMapping,
+  };
 
   return (
     <div className="space-y-3">
@@ -220,7 +323,10 @@ export function ActionForm({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {opcoes(MODOS_DA_ACAO).map(({ valor, rotulo }) => (
+            {opcoes(MODOS_DA_ACAO)
+              // O texto salvo em Ajustes é o modo antigo: só aparece em quem já o usa.
+              .filter(({ valor }) => valor !== "template" || config.mode === "template")
+              .map(({ valor, rotulo }) => (
               <SelectItem key={valor} value={valor}>
                 {rotulo}
               </SelectItem>
@@ -256,6 +362,54 @@ export function ActionForm({
             />
           </div>
         </>
+      )}
+
+      {mode === "meta_template" && (
+        <div className="space-y-2" data-testid="acao-modelo-meta">
+          <p className="text-xs text-text-muted">
+            Modelo aprovado pela Meta: é o único tipo que pode abrir a conversa depois de 24 horas sem
+            resposta do contato.
+          </p>
+          <TemplateEVariaveisPicker
+            aprovados={aprovados}
+            templateEscolhido={metaTemplate}
+            onTemplateChange={(v) => {
+              metaTemplateRef.current = v;
+              setMetaTemplate(v);
+            }}
+            mapping={metaMapping}
+            onMappingChange={(vindo) => {
+              const m = soOrigensDoFollowup(vindo);
+              setMetaMapping(m);
+              commit({ ...commitState, metaTemplate: metaTemplateRef.current, metaMapping: m });
+            }}
+          />
+          {templatesMeta.isLoading && <p className="text-xs text-text-muted">Carregando os modelos…</p>}
+          {templatesMeta.isError && (
+            <p className="text-xs text-error-fg">Não consegui carregar os modelos da Meta. Recarregue a página.</p>
+          )}
+        </div>
+      )}
+
+      {mode === "custom_text" && (
+        <div className="space-y-2">
+          <Label htmlFor="action-custom-text">Mensagem</Label>
+          <Textarea
+            id="action-custom-text"
+            rows={5}
+            maxLength={4096}
+            value={customText}
+            onChange={(e) => {
+              setCustomText(e.target.value);
+              commit({ ...commitState, customText: e.target.value });
+            }}
+          />
+          <p className="text-xs text-text-muted">
+            Texto livre só chega se o contato tiver falado com você nas últimas 24 horas. Depois disso, o
+            WhatsApp exige um modelo aprovado pela Meta. Use {"{{primeiro_nome}}"} ou {"{{nome}}"} para
+            colocar o nome do contato.
+          </p>
+        </div>
       )}
 
       {mode === "template" && (

@@ -28,12 +28,15 @@ import {
   PlugsConnected,
   PuzzlePiece,
   Receipt,
+  CashRegister,
+  Checks,
   Robot,
   ScalesSimple,
   ShieldCheck,
   PaperPlaneTilt,
   Signpost,
   Storefront,
+  Tag,
   Megaphone,
   Package,
   CalendarCheck,
@@ -216,6 +219,25 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     module: "clinica_pacotes",
   },
   {
+    href: "/app/clinica/caixa",
+    label: "Caixa do dia",
+    description: "Abrir e fechar o caixa: recebido por forma de pagamento, sangria, saídas e mensagem de fechamento ao gestor.",
+    icon: CashRegister,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+    minRole: "agent",
+  },
+  {
+    href: "/app/clinica/conferencia",
+    label: "Conferência de vendas",
+    description: "Extrato linha a linha de cada pagamento para o financeiro conferir com banco e maquininha; divergências com resposta da unidade e histórico auditável.",
+    icon: Checks,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+  },
+  {
     href: "/app/clinica/pacotes",
     label: "Pacotes dos clientes",
     description: "Saldo de sessões por cliente, validade, congelamento e histórico.",
@@ -223,6 +245,16 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "clinica",
     sidebar: true,
     module: "clinica_pacotes",
+  },
+  {
+    href: "/app/clinica/migracao",
+    label: "Migração de pacotes",
+    description: "Trazer contratos ativos e saldo de sessões de outro sistema (Zandu, Uno): conferir, gravar e desfazer.",
+    icon: ClockCounterClockwise,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+    minRole: "manager",
   },
   {
     href: "/app/clinica/sessoes",
@@ -290,6 +322,19 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "crm",
     minRole: "manager",
     sidebar: true,
+  },
+  {
+    // Tag nasce digitada em vários lugares e não havia onde ver nem arrumar
+    // (migration 0264): renomear, juntar repetidas, apagar.
+    href: "/app/settings/tags",
+    label: "Tags",
+    description: "Todas as tags em uso: quantos contatos e negócios têm cada uma. Renomeie, junte as repetidas e apague.",
+    icon: Tag,
+    // No hub de Configurações (Sua empresa): o grupo "crm" não tem hub, e fora
+    // do sidebar a tela só aparecia na busca — o usuário não achou (2026-12-26).
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
   },
   {
     href: "/app/tasks",
@@ -472,7 +517,7 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     href: "/app/integrations",
     label: "Integrações",
     description:
-      "Traga para a Agenda os agendamentos do sistema da clínica (Belle, Uno, Zandu): horário, sala, serviço e paciente.",
+      "Agenda do sistema da clínica (Belle, Uno, Zandu) e e-mail marketing (Brevo): o lead do formulário entra no funil com a tag da lista.",
     icon: CalendarCheck,
     group: "canais",
     minRole: "manager",

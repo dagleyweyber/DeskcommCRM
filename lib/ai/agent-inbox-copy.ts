@@ -66,6 +66,16 @@ export const KIND_LABEL = {
   automation_rule_failed: "Uma automação configurada não conseguiu terminar o que deveria fazer",
   // O que a recepção precisa fazer: há uma vaga presa por alguém que já avisou que não vem.
   appointment_declined: "Um cliente avisou que não vai ao agendamento — remarque ou libere o horário",
+  // Estoque da clínica (migration 0245): o que a equipe precisa fazer — repor ou
+  // usar/descartar o lote. O produto, o saldo e a sugestão vão no corpo.
+  estoque_abaixo_minimo: "Um produto do estoque ficou abaixo do mínimo — hora de repor",
+  estoque_lote_validade: "Um lote do estoque está vencendo ou venceu",
+  // Pedido de transferência da rede (migration 0253): o título diz o passo e o
+  // número; o "Abrir" leva à guia do pedido.
+  estoque_transferencia: "Pedido de produtos da rede (central ↔ loja)",
+  // Conferência financeira (migration 0261): divergência num pagamento de venda.
+  clinica_conferencia: "Conferência de vendas: divergência apontada pelo financeiro",
+  email_marketing_falha: "E-mail marketing: a sincronização com a Brevo parou",
   other: "Aviso do assistente",
 } as const satisfies Record<InboxKind, string>;
 
@@ -134,4 +144,20 @@ export function copyDaPromessaSemDono(
   };
 
   return { title, body: CORPO[porque] };
+}
+
+/**
+ * Para onde o aviso leva ("Abrir"): a tela em que se resolve o que ele pede.
+ * null = o aviso não tem tela própria (só ler e marcar resolvido).
+ */
+export function linkDoAviso(refKind: string | null, refId: string | null): string | null {
+  if (refKind === "estoque_transferencia" && refId) {
+    return `/app/clinica/estoque?aba=pedidos&pedido=${encodeURIComponent(refId)}`;
+  }
+  if (refKind === "estoque_alerta") return "/app/clinica/estoque?aba=repor";
+  if (refKind === "email_marketing") return "/app/integrations/brevo";
+  if (refKind === "clinica_conferencia" && refId) {
+    return `/app/clinica/conferencia?pagamento=${encodeURIComponent(refId)}`;
+  }
+  return null;
 }

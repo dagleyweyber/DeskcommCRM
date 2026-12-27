@@ -9,7 +9,13 @@
 import { z } from "zod";
 
 import type { McpToolDefinition } from "../types";
-import { SalaInvalida, TipoDeCompromissoInvalido, horariosLivresDaOrg } from "@/lib/agenda/consulta";
+import {
+  SalaInvalida,
+  TipoDeCompromissoInvalido,
+  horarioPadraoDaClinica,
+  horariosLivresDaOrg,
+} from "@/lib/agenda/consulta";
+import { momentoLocal } from "@/lib/agenda/fuso";
 import {
   alterarAgendamentoHandler,
   cancelarAgendamentoHandler,
@@ -56,7 +62,7 @@ const horariosShape = {
 export const crmGetAvailableSlots: McpToolDefinition<typeof horariosShape> = {
   name: "crm_get_available_slots",
   description:
-    "Lista horários realmente livres pra marcar — o MESMO cálculo que a tela usa. NUNCA invente um horário fora desta lista.",
+    "Lista horários realmente livres pra marcar — o MESMO cálculo que a tela usa. NUNCA invente um horário fora desta lista. Cada item traz data_local/hora_local (horário da clínica — é o que você fala pro cliente) e starts_at (o valor EXATO que vai em crm_book_appointment).",
   inputSchema: horariosShape,
   category: "read",
   requiresRole: "agent",
@@ -71,7 +77,14 @@ export const crmGetAvailableSlots: McpToolDefinition<typeof horariosShape> = {
         agora: new Date(),
         origem: ctx.actor.type === "ai_agent" ? "ia" : "equipe",
       });
-      return { slots: horarios };
+      const { timezone } = await horarioPadraoDaClinica(ctx.supabase, ctx.organizationId);
+      // starts_at é UTC; o modelo errava a conta de fuso (ofereceu 10h, depois
+      // "não está livre"). Entrega a hora da clínica pronta, sem conta a fazer.
+      const slots = horarios.slice(0, 60).map((h) => {
+        const local = momentoLocal(new Date(h.starts_at), timezone || "America/Sao_Paulo");
+        return { ...h, data_local: local.data, hora_local: local.hhmm };
+      });
+      return { fuso: timezone || "America/Sao_Paulo", slots };
     } catch (err) {
       if (err instanceof TipoDeCompromissoInvalido) {
         throw new Error("Tipo de compromisso inválido ou inativo.");
@@ -96,7 +109,11 @@ const marcarShape = {
     .uuid()
     .optional()
     .describe("room_id do horário escolhido em crm_get_available_slots. Omitido = primeira sala livre."),
-  owner_user_id: z.string().uuid().optional().describe("Profissional — opcional."),
+  owner_user_id: z
+    .string()
+    .uuid()
+    .optional()
+    .describe("Profissional — só equipe humana. O agente de IA NÃO envia este campo (é ignorado)."),
   notes: z.string().max(2000).optional(),
 };
 
@@ -118,7 +135,9 @@ export const crmBookAppointment: McpToolDefinition<typeof marcarShape> = {
           contact_id: input.contact_id,
           starts_at: input.starts_at,
           room_id: input.room_id ?? null,
-          owner_user_id: input.owner_user_id ?? null,
+          // O agente de IA já errou aqui: inventou um uuid (o id da sala, "ffff…")
+          // e a FK recusou a marcação. Quem escolhe o profissional é a equipe.
+          owner_user_id: ctx.actor.type === "ai_agent" ? null : (input.owner_user_id ?? null),
           notes: input.notes ?? null,
         },
       );

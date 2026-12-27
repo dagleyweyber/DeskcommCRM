@@ -82,6 +82,9 @@ export type AuditAction =
   | "contact.blocked"
   | "ai.handoff_triggered"
   | "ai.reactivated_by_agent"
+  // Botão "Responder com IA" do inbox: a pessoa pediu ao agente que respondesse
+  // agora a última mensagem do cliente (lib/escalacao/responder-com-ia.ts).
+  | "ai.reply_requested_by_user"
   | "conversation.usable_for_rag_toggled"
   | "rag.conversations_batch_run"
   | "lgpd.redact_received"
@@ -136,6 +139,7 @@ export type AuditAction =
   | "ai_agent.archived"
   | "ai_agent.duplicated"
   | "ai_agent.paused"
+  | "ai_agent.resumed"
   | "ai_agent.published"
   | "ai_agent.version_created"
   | "ai_agent.version_updated"
@@ -336,6 +340,30 @@ export type AuditAction =
   // Venda da clínica (migration 0229). Aprovar desconto e cancelar são ações
   // sensíveis (spec §10): metadata leva o motivo. CPF nunca entra em metadata.
   | "clinica_venda.created"
+  // Meta de vendas do mês da unidade (painel de vendas, migration 0259).
+  | "clinica_meta.defined"
+  // Caixa diário (migration 0260). Reabrir é sensível: metadata leva o motivo.
+  | "clinica_caixa.opened"
+  | "clinica_caixa.movement_added"
+  | "clinica_caixa.movement_removed"
+  | "clinica_caixa.closed"
+  | "clinica_caixa.reopened"
+  // Conferência financeira (migration 0261). A trilha detalhada (de/para, texto)
+  // fica em clinica_conferencia_eventos; aqui vai o registro da ação.
+  | "clinica_conferencia.checked"
+  | "clinica_conferencia.divergence_raised"
+  | "clinica_conferencia.divergence_answered"
+  | "clinica_conferencia.unchecked"
+  | "clinica_financeiro.member_set"
+  // E-mail marketing / Brevo (migration 0262).
+  | "email_marketing.connected"
+  | "email_marketing.configured"
+  | "email_marketing.disconnected"
+  | "email_marketing.sync_requested"
+  // Tela de Tags (migration 0264): troca em massa, sem evento de tag nova.
+  | "tags.renamed"
+  | "tags.merged"
+  | "tags.deleted"
   | "clinica_venda.discount_approved"
   | "clinica_venda.cancelled"
   // Contrato da clínica (migration 0230). `downloaded` existe porque o PDF tem
@@ -354,6 +382,13 @@ export type AuditAction =
   | "clinica_pacote.unfrozen"
   | "clinica_pacote.extended"
   | "clinica_pacote.balance_adjusted"
+  // Migração de pacotes de outro sistema (migration 0266): o lote guarda o
+  // arquivo e o estado; o audit guarda quem importou, gravou ou desfez.
+  | "clinica_migracao.prepared"
+  | "clinica_migracao.contact_set"
+  | "clinica_migracao.recorded"
+  | "clinica_migracao.undone"
+  | "clinica_pacote.migrated_contract_downloaded"
   // Sessões (migration 0233). A confirmação pelo WhatsApp é do cliente (sem
   // usuário): fica na própria sessão (evidência) e no livro-razão.
   | "clinica_sessao.registered"
@@ -371,4 +406,25 @@ export type AuditAction =
   | "estoque.purchase_order_saved"
   | "estoque.purchase_order_sent"
   | "estoque.purchase_order_cancelled"
-  | "estoque.purchase_order_received";
+  | "estoque.purchase_order_received"
+  // Alertas (migration 0245): mínimo/máximo do produto
+  | "estoque.stock_level_saved"
+  // Inventário (migration 0249)
+  | "estoque.inventory_opened"
+  | "estoque.inventory_counted"
+  | "estoque.inventory_concluded"
+  | "estoque.inventory_cancelled"
+  // Pedidos de transferência da rede (migration 0253)
+  | "estoque.transfer_requested"
+  | "estoque.transfer_accepted"
+  | "estoque.transfer_picking"
+  | "estoque.transfer_dispatched"
+  | "estoque.transfer_received"
+  | "estoque.transfer_cancelled"
+  | "estoque.transfer_refused"
+  // Rede de franquia (migration 0252) — escrita só do admin da plataforma
+  | "network.created"
+  | "network.renamed"
+  | "network.member_added"
+  | "network.member_removed"
+  | "network.central_changed";

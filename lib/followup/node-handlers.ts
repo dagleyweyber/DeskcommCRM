@@ -75,7 +75,7 @@ export type NodeResult =
       kind: "enqueue_turn";
       // 'send_media'/'send_template' — modos 'media'/'template' do nó Ação:
       // envio determinístico, sem LLM (o conteúdo já está pronto).
-      purpose: "send_message" | "send_media" | "send_template" | "classify" | "plan_timing";
+      purpose: "send_message" | "send_media" | "send_template" | "send_meta_template" | "send_text" | "classify" | "plan_timing";
       wake_status: "active" | "waiting_reply";
     }
   // action recheck: the send turn is already in flight; stay put WITHOUT re-enqueuing (anti-dup-send).
@@ -85,6 +85,32 @@ export type NodeResult =
   // outcome is nullable for the 'custom' end-node case (cancel_reason carries the note instead).
   | { kind: "complete"; outcome: EnrollmentOutcome | null; cancel_reason?: string }
   | { kind: "fail"; error: string };
+
+/**
+ * Qual turno cada modo do nó Ação pede. Exaustivo de propósito (`never` no fim): um modo novo
+ * que esquecesse de entrar aqui cairia calado em 'send_message' e a IA escreveria uma mensagem
+ * livre no lugar do conteúdo configurado — o defeito já medido com o modo 'template'.
+ */
+export function purposeDaAcao(
+  mode: Extract<FlowNode, { type: "action" }>["config"]["mode"],
+): "send_message" | "send_media" | "send_template" | "send_meta_template" | "send_text" {
+  switch (mode) {
+    case "ai_message":
+      return "send_message";
+    case "media":
+      return "send_media";
+    case "template":
+      return "send_template";
+    case "meta_template":
+      return "send_meta_template";
+    case "custom_text":
+      return "send_text";
+    default: {
+      const exhaustive: never = mode;
+      return exhaustive;
+    }
+  }
+}
 
 /** Backoff ladder indexed by `attempts - 1` (clamped to the last slot) — 30s..1h. */
 export const BACKOFF_MS = [30_000, 60_000, 300_000, 900_000, 3_600_000] as const;
@@ -390,13 +416,7 @@ export function processNode(input: {
         // lugar nenhum, e a IA escrevia uma mensagem livre no lugar do texto
         // fixo. Medido em produção: template "Teste" (body="Teste") configurado,
         // mensagem de IA enviada de verdade.
-        const purpose =
-          node.config.mode === "media"
-            ? "send_media"
-            : node.config.mode === "template"
-              ? "send_template"
-              : "send_message";
-        return { kind: "enqueue_turn", purpose, wake_status: "active" };
+        return { kind: "enqueue_turn", purpose: purposeDaAcao(node.config.mode), wake_status: "active" };
       }
       // Dead-man: the turn never completed (worker down / turn permanently failing). Never
       // re-enqueue, never wait forever — after MAX_ACTION_RECHECKS idle rechecks give up.

@@ -12,9 +12,10 @@ import { useVendas } from "@/hooks/clinica/useVendas";
 import { ROTULO_STATUS_VENDA, STATUS_VENDA, type StatusVenda } from "@/lib/clinica/vendas";
 import { formatCentsBRL } from "@/lib/money";
 
+import { PainelVendasMes } from "./_painel";
 import { BadgeStatusVenda } from "./_status";
 
-export function VendasClient({ podeVender }: { podeVender: boolean }) {
+export function VendasClient({ podeVender, podeDefinirMeta }: { podeVender: boolean; podeDefinirMeta: boolean }) {
   const [status, setStatus] = useState<StatusVenda | undefined>(undefined);
   const { data: vendas, isLoading, isError } = useVendas({ status });
 
@@ -36,6 +37,8 @@ export function VendasClient({ podeVender }: { podeVender: boolean }) {
           </Button>
         )}
       </header>
+
+      <PainelVendasMes podeDefinirMeta={podeDefinirMeta} onFiltrar={setStatus} />
 
       <div className="flex flex-wrap gap-2" role="group" aria-label="Filtrar por situação">
         <FiltroBotao ativo={status === undefined} onClick={() => setStatus(undefined)}>

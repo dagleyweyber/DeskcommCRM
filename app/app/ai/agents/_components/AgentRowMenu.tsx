@@ -100,7 +100,7 @@ export function AgentRowMenu({ agent }: Props) {
           </DropdownMenuItem>
           {isPaused ? (
             <DropdownMenuItem
-              disabled={isArchived || agent.kind === "mcp_agent"}
+              disabled={isArchived || (agent.kind === "mcp_agent" && !agent.paused_version_id)}
               onSelect={() => run("Agent reativado.", () => unpauseAgentAction(agent.id))}
             >
               <Play size={14} aria-hidden className="mr-2" /> Despausar

@@ -155,7 +155,7 @@ function dataNoFuso(iso: string | Date, fuso: string, longa = false): string {
 }
 
 interface DadosDoContrato {
-  cliente: { nome: string; cpf: string; nascimento: string; telefone: string; email: string };
+  cliente: { nome: string; cpf: string; nascimento: string; telefone: string; email: string; cep: string };
   clinica: { razao_social: string; nome_fantasia: string; cnpj: string; fuso: string };
   venda: Pick<Venda, "created_at" | "subtotal_cents" | "desconto_cents" | "total_cents" | "itens" | "pagamentos">;
 }
@@ -210,6 +210,7 @@ function montarDocumento(
     "cliente.nascimento": dados.cliente.nascimento,
     "cliente.telefone": dados.cliente.telefone,
     "cliente.email": dados.cliente.email,
+    "cliente.cep": dados.cliente.cep,
     "clinica.razao_social": dados.clinica.razao_social,
     "clinica.nome_fantasia": dados.clinica.nome_fantasia,
     "clinica.cnpj": dados.clinica.cnpj,
@@ -310,6 +311,7 @@ export async function previaDoContrato(
         nascimento: "20/05/1990",
         telefone: "+55 84 99999-0000",
         email: "maria@exemplo.com",
+        cep: "59600-000",
       },
       clinica: { ...org, cnpj: formatarCnpj(org.cnpj) },
       venda: VENDA_EXEMPLO,
@@ -381,7 +383,7 @@ export async function gerarContrato(
 
   const { data: c, error: errContato } = await sb
     .from("contacts")
-    .select("name, display_name, phone_number, email, birthdate, cpf_encrypted")
+    .select("name, display_name, phone_number, email, birthdate, cpf_encrypted, postal_code")
     .eq("organization_id", orgId)
     .eq("id", venda.data.contact_id)
     .maybeSingle();
@@ -393,6 +395,7 @@ export async function gerarContrato(
     email: string | null;
     birthdate: string | null;
     cpf_encrypted: unknown;
+    postal_code: string | null;
   } | null;
   if (!contato?.cpf_encrypted || !contato.birthdate) {
     return { ok: false, error: { code: "23514", message: "clinica_contrato_sem_cpf" } };
@@ -411,11 +414,14 @@ export async function gerarContrato(
   const doc = montarDocumento(
     {
       cliente: {
-        nome: rotuloDoContato(contato),
+        // O nome completo pedido na venda (0255) fica em `name`; o rótulo da
+        // tela prefere o do WhatsApp (display_name), que costuma vir curto.
+        nome: contato.name?.trim() || rotuloDoContato(contato),
         cpf,
         nascimento: dataCurta(contato.birthdate),
         telefone: contato.phone_number ?? "",
         email: contato.email ?? "",
+        cep: contato.postal_code ? `${contato.postal_code.slice(0, 5)}-${contato.postal_code.slice(5)}` : "",
       },
       clinica: { ...clinica.data, cnpj: formatarCnpj(clinica.data.cnpj) },
       venda: venda.data,

@@ -46,6 +46,20 @@ describe("deriveAgentStatus", () => {
     ).toBe("published");
   });
 
+  it("mcp_agent sem versão no ar mas com versão guardada é PAUSADO (dá para reativar)", () => {
+    // Pausar zera published_version_id e guarda a versão em paused_version_id
+    // (migration 0248). Antes o agente pausado virava "Rascunho" e a configuração
+    // parecia ter sumido.
+    expect(
+      deriveAgentStatus({
+        ...base,
+        kind: "mcp_agent",
+        published_version_id: null,
+        paused_version_id: "v10",
+      } as AgentRow),
+    ).toBe("paused");
+  });
+
   it("arquivado vence tudo", () => {
     expect(deriveAgentStatus({ ...base, archived_at: "2026-01-01", published_version_id: "v1" } as AgentRow)).toBe("archived");
   });

@@ -5,10 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { ok, fail } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { randomUUID } from "node:crypto";
-import { env } from "@/lib/env";
-import { signInviteToken, INVITE_TTL_SECONDS } from "@/lib/auth/invite-token";
-import { buildInviteEmail } from "@/lib/email/templates/invite";
-import { sendEmail } from "@/lib/email/resend";
+import { convidarResponsavel } from "@/lib/auth/convite-responsavel";
 import { tenantPlanSchema } from "@/lib/schemas/tenant-plan";
 
 // ---------------------------------------------------------------------------
@@ -244,35 +241,12 @@ export async function POST(req: NextRequest) {
   // gente pra uma org EXISTENTE. Antes deste ponto, `owner_email` só entrava
   // num hash de auditoria: o campo parecia provisionar acesso e não
   // provisionava nada — o responsável nunca recebia como entrar.
-  const ownerEmail = owner_email.trim().toLowerCase();
-  const inviteId = randomUUID();
-  const exp = Math.floor(Date.now() / 1000) + INVITE_TTL_SECONDS;
-  const inviteToken = signInviteToken({
-    invite_id: inviteId,
-    email: ownerEmail,
-    organization_id: org.id,
-    role: "admin",
-    exp,
-  });
-  const acceptUrl = `${env.NEXT_PUBLIC_APP_URL.replace(/\/$/, "")}/team/accept-invite/${inviteToken}`;
-  const expiresAt = new Date(exp * 1000);
-
-  const { subject, html, text } = buildInviteEmail({
-    inviterName: adminCtx.user.email ?? "Ads Pro Company",
+  const convite = await convidarResponsavel({
+    organizationId: org.id,
     orgName: org.display_name,
-    acceptUrl,
-    role: "admin",
-    expiresAt,
-  });
-  const emailResult = await sendEmail({
-    to: ownerEmail,
-    subject,
-    html,
-    text,
-    tags: [
-      { name: "kind", value: "tenant_owner_invite" },
-      { name: "org", value: org.id },
-    ],
+    email: owner_email,
+    inviterName: adminCtx.user.email ?? "Ads Pro Company",
+    kind: "tenant_owner_invite",
   });
 
   void audit({
@@ -289,10 +263,10 @@ export async function POST(req: NextRequest) {
       display_name: org.display_name,
       plan,
       owner_email_hash:
-        Buffer.from(ownerEmail).toString("hex").slice(0, 12) + "...",
-      owner_invite_id: inviteId,
-      owner_invite_email_dispatched: emailResult.ok,
-      owner_invite_email_error: emailResult.ok ? null : (emailResult.error ?? null),
+        Buffer.from(convite.email).toString("hex").slice(0, 12) + "...",
+      owner_invite_id: convite.invite_id,
+      owner_invite_email_dispatched: convite.email_dispatched,
+      owner_invite_email_error: convite.email_error,
     },
   });
 
@@ -302,13 +276,10 @@ export async function POST(req: NextRequest) {
       slug: org.slug,
       display_name: org.display_name,
       owner_invite: {
-        email_dispatched: emailResult.ok,
-        expires_at: expiresAt.toISOString(),
-        // Sempre devolvido, mesmo com o e-mail dispatado: se o Resend falhar
-        // (chave ausente, domínio não verificado), quem criou o tenant tem
-        // como mandar o link por outro canal em vez de o responsável ficar
-        // sem NENHUM jeito de entrar.
-        accept_url: acceptUrl,
+        email_dispatched: convite.email_dispatched,
+        expires_at: convite.expires_at,
+        // Sempre devolvido (ver lib/auth/convite-responsavel.ts).
+        accept_url: convite.accept_url,
       },
     },
     { status: 201, requestId },

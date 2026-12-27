@@ -11,6 +11,7 @@ import {
   type BloqueioDoDia,
   type Faixa,
 } from "@/lib/agenda/grade";
+import { resumoDoCompromisso } from "@/lib/agenda/servicos-combinados";
 import { RÓTULO_DO_STATUS, type HorarioDeFuncionamento, type Sala } from "@/lib/agenda/tipos";
 import { nomeDoProvedor } from "@/lib/agenda-externa/provedor";
 import { cn } from "@/lib/utils";
@@ -243,7 +244,7 @@ export function GradeDaAgenda({
                           </span>
                         )}
                         <span className="block truncate opacity-90">
-                          {c.calendar_event_types?.name ?? c.title}
+                          {resumoDoCompromisso(c)}
                           {profissional ? ` · ${profissional}` : ""}
                         </span>
                       </button>

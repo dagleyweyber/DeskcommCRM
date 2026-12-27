@@ -5,8 +5,9 @@ import {
   assinarSchema,
   conferirDocumentoSchema,
   cpfMascarado,
-  linkWhatsApp,
   mesmoNumero,
+  numeroCanonicoWhatsApp,
+  numeroParaExibir,
   primeiroNome,
   textoDeConfirmacao,
   textoDoLink,
@@ -37,10 +38,20 @@ describe("textos", () => {
     expect(textoDeConfirmacao("3F9A12BC", "482913")).toBe("Confirmo que estou assinando o contrato 3F9A12BC. Código: 482913");
   });
 
-  it("wa.me só com número válido, texto codificado", () => {
-    expect(linkWhatsApp("+55 (84) 99999-0000", "olá 1")).toBe("https://wa.me/5584999990000?text=ol%C3%A1%201");
-    expect(linkWhatsApp(null, "x")).toBeNull();
-    expect(linkWhatsApp("123", "x")).toBeNull();
+  it("mensagem do link já diz que a confirmação é respondendo NESTA conversa", () => {
+    const t = textoDoLink({ nome: "Kessia Hadassa", clinica: "RevitaFio", resumo: "Capilar", url: "https://crm/assinar/x", expiraEm: "20/12/2026 10:00" });
+    expect(t).toContain("responda com ele AQUI, nesta conversa");
+  });
+
+  it("número do canal gravado sem o nono dígito (QR) → tela mostra com o 9 (caso Mossoró 2026-12-16)", () => {
+    expect(numeroCanonicoWhatsApp("558499824155")).toBe("5584999824155");
+    expect(numeroParaExibir("558499824155")).toBe("+55 (84) 99982-4155");
+    // já completo, fixo (começa em 2-5) e estrangeiro ficam como estão
+    expect(numeroCanonicoWhatsApp("5584999824155")).toBe("5584999824155");
+    expect(numeroCanonicoWhatsApp("558432124155")).toBe("558432124155");
+    expect(numeroCanonicoWhatsApp("14155550100")).toBe("14155550100");
+    expect(numeroParaExibir("+5584959266458")).toBe("+55 (84) 95926-6458");
+    expect(numeroParaExibir(null)).toBeNull();
   });
 
   it("CPF mascarado no relatório não expõe os dígitos das pontas", () => {

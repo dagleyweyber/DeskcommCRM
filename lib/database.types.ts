@@ -513,6 +513,7 @@ export type Database = {
           model: string
           name: string
           organization_id: string
+          paused_version_id: string | null
           priority: number
           published_version_id: string | null
           system_prompt: string
@@ -533,6 +534,7 @@ export type Database = {
           model?: string
           name: string
           organization_id: string
+          paused_version_id?: string | null
           priority?: number
           published_version_id?: string | null
           system_prompt: string
@@ -553,6 +555,7 @@ export type Database = {
           model?: string
           name?: string
           organization_id?: string
+          paused_version_id?: string | null
           priority?: number
           published_version_id?: string | null
           system_prompt?: string
@@ -569,6 +572,13 @@ export type Database = {
           {
             foreignKeyName: "ai_agents_published_version_id_fkey"
             columns: ["published_version_id"]
+            isOneToOne: false
+            referencedRelation: "ai_agent_versions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_agents_paused_version_id_fkey"
+            columns: ["paused_version_id"]
             isOneToOne: false
             referencedRelation: "ai_agent_versions"
             referencedColumns: ["id"]

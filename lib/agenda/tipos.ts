@@ -67,6 +67,21 @@ export interface TipoDeCompromisso {
   room_ids?: string[];
 }
 
+/**
+ * Um serviço dentro do agendamento (`calendar_appointment_items`, migration 0256). O de
+ * `position = 0` é o principal e está espelhado em `Compromisso.event_type_id`.
+ */
+export interface ServicoDoCompromisso {
+  id?: string;
+  event_type_id: string | null;
+  position: number;
+  duration_minutes: number;
+  /** Retrato do nome na hora de marcar — o histórico não muda se o serviço for renomeado. */
+  service_name: string;
+  /** Saldo do pacote do cliente a que o serviço pertence, quando houver. */
+  saldo_id: string | null;
+}
+
 export interface Compromisso {
   id: string;
   organization_id: string;
@@ -94,6 +109,8 @@ export interface Compromisso {
   external_provider?: string | null;
   /** Status como o sistema de origem o nomeia ("Em Andamento"…). */
   external_status?: string | null;
+  /** Serviços do agendamento, em ordem. Ausente/vazio (importado): vale o `event_type_id`. */
+  servicos?: ServicoDoCompromisso[];
 }
 
 /** Uma janela semanal de funcionamento — mesmo formato de `attendant_availability.schedule`. */

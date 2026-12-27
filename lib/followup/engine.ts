@@ -13,7 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
 
-import { flowGraphSchema, type FlowGraph, type FlowNode } from "./graph-schema";
+import { flowGraphSchema, type FlowGraph, type FlowNode, type FollowupVariableMapping } from "./graph-schema";
 import {
   ACTION_RECHECK_MS,
   BACKOFF_MS,
@@ -55,7 +55,7 @@ export interface FollowupJobRequest {
   payload: {
     followup_enrollment_id: string;
     node_id: string;
-    purpose: "send_message" | "send_media" | "send_template" | "classify" | "plan_timing";
+    purpose: "send_message" | "send_media" | "send_template" | "send_meta_template" | "send_text" | "classify" | "plan_timing";
     /** action (mode 'ai_message') — Task 5.1: repassado ao turno pra virar o bloco de orientação. */
     prompt_hint?: string;
     /** ai_classify — Task 5.1: classes possíveis + dica opcional pro classificador. */
@@ -72,6 +72,12 @@ export interface FollowupJobRequest {
     caption?: string;
     /** action (mode 'template') — envio determinístico, sem LLM: o texto já está pronto. */
     template_id?: string;
+    /** action (mode 'meta_template') — modelo aprovado da Meta + de onde sai cada variável. */
+    template_name?: string;
+    template_language?: string;
+    variable_mapping?: FollowupVariableMapping;
+    /** action (mode 'custom_text') — texto digitado no nó. */
+    text?: string;
   };
 }
 
@@ -107,6 +113,8 @@ export interface AdminClient {
     idempotency_key: string;
   }): Promise<{ inserted: boolean }>;
   updateEnrollment(id: string, orgId: string, patch: EnrollmentPatch): Promise<void>;
+  /** Último erro do turno desta etapa — só para dizer o motivo real quando o fluxo morre. */
+  loadLastTurnError?(enrollment: EnrollmentRow): Promise<string | null>;
   loadFlowPointerName(orgId: string, pointerId: string): Promise<string | null>;
   insertDeadInboxItem(item: { organization_id: string; title: string; body: string; ref_id: string }): Promise<void>;
 }
@@ -204,6 +212,16 @@ function turnPayloadExtras(node: FlowNode, smartWaits: EsperaAdaptativa[]): Part
   if (node.type === "action" && node.config.mode === "template") {
     return { template_id: node.config.template_id };
   }
+  if (node.type === "action" && node.config.mode === "meta_template") {
+    return {
+      template_name: node.config.template_name,
+      template_language: node.config.template_language,
+      variable_mapping: node.config.variable_mapping,
+    };
+  }
+  if (node.type === "action" && node.config.mode === "custom_text") {
+    return { text: node.config.text };
+  }
   if (node.type === "ai_classify") {
     return { classes: node.config.classes, ...(node.config.hint !== undefined ? { hint: node.config.hint } : {}) };
   }
@@ -221,8 +239,10 @@ async function markDead(
   enrollment: EnrollmentRow,
   reason: string,
   attempts?: number,
+  causa?: string | null,
 ): Promise<void> {
   const sanitized = errorMessage(reason);
+  const causaTecnica = causa ? errorMessage(causa) : null;
 
   // Ordem deliberada: inbox ANTES do status='dead'. Se cair no meio (crash /
   // DB soluço entre as duas escritas), o enrollment continua com status
@@ -235,7 +255,7 @@ async function markDead(
   await db.insertDeadInboxItem({
     organization_id: enrollment.organization_id,
     title: "Um fluxo de follow-up parou de tentar",
-    body: `O fluxo "${flowName}" (enrollment ${enrollment.id}) foi marcado como "dead": ${sanitized}`,
+    body: `O fluxo "${flowName}" (enrollment ${enrollment.id}) foi marcado como "dead": ${sanitized}${causaTecnica ? `. Motivo do envio: ${causaTecnica}` : ""}`,
     ref_id: enrollment.id,
   });
 
@@ -243,7 +263,7 @@ async function markDead(
     ...(attempts !== undefined ? { attempts } : {}),
     status: "dead",
     cancel_reason: sanitized,
-    last_error: sanitized,
+    last_error: causaTecnica ?? sanitized,
     next_eval_at: null,
     claimed_until: null,
     completed_at: clock().toISOString(),
@@ -304,7 +324,9 @@ async function applyResult(
     // Action dead-man: turn never completed after MAX_ACTION_RECHECKS. Reuse the shared
     // markDead path (status='dead' + agent_inbox_items kind 'followup_dead') — same as
     // max_steps/exhausted-backoff — so the operator sees exactly one dead-letter notice.
-    await markDead(db, clock, enrollment, result.reason);
+    // O motivo de verdade está no job do envio; ler é diagnóstico e nunca impede o encerramento.
+    const causa = (await db.loadLastTurnError?.(enrollment).catch(() => null)) ?? null;
+    await markDead(db, clock, enrollment, result.reason, undefined, causa);
     summary.dead++;
     return;
   }
@@ -666,8 +688,30 @@ export function createSupabaseAdminClient(admin: SupabaseClient): AdminClient {
       return { inserted: true };
     },
     async updateEnrollment(id, orgId, patch) {
-      const { error } = await admin.from("followup_enrollments").update(patch).eq("id", id).eq("organization_id", orgId);
+      // Só mexe em quem continua andando: entre o claim e esta escrita a pessoa pode ter
+      // respondido ou pedido para sair, e gravar `active` por cima desfaria o cancelamento.
+      const { error } = await admin
+        .from("followup_enrollments")
+        .update(patch)
+        .eq("id", id)
+        .eq("organization_id", orgId)
+        .in("status", ["active", "waiting_reply"]);
       if (error) throw new Error(error.message);
+    },
+    async loadLastTurnError(enrollment) {
+      const { data, error } = await admin
+        .from("job_queue")
+        .select("last_error")
+        .eq("organization_id", enrollment.organization_id)
+        .eq("contact_id", enrollment.contact_id)
+        .eq("kind", "followup_turn")
+        .eq("payload->>followup_enrollment_id", enrollment.id)
+        .eq("payload->>node_id", enrollment.current_node_id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return data?.last_error ?? null;
     },
     async loadFlowPointerName(orgId, pointerId) {
       const { data, error } = await admin
