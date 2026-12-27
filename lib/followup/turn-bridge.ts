@@ -288,11 +288,12 @@ export function createPgAdminClient(pool: pg.Pool): TurnBridgeAdminClient {
       if (entries.length === 0) return;
       const setSql = entries.map(([k], i) => `${k} = $${i + 3}`).join(", ");
       const values = entries.map(([, v]) => v);
-      await pool.query(`update followup_enrollments set ${setSql} where id = $1 and organization_id = $2`, [
-        id,
-        orgId,
-        ...values,
-      ]);
+      // Mesma guarda do engine: resultado tardio não desfaz um cancelamento.
+      await pool.query(
+        `update followup_enrollments set ${setSql}
+          where id = $1 and organization_id = $2 and status in ('active', 'waiting_reply')`,
+        [id, orgId, ...values],
+      );
     },
     async loadFlowPointerName(orgId, pointerId) {
       const { rows } = await pool.query<{ name: string }>(
