@@ -108,8 +108,11 @@ export interface PacoteDoCliente {
   id: string;
   contact_id: string;
   contato_nome: string;
-  venda_id: string;
+  /** Null quando o pacote veio de outro sistema (origem 'migracao', 0266). */
+  venda_id: string | null;
   contrato_id: string | null;
+  origem: "venda" | "migracao";
+  origem_sistema: "zandu" | "uno" | null;
   nome: string;
   status: StatusPacote;
   situacao: SituacaoPacote;

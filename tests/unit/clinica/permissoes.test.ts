@@ -34,6 +34,7 @@ const ESPERADO: Record<AcaoClinica, Record<"viewer" | "agent" | "manager" | "adm
   "pacote.prorrogar": { viewer: false, agent: false, manager: true, admin: true },
   "pacote.congelar": { viewer: false, agent: false, manager: true, admin: true },
   "pacote.ajustar_saldo": { viewer: false, agent: false, manager: true, admin: true },
+  "migracao.importar": { viewer: false, agent: false, manager: true, admin: true },
   "estoque.ajustar": { viewer: false, agent: false, manager: true, admin: true },
   "estoque.inventario": { viewer: false, agent: false, manager: true, admin: true },
   "estoque.compra": { viewer: false, agent: false, manager: true, admin: true },
