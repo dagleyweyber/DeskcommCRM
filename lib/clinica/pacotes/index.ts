@@ -113,6 +113,8 @@ export interface PacoteDoCliente {
   contrato_id: string | null;
   origem: "venda" | "migracao";
   origem_sistema: "zandu" | "uno" | null;
+  /** PDFs originais do sistema de origem guardados no CRM (só pacote migrado). */
+  originais_migracao: { assinado?: unknown; relatorio?: unknown } | null;
   nome: string;
   status: StatusPacote;
   situacao: SituacaoPacote;

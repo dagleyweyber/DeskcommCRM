@@ -10,7 +10,8 @@ import { randomUUID } from "node:crypto";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { arquivoMigracaoSchema } from "@/lib/clinica/migracao";
-import { MENSAGENS_MIGRACAO, listarLotes, prepararLote } from "@/lib/clinica/migracao/server";
+import { MENSAGENS_MIGRACAO, guardarArquivosDeOrigem, listarLotes, prepararLote } from "@/lib/clinica/migracao/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 import { exigirClinica, falhaDoBanco, lerCorpo } from "../../_gate";
@@ -34,7 +35,12 @@ export async function POST(req: Request): Promise<Response> {
   const corpo = await lerCorpo(arquivoMigracaoSchema, req, requestId);
   if (!corpo.ok) return corpo.response;
 
-  const r = await prepararLote(await createClient(), gate.org.orgId, corpo.data, "arquivo.json");
+  // Os PDFs originais (contrato assinado e relatório) vêm para o bucket do CRM
+  // ANTES de criar o lote: o lote só guarda caminho + hash.
+  const comArquivos = await guardarArquivosDeOrigem(createAdminClient(), gate.org.orgId, corpo.data);
+  if (!comArquivos.ok) return falhaDoBanco(comArquivos.error, requestId, MENSAGENS_MIGRACAO);
+
+  const r = await prepararLote(await createClient(), gate.org.orgId, comArquivos.data);
   if (!r.ok) return falhaDoBanco(r.error, requestId, MENSAGENS_MIGRACAO);
   if (!r.data) return fail("internal_error", "Erro ao preparar a migração.", 500, { requestId });
 

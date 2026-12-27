@@ -43,7 +43,23 @@ const contratoSchema = z.object({
     .nullable()
     .optional(),
   outros_contratos: z.number().int().min(0).max(100).default(0),
+  /**
+   * PDFs originais no sistema de origem (assinado e relatório da assinatura).
+   * O servidor COPIA para o bucket do CRM ao subir o arquivo e grava só
+   * caminho + sha256 em `arquivos`; o link de lá não fica guardado.
+   */
+  arquivos_origem: z
+    .object({ assinado_url: z.url().max(500).optional(), relatorio_url: z.url().max(500).optional() })
+    .optional(),
 });
+
+/** PDF original copiado para o bucket `contratos` (preenchido pelo servidor). */
+export interface ArquivoGuardado {
+  caminho: string;
+  sha256: string;
+  bytes: number;
+}
+export type TipoArquivoOrigem = "assinado" | "relatorio";
 
 const itemSchema = z.object({
   origem_ref: z.string().trim().min(1).max(200),
@@ -101,7 +117,7 @@ export interface ItemMigracao {
   origem_ref: string;
   cliente: ItemArquivoMigracao["cliente"];
   pacote: ItemArquivoMigracao["pacote"];
-  contrato: z.infer<typeof contratoSchema> | null;
+  contrato: (z.infer<typeof contratoSchema> & { arquivos?: Partial<Record<TipoArquivoOrigem, ArquivoGuardado>> }) | null;
   contact_id: string | null;
   contato_nome: string | null;
   contato_telefone: string | null;

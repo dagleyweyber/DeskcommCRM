@@ -81,6 +81,32 @@ export function PacoteDetalheClient({ id, pode }: Props) {
                 >
                   contrato de origem (PDF)
                 </a>
+                {p.originais_migracao?.assinado ? (
+                  <>
+                    {" · "}
+                    <a
+                      href={`/api/v1/clinica/pacotes/${p.id}/contrato-migrado?arquivo=assinado`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2"
+                    >
+                      original assinado
+                    </a>
+                  </>
+                ) : null}
+                {p.originais_migracao?.relatorio ? (
+                  <>
+                    {" · "}
+                    <a
+                      href={`/api/v1/clinica/pacotes/${p.id}/contrato-migrado?arquivo=relatorio`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2"
+                    >
+                      relatório da assinatura
+                    </a>
+                  </>
+                ) : null}
               </>
             ) : (
               <Link href={`/app/clinica/vendas/${p.venda_id}`} className="underline underline-offset-2">

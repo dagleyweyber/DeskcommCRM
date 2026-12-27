@@ -24,6 +24,8 @@ export interface ContratoMigradoPdf {
     assinadoEm: string | null;
     visualizadoEm: string | null;
     chave: string | null;
+    /** sha256 do PDF original assinado guardado no CRM, se houver. */
+    originalSha256: string | null;
   } | null;
 }
 
@@ -66,6 +68,9 @@ function MigradoPdf({ d }: { d: ContratoMigradoPdf }) {
                 : `Contrato NÃO assinado no ${d.sistema}${d.contrato.visualizadoEm ? ` (visualizado em ${d.contrato.visualizadoEm})` : ""}.`
               : `Sem contrato no ${d.sistema}.`}
           </Text>
+          {d.contrato?.originalSha256 ? (
+            <Text style={s.pequeno}>{`PDF original assinado arquivado no CRM (SHA-256 ${d.contrato.originalSha256}).`}</Text>
+          ) : null}
         </View>
 
         <Text style={s.h2}>Saldo que entrou no CRM</Text>

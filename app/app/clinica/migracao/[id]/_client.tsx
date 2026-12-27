@@ -256,6 +256,8 @@ function CartaoItem({
               c.assinatura?.assinado_em ? `assinado em ${dataHora(c.assinatura.assinado_em)}` : "não assinado"
             }`
           : "nenhum"}
+        {c?.arquivos?.assinado ? " · PDF original assinado guardado no CRM" : ""}
+        {c?.arquivos?.relatorio ? " · relatório da assinatura guardado" : ""}
       </div>
 
       {(item.bloqueios.length > 0 || item.avisos.length > 0) && !item.pacote_id && (
