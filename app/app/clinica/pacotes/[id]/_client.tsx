@@ -70,9 +70,49 @@ export function PacoteDetalheClient({ id, pode }: Props) {
               {p.contato_nome}
             </Link>{" "}
             · ativado em {dataHora(p.ativado_em)} ·{" "}
-            <Link href={`/app/clinica/vendas/${p.venda_id}`} className="underline underline-offset-2">
-              venda
-            </Link>
+            {p.origem === "migracao" ? (
+              <>
+                migrado do {p.origem_sistema === "uno" ? "Uno" : "Zandu"} ·{" "}
+                <a
+                  href={`/api/v1/clinica/pacotes/${p.id}/contrato-migrado`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-2"
+                >
+                  contrato de origem (PDF)
+                </a>
+                {p.originais_migracao?.assinado ? (
+                  <>
+                    {" · "}
+                    <a
+                      href={`/api/v1/clinica/pacotes/${p.id}/contrato-migrado?arquivo=assinado`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2"
+                    >
+                      original assinado
+                    </a>
+                  </>
+                ) : null}
+                {p.originais_migracao?.relatorio ? (
+                  <>
+                    {" · "}
+                    <a
+                      href={`/api/v1/clinica/pacotes/${p.id}/contrato-migrado?arquivo=relatorio`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="underline underline-offset-2"
+                    >
+                      relatório da assinatura
+                    </a>
+                  </>
+                ) : null}
+              </>
+            ) : (
+              <Link href={`/app/clinica/vendas/${p.venda_id}`} className="underline underline-offset-2">
+                venda
+              </Link>
+            )}
           </p>
           <p className="text-sm">{textoValidade(p)}</p>
           {p.congelavel && (
@@ -110,8 +150,11 @@ export function PacoteDetalheClient({ id, pode }: Props) {
         <CardContent className="space-y-3">
           <SaldosDoPacote pacote={p} />
           <p className="text-xs text-muted-foreground">
-            Valor por sessão (com o desconto da venda):{" "}
-            {p.saldos.map((s) => `${s.servico_nome} ${formatCentsBRL(s.valor_unitario_cents)}`).join(" · ")}
+            {p.origem === "migracao" && p.saldos.every((s) => s.valor_unitario_cents === 0)
+              ? "Valor por sessão: não informado pelo sistema de origem."
+              : `Valor por sessão (com o desconto da venda): ${p.saldos
+                  .map((s) => `${s.servico_nome} ${formatCentsBRL(s.valor_unitario_cents)}`)
+                  .join(" · ")}`}
           </p>
         </CardContent>
       </Card>

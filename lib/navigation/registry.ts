@@ -247,6 +247,16 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     module: "clinica_pacotes",
   },
   {
+    href: "/app/clinica/migracao",
+    label: "Migração de pacotes",
+    description: "Trazer contratos ativos e saldo de sessões de outro sistema (Zandu, Uno): conferir, gravar e desfazer.",
+    icon: ClockCounterClockwise,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+    minRole: "manager",
+  },
+  {
     href: "/app/clinica/sessoes",
     label: "Sessões a confirmar",
     description: "Sessões contestadas pelo cliente ou sem confirmação há mais de 24 h: confirmar ou estornar.",

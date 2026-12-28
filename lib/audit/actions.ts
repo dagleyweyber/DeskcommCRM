@@ -391,6 +391,13 @@ export type AuditAction =
   | "clinica_pacote.unfrozen"
   | "clinica_pacote.extended"
   | "clinica_pacote.balance_adjusted"
+  // Migração de pacotes de outro sistema (migration 0266): o lote guarda o
+  // arquivo e o estado; o audit guarda quem importou, gravou ou desfez.
+  | "clinica_migracao.prepared"
+  | "clinica_migracao.contact_set"
+  | "clinica_migracao.recorded"
+  | "clinica_migracao.undone"
+  | "clinica_pacote.migrated_contract_downloaded"
   // Sessões (migration 0233). A confirmação pelo WhatsApp é do cliente (sem
   // usuário): fica na própria sessão (evidência) e no livro-razão.
   | "clinica_sessao.registered"

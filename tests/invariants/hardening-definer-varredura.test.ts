@@ -205,6 +205,30 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "grava movimento 'ajuste' e recusa saldo negativo (R-PAC-09). Migration 0232.",
   },
   {
+    fn: "fn_clinica_migracao_preparar(uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/migracao/lotes com a sessão do usuário. Gerente+ com o módulo; cria o lote em " +
+      "conferência (área de preparação), não cria pacote. Migration 0266.",
+  },
+  {
+    fn: "fn_clinica_migracao_definir_contato(uuid,uuid,uuid)",
+    razao:
+      "POST /api/v1/clinica/migracao/itens/[id]/contato com a sessão do usuário. Gerente+; contato da " +
+      "própria org, lote em conferência. Migration 0266.",
+  },
+  {
+    fn: "fn_clinica_migracao_gravar(uuid,uuid)",
+    razao:
+      "POST /api/v1/clinica/migracao/lotes/[id]/gravar com a sessão do usuário. Gerente+; reconfere cada " +
+      "item e grava os pacotes de origem 'migracao' numa transação. Migration 0266.",
+  },
+  {
+    fn: "fn_clinica_migracao_desfazer(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/migracao/lotes/[id]/desfazer com a sessão do usuário. Gerente+, motivo; " +
+      "cancela (não apaga) e recusa pacote já usado. Migration 0266.",
+  },
+  {
     fn: "fn_estoque_entrada(uuid,jsonb)",
     razao:
       "POST /api/v1/clinica/estoque/entradas com a sessão do usuário. Atendente+ com o módulo clinica_estoque " +

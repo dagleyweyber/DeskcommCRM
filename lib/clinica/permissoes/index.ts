@@ -44,6 +44,9 @@ export const ACOES_CLINICA = {
   "pacote.prorrogar": "manager",
   "pacote.congelar": "manager",
   "pacote.ajustar_saldo": "manager",
+  // Migração de pacotes de outro sistema (migration 0266): importar, conferir,
+  // gravar e desfazer o lote. Desfazer exige motivo (o banco também recusa sem).
+  "migracao.importar": "manager",
   "estoque.ajustar": "manager",
   "estoque.inventario": "manager",
   "estoque.compra": "manager",
