@@ -4,7 +4,7 @@
  */
 import { ehIdentificadorTecnico } from "@/lib/contacts/rotulo-do-contato";
 
-/** Os casos que recebem mensagem. Espelha os CHECK de `resgate_*.caso` (migration 0266). */
+/** Os casos que recebem mensagem. Espelha os CHECK de `resgate_*.caso` (migration 0267). */
 export const CASOS_DO_RESGATE = ["avaliacao", "parou", "nunca"] as const;
 export type CasoDoResgate = (typeof CASOS_DO_RESGATE)[number];
 

@@ -10,7 +10,7 @@ import type { Message } from "@/lib/types/messaging";
 import { pgComoSupabase } from "../pg-como-supabase";
 
 /**
- * Envio do Resgate (migration 0266) contra Postgres real. O envio em si é dublê (`sendMessageFn`): o
+ * Envio do Resgate (migration 0267) contra Postgres real. O envio em si é dublê (`sendMessageFn`): o
  * que se prova é quem recebe, quantos, quando para e que ninguém recebe a mesma mensagem duas vezes.
  */
 if (!process.env.TEST_DB_CONTAINER) {
@@ -111,7 +111,7 @@ afterAll(async () => {
   await pool.end();
 });
 
-describe("0266 — travas", () => {
+describe("0267 — travas", () => {
   it("⭐ sem a chave de envio, sem caso ligado, pausado, sem número de pé ou de madrugada: nada sai", async () => {
     await pessoas(3);
     const envio = envioFalso();
@@ -176,7 +176,7 @@ describe("0266 — travas", () => {
   });
 });
 
-describe("0266 — a sequência", () => {
+describe("0267 — a sequência", () => {
   it("⭐ manda as 3, uma por prazo, e termina; repetir o minuto não manda de novo", async () => {
     await pessoas(2);
     const envio = envioFalso();
@@ -290,7 +290,7 @@ describe("0266 — a sequência", () => {
   });
 });
 
-describe("0266 — quantos cabem", () => {
+describe("0267 — quantos cabem", () => {
   const passouOPrimeiroDia = () =>
     q("update resgate_config set primeiro_envio_em = now() - interval '3 days' where organization_id = $1", [ORG]);
 
@@ -376,7 +376,7 @@ describe("0266 — quantos cabem", () => {
   }, 60_000);
 });
 
-describe("0266 — o que a clínica configura", () => {
+describe("0267 — o que a clínica configura", () => {
   it("quem está em atendimento humano só entra com a opção ligada e parado há 7 dias", async () => {
     const [recente] = await pessoas(1, { dias: 3 });
     const [antigo] = await pessoas(1, { dias: 9 });

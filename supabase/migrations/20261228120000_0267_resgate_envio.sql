@@ -1,5 +1,5 @@
 -- ============================================================================
--- 0266 — Resgate: mensagens, volume e envio (nasce DESLIGADO)
+-- 0267 — Resgate: mensagens, volume e envio (nasce DESLIGADO)
 --
 -- ## Por quê
 --

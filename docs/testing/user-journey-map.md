@@ -557,7 +557,7 @@ uma sessão de WhatsApp pareada de verdade (foi um marcador no volume), e o `ins
 completo da época (exige projeto Supabase). Segue valendo a régua de `vps-fresh-onboarding`:
 o CI prova que os scripts fazem o que dizem, não que a máquina de alguém mudou de estado.
 
-## Resgate — mensagens e envio (migration 0266)
+## Resgate — mensagens e envio (migration 0267)
 
 | Caso | O que prova | Cobertura |
 |---|---|---|

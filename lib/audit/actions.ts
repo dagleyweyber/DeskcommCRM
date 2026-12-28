@@ -283,7 +283,7 @@ export type AuditAction =
   | "campaign.resumed"
   | "campaign.paused"
   | "campaign.cancelled"
-  // Resgate (0266). O despachante é service role e não passa por rota autenticada.
+  // Resgate (0267). O despachante é service role e não passa por rota autenticada.
   | "resgate.config_updated"
   | "resgate.messages_updated"
   | "resgate.templates_created"

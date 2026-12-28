@@ -1,4 +1,4 @@
-/** Leitura e gravação do que a clínica configura no Resgate (tabelas `resgate_*`, migration 0266). */
+/** Leitura e gravação do que a clínica configura no Resgate (tabelas `resgate_*`, migration 0267). */
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { z } from "zod";
 

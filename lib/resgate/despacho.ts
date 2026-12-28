@@ -1,7 +1,7 @@
 /**
  * Um tick do envio do Resgate, chamado a cada minuto pelo cron `resgate-dispatch`.
  *
- * Quem decide quem recebe é o BANCO (migration 0266): `fn_resgate_reservar` confere de novo a pessoa,
+ * Quem decide quem recebe é o BANCO (migration 0267): `fn_resgate_reservar` confere de novo a pessoa,
  * a pausa e a capacidade, e grava a reserva antes do envio. Aqui só se passa pelos freios, se monta
  * o modelo e se registra o desfecho. O envio é o mesmo das campanhas (`sendMessageHandler`).
  */

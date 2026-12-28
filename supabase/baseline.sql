@@ -28927,7 +28927,7 @@ grant  execute on function public.fn_resgate_classificar(uuid) to service_role;
 grant  execute on function public.fn_resgate_resumo(uuid) to service_role;
 grant  execute on function public.fn_resgate_pessoas(uuid, text, int, timestamptz, uuid) to service_role;
 
--- ---- Resgate: mensagens, volume e envio (migration 0266) ----
+-- ---- Resgate: mensagens, volume e envio (migration 0267) ----
 -- Consumo das últimas 24 h por número: sem isto seria varrer a tabela de mensagens.
 create index if not exists idx_messages_modelo_por_canal
   on public.messages (channel_session_id, created_at)
