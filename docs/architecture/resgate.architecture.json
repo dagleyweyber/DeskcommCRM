@@ -254,7 +254,7 @@
       "id": "e15",
       "from": "despacho",
       "to": "pausa",
-      "label": "freio do modelo, cobrança, saídas ou falhas seguidas"
+      "label": "freio do modelo, categoria, cobrança, saídas ou falhas seguidas"
     },
     {
       "id": "e16",

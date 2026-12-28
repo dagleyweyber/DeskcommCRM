@@ -6,12 +6,14 @@ import { VELOCIDADES_DA_CAMPANHA } from "@/lib/campaigns/velocidade";
 
 import {
   CASOS_DO_RESGATE,
+  CATEGORIAS_DO_RESGATE,
   MAX_BOTOES,
   MAX_LETRAS_DO_BOTAO,
   MAX_LETRAS_DO_TEXTO,
   problemaDaMensagem,
   textosIniciais,
   type CasoDoResgate,
+  type CategoriaDoResgate,
 } from "./mensagens";
 import type { CapacidadeDoResgate, ConfigDoResgate, PainelDoResgate } from "./painel";
 
@@ -25,6 +27,7 @@ export const configSchema = z
     volumeManual: z.number().int().min(1).max(1_000_000).nullable(),
     limiteInformado: z.number().int().min(1).max(1_000_000).nullable(),
     custoCentavos: z.number().min(0).max(10_000).nullable(),
+    custoUtilidadeCentavos: z.number().min(0).max(10_000).nullable(),
     incluirHumanoParado: z.boolean(),
     assuntos: z.array(z.string().trim().min(2).max(40)).max(20),
     assuntoPadrao: z.string().trim().min(2).max(40),
@@ -36,20 +39,21 @@ export const mensagensSchema = z.object({
   caso: z.enum(CASOS_DO_RESGATE),
   mensagens: z
     .array(
-      z
-        .object({
-          passo: z.union([z.literal(1), z.literal(2), z.literal(3)]),
-          texto: z.string().trim().max(MAX_LETRAS_DO_TEXTO),
-          botoes: z.array(z.string().trim().max(MAX_LETRAS_DO_BOTAO)).max(MAX_BOTOES),
-          esperaDias: z.number().int().min(1).max(60),
-        })
-        .superRefine((m, ctx) => {
-          const problema = problemaDaMensagem(m);
-          if (problema) ctx.addIssue({ code: "custom", message: `Mensagem ${m.passo}: ${problema}` });
-        }),
+      z.object({
+        passo: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+        texto: z.string().trim().max(MAX_LETRAS_DO_TEXTO),
+        botoes: z.array(z.string().trim().max(MAX_LETRAS_DO_BOTAO)).max(MAX_BOTOES),
+        categoria: z.enum(CATEGORIAS_DO_RESGATE),
+        esperaDias: z.number().int().min(1).max(60),
+      }),
     )
     .length(3)
     .refine((ms) => new Set(ms.map((m) => m.passo)).size === 3, "São 3 mensagens, uma de cada passo."),
+}).superRefine(({ caso, mensagens }, ctx) => {
+  for (const m of mensagens) {
+    const problema = problemaDaMensagem(caso, m);
+    if (problema) ctx.addIssue({ code: "custom", message: `Mensagem ${m.passo}: ${problema}` });
+  }
 });
 
 export const casoSchema = z.object({ caso: z.enum(CASOS_DO_RESGATE) });
@@ -75,6 +79,7 @@ interface LinhaDeConfig {
   volume_manual: number | null;
   limite_informado: number | null;
   custo_mensagem_centavos: number | string | null;
+  custo_utilidade_centavos: number | string | null;
   humano_parado_dias: number | null;
   assuntos: string[];
   assunto_padrao: string;
@@ -88,6 +93,7 @@ interface LinhaDeMensagem {
   passo: 1 | 2 | 3;
   texto: string;
   botoes: string[];
+  categoria: CategoriaDoResgate;
   espera_dias: number;
   template_name: string | null;
   template_language: string;
@@ -119,7 +125,7 @@ export async function lerPainel(
       admin
         .from("resgate_config")
         .select(
-          "channel_session_id, velocidade, volume_manual, limite_informado, custo_mensagem_centavos, humano_parado_dias, assuntos, assunto_padrao, pausado_em, pausa_motivo, pausa_detalhe",
+          "channel_session_id, velocidade, volume_manual, limite_informado, custo_mensagem_centavos, custo_utilidade_centavos, humano_parado_dias, assuntos, assunto_padrao, pausado_em, pausa_motivo, pausa_detalhe",
         )
         .eq("organization_id", org)
         .maybeSingle(),
@@ -153,10 +159,10 @@ export async function lerPainel(
   const nomes = mensagens.map((m) => m.template_name).filter((n): n is string => Boolean(n));
   const modelos =
     config?.channel_session_id && nomes.length > 0
-      ? await lido<Array<{ name: string; language: string; status: string; rejected_reason: string | null }>>(
+      ? await lido<Array<{ name: string; language: string; status: string; category: string | null; rejected_reason: string | null }>>(
           admin
             .from("meta_templates")
-            .select("name, language, status, rejected_reason")
+            .select("name, language, status, category, rejected_reason")
             .eq("organization_id", org)
             .eq("channel_session_id", config.channel_session_id)
             .in("name", nomes),
@@ -177,9 +183,15 @@ export async function lerPainel(
               passo: m.passo,
               texto: m.texto,
               botoes: m.botoes,
+              categoria: m.categoria,
               esperaDias: m.espera_dias,
               modelo: m.template_name
-                ? { nome: m.template_name, situacao: modelo?.status ?? "PENDING", motivo: modelo?.rejected_reason ?? null }
+                ? {
+                    nome: m.template_name,
+                    situacao: modelo?.status ?? "PENDING",
+                    motivo: modelo?.rejected_reason ?? null,
+                    categoria: modelo?.category ?? null,
+                  }
                 : null,
             };
           })
@@ -204,6 +216,7 @@ export async function lerPainel(
       volumeManual: config?.volume_manual ?? null,
       limiteInformado: config?.limite_informado ?? null,
       custoCentavos: config?.custo_mensagem_centavos == null ? null : Number(config.custo_mensagem_centavos),
+      custoUtilidadeCentavos: config?.custo_utilidade_centavos == null ? null : Number(config.custo_utilidade_centavos),
       incluirHumanoParado: config?.humano_parado_dias != null,
       assuntos: config?.assuntos ?? [],
       assuntoPadrao: config?.assunto_padrao ?? "seu atendimento",
@@ -221,7 +234,7 @@ export function lerMensagens(admin: SupabaseClient, org: string): Promise<LinhaD
   return lido(
     admin
       .from("resgate_mensagens")
-      .select("caso, passo, texto, botoes, espera_dias, template_name, template_language")
+      .select("caso, passo, texto, botoes, categoria, espera_dias, template_name, template_language")
       .eq("organization_id", org),
   );
 }
@@ -267,12 +280,33 @@ export async function salvarConfig(
   if (mudanca.volumeManual !== undefined) linha.volume_manual = mudanca.volumeManual;
   if (mudanca.limiteInformado !== undefined) linha.limite_informado = mudanca.limiteInformado;
   if (mudanca.custoCentavos !== undefined) linha.custo_mensagem_centavos = mudanca.custoCentavos;
+  if (mudanca.custoUtilidadeCentavos !== undefined) linha.custo_utilidade_centavos = mudanca.custoUtilidadeCentavos;
   if (mudanca.incluirHumanoParado !== undefined) {
     linha.humano_parado_dias = mudanca.incluirHumanoParado ? DIAS_DE_HUMANO_PARADO : null;
   }
   if (mudanca.assuntos !== undefined) linha.assuntos = mudanca.assuntos;
   if (mudanca.assuntoPadrao !== undefined) linha.assunto_padrao = mudanca.assuntoPadrao;
   await lido(admin.from("resgate_config").upsert(linha, { onConflict: "organization_id" }));
+}
+
+/** A categoria com que o modelo em uso foi APROVADO; recusado ou em análise não conta. */
+async function categoriaNaMeta(admin: SupabaseClient, org: string, m: LinhaDeMensagem): Promise<string | null> {
+  if (!m.template_name) return null;
+  const config = await lido<{ channel_session_id: string | null } | null>(
+    admin.from("resgate_config").select("channel_session_id").eq("organization_id", org).maybeSingle(),
+  );
+  if (!config?.channel_session_id) return null;
+  const modelo = await lido<{ category: string | null; status: string } | null>(
+    admin
+      .from("meta_templates")
+      .select("category, status")
+      .eq("organization_id", org)
+      .eq("channel_session_id", config.channel_session_id)
+      .eq("name", m.template_name)
+      .eq("language", m.template_language)
+      .maybeSingle(),
+  );
+  return modelo?.status === "APPROVED" ? modelo.category : null;
 }
 
 export async function salvarMensagens(
@@ -286,9 +320,12 @@ export async function salvarMensagens(
   const atuais = (await lerMensagens(admin, org)).filter((m) => m.caso === pedido.caso);
   for (const m of pedido.mensagens) {
     const antes = atuais.find((a) => a.passo === m.passo);
-    // Texto ou botão diferente do que a Meta aprovou: o modelo antigo não serve mais.
-    const mesmoConteudo =
-      antes?.texto === m.texto && JSON.stringify(antes?.botoes ?? null) === JSON.stringify(m.botoes);
+    // Texto ou botão diferente do que a Meta aprovou: o modelo antigo não serve mais. Categoria
+    // diferente também, a menos que seja a que a Meta já deu a ele: aí a clínica está aceitando.
+    const mesmoModelo =
+      antes?.texto === m.texto &&
+      JSON.stringify(antes?.botoes ?? null) === JSON.stringify(m.botoes) &&
+      (antes.categoria === m.categoria || (await categoriaNaMeta(admin, org, antes)) === m.categoria);
     await lido(
       admin.from("resgate_mensagens").upsert(
         {
@@ -297,8 +334,9 @@ export async function salvarMensagens(
           passo: m.passo,
           texto: m.texto,
           botoes: m.botoes,
+          categoria: m.categoria,
           espera_dias: m.esperaDias,
-          template_name: mesmoConteudo ? (antes?.template_name ?? null) : null,
+          template_name: mesmoModelo ? (antes?.template_name ?? null) : null,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "organization_id,caso,passo" },

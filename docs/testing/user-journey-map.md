@@ -564,5 +564,6 @@ o CI prova que os scripts fazem o que dizem, não que a máquina de alguém mudo
 | R1 `[P0]` | Clínica nova: nada é enviado sem as chaves da clínica, os 3 modelos aprovados, o preço informado e o caso ligado | `tests/unit/resgate-tela.test.tsx` + `tests/invariants/resgate-envio.test.ts` |
 | R2 `[P0]` | Pausar segura até a mensagem já agendada; retomar continua do mesmo passo | `tests/invariants/resgate-envio.test.ts` |
 | R3 `[P0]` | Quem respondeu, marcou, comprou, saiu ou foi atendido não recebe a próxima | `tests/invariants/resgate-envio.test.ts` |
+| R5 `[P0]` | A clínica escolhe utilidade ou marketing por mensagem; se a Meta mudar para marketing, nada sai até alguém aceitar | `tests/unit/resgate-tela.test.tsx` + `tests/invariants/resgate-envio.test.ts` |
 | R4 | Fila de 10.000 pessoas para no volume que a Meta libera e ninguém se perde | `tests/invariants/resgate-envio.test.ts` |
 | R5 | Cadastro dos modelos na Meta e envio real, de ponta a ponta | **NÃO COBERTO** — depende de autorização da clínica e de um contato de teste |

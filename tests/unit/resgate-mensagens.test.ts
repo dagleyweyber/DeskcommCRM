@@ -3,10 +3,12 @@ import { describe, expect, it } from "vitest";
 import {
   CASOS_DO_RESGATE,
   componentesDoModelo,
+  dataEHora,
   escolherAssunto,
   nomeParaSaudacao,
   problemaDaMensagem,
   textoPreenchido,
+  textosDeAviso,
   textosIniciais,
   valoresDoModelo,
 } from "@/lib/resgate/mensagens";
@@ -19,7 +21,7 @@ describe("textos do Resgate", () => {
       for (const caso of CASOS_DO_RESGATE) {
         expect(textos[caso].map((m) => m.esperaDias)).toEqual([1, 2, 4]);
         expect(textos[caso][0]!.texto).toContain("Aqui é da Clínica Exemplo");
-        for (const m of textos[caso]) expect(problemaDaMensagem(m), m.texto).toBeNull();
+        for (const m of textos[caso]) expect(problemaDaMensagem(caso, m), m.texto).toBeNull();
       }
     }
   });
@@ -43,9 +45,29 @@ describe("textos do Resgate", () => {
     ["{nome}, tudo certo por aí?", "começar"],
     ["Queria falar com você, {nome}", "terminar"],
     ["Oi, {telefone}, tudo bem com você?", "Use só"],
+    ["Oi, {nome}. Seu horário de {data} passou.", "Use só {nome} e {assunto}"],
     ["Oi, {nome} {assunto} ficou alguma dúvida?", "alguma palavra"],
   ])("recusa %s", (texto, trecho) => {
-    expect(problemaDaMensagem({ texto, botoes: [], esperaDias: 1 })).toContain(trecho);
+    expect(problemaDaMensagem("nunca", { texto, botoes: [], esperaDias: 1 })).toContain(trecho);
+  });
+});
+
+describe("textos em tom de aviso", () => {
+  it("⭐ são válidos, pedem utilidade e só a avaliação fala de data e hora", () => {
+    for (const caso of CASOS_DO_RESGATE) {
+      const textos = textosDeAviso(caso, "Clínica Exemplo");
+      expect(textos).toHaveLength(3);
+      for (const m of textos) {
+        expect(problemaDaMensagem(caso, m), m.texto).toBeNull();
+        expect(m.categoria).toBe("UTILITY");
+        expect(/\{(data|hora)\}/.test(m.texto)).toBe(caso === "avaliacao");
+      }
+    }
+  });
+
+  it("a data sai no fuso da clínica", () => {
+    expect(dataEHora("2026-12-29T01:30:00Z", "America/Sao_Paulo")).toEqual({ data: "28/12", hora: "22:30" });
+    expect(dataEHora("2026-12-29T03:00:00Z", "America/Sao_Paulo")).toEqual({ data: "29/12", hora: "00:00" });
   });
 });
 
@@ -80,7 +102,7 @@ describe("o que falta para ligar", () => {
       salvo: true,
       mensagens: textosIniciais("geral", "X")[c].map((m) => ({
         ...m,
-        modelo: { nome: "m", situacao: "APPROVED", motivo: null },
+        modelo: { nome: "m", situacao: "APPROVED", motivo: null, categoria: "UTILITY" },
       })),
     });
     return {
@@ -94,6 +116,7 @@ describe("o que falta para ligar", () => {
         volumeManual: null,
         limiteInformado: null,
         custoCentavos: 35,
+        custoUtilidadeCentavos: 5,
         incluirHumanoParado: false,
         assuntos: [],
         assuntoPadrao: "x",
@@ -113,13 +136,30 @@ describe("o que falta para ligar", () => {
       return pendenciasDoCaso(p, "nunca");
     };
     expect(sem((p) => void (p.liberado.envio = false))[0]).toContain("não foram liberados");
-    expect(sem((p) => void (p.config.custoCentavos = null))[0]).toContain("preço");
+    expect(sem((p) => void (p.config.custoUtilidadeCentavos = null))[0]).toContain("preço de utilidade");
     expect(sem((p) => void (p.numeros[0]!.qualidade = "RED"))[0]).toContain("vermelha");
     expect(sem((p) => void (p.casos.nunca.mensagens[1]!.modelo!.situacao = "PENDING"))[0]).toContain("aprovadas");
     expect(sem((p) => void (p.config.canalId = null))[0]).toContain("número");
   });
 
-  it("custo máximo: 9 em cada 10 pessoas, 3 mensagens cada", () => {
-    expect(custoMaximo(100, 35)).toEqual({ pessoas: 90, centavos: 9450 });
+  it("custo máximo: 9 em cada 10 pessoas, cada mensagem no preço da categoria dela", () => {
+    const p = painel();
+    p.fila.prontos.nunca = 100;
+    expect(custoMaximo(p, "nunca")).toEqual({ pessoas: 90, centavos: 90 * 15 });
+    p.casos.nunca.mensagens[2]!.categoria = "MARKETING";
+    expect(custoMaximo(p, "nunca")!.centavos).toBe(90 * 45);
+    p.config.custoCentavos = null;
+    expect(custoMaximo(p, "nunca")).toBeNull();
+    expect(pendenciasDoCaso(p, "nunca")).toEqual(["Informe o preço de marketing para ver o custo."]);
+  });
+
+  it("⭐ pedida como utilidade e aprovada como marketing: não liga, e o custo já conta marketing", () => {
+    const p = painel();
+    p.fila.prontos.nunca = 100;
+    p.casos.nunca.mensagens[0]!.modelo!.categoria = "MARKETING";
+    expect(pendenciasDoCaso(p, "nunca")[0]).toContain("aprovou uma mensagem como marketing");
+    expect(custoMaximo(p, "nunca")!.centavos).toBe(90 * 45);
+    p.casos.nunca.mensagens[0]!.categoria = "MARKETING";
+    expect(pendenciasDoCaso(p, "nunca")).toEqual([]);
   });
 });

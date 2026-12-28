@@ -41,7 +41,7 @@ export async function POST(req: Request): Promise<Response> {
         .map((m) => ({
           name: `resgate_${caso}_${m.passo}_${sufixo}`,
           language: m.template_language,
-          category: "MARKETING" as const,
+          category: m.categoria,
           components: componentesDoModelo(m),
           aoCriar: async (nome: string) => {
             const { error } = await admin

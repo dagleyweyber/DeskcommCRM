@@ -1,7 +1,7 @@
 /** O que a tela das mensagens mostra e o que falta para ativar. Sem dependência de servidor. */
 import { TEXTO_DO_MOTIVO, ehMotivoDePausa, type TextoDoMotivo } from "@/lib/campaigns/motivos-de-pausa";
 
-import type { CasoDoResgate, MensagemDoResgate } from "./mensagens";
+import { CATEGORIAS_DO_RESGATE, NOME_DA_CATEGORIA, type CasoDoResgate, type CategoriaDoResgate, type MensagemDoResgate } from "./mensagens";
 
 export interface NumeroDoResgate {
   id: string;
@@ -31,14 +31,17 @@ export interface ConfigDoResgate {
   velocidade: "cuidadosa" | "normal" | "rapida";
   volumeManual: number | null;
   limiteInformado: number | null;
+  /** Preço de uma mensagem de marketing e de uma de utilidade: a Meta cobra diferente. */
   custoCentavos: number | null;
+  custoUtilidadeCentavos: number | null;
   incluirHumanoParado: boolean;
   assuntos: string[];
   assuntoPadrao: string;
 }
 
 export interface MensagemNoPainel extends MensagemDoResgate {
-  modelo: { nome: string; situacao: string; motivo: string | null } | null;
+  /** `categoria` é a que a Meta DECIDIU; `null` enquanto ela não informou. */
+  modelo: { nome: string; situacao: string; motivo: string | null; categoria: string | null } | null;
 }
 
 export interface CasoNoPainel {
@@ -61,7 +64,18 @@ export interface PainelDoResgate {
   casos: Record<CasoDoResgate, CasoNoPainel>;
 }
 
+/** A Meta passou para marketing um modelo pedido como utilidade: custa mais e a clínica não aceitou isso. */
+export function virouMarketing(pedida: CategoriaDoResgate, decidida: string | null | undefined): boolean {
+  return pedida === "UTILITY" && decidida?.toUpperCase() === "MARKETING";
+}
+
 export function textoDaPausa(motivo: string | null): TextoDoMotivo {
+  if (motivo === "categoria_mudou") {
+    return {
+      titulo: "A Meta mudou uma mensagem para marketing",
+      acao: "Retomar aceita o preço de marketing. Para tentar utilidade de novo, desligue o caso, mude o texto e peça outra aprovação.",
+    };
+  }
   if (motivo === "falhas_seguidas") {
     return { titulo: "Envios falhando em sequência", acao: "Confira a conexão do número em Conexões e retome." };
   }
@@ -81,12 +95,30 @@ export function pendenciasDoCaso(p: PainelDoResgate, caso: CasoDoResgate): strin
   else if (c.mensagens.some((m) => m.modelo?.situacao !== "APPROVED")) {
     faltam.push("As 3 mensagens precisam estar aprovadas na Meta.");
   }
-  if (p.config.custoCentavos === null) faltam.push("Informe o preço por mensagem para ver o custo.");
+  if (c.mensagens.some((m) => virouMarketing(m.categoria, m.modelo?.categoria))) {
+    faltam.push("A Meta aprovou uma mensagem como marketing. Aceite a categoria ou mude o texto.");
+  }
+  for (const categoria of CATEGORIAS_DO_RESGATE) {
+    if (precoDa(p.config, categoria) === null && c.mensagens.some((m) => categoriaCobrada(m) === categoria)) {
+      faltam.push(`Informe o preço de ${NOME_DA_CATEGORIA[categoria].toLowerCase()} para ver o custo.`);
+    }
+  }
   return faltam;
 }
 
-/** Custo máximo em centavos: todos os prontos recebendo as 3 mensagens, menos o grupo sem mensagem. */
-export function custoMaximo(prontos: number, custoCentavos: number): { pessoas: number; centavos: number } {
-  const pessoas = Math.ceil(prontos * 0.9);
-  return { pessoas, centavos: Math.round(pessoas * 3 * custoCentavos) };
+const precoDa = (config: ConfigDoResgate, categoria: CategoriaDoResgate): number | null =>
+  categoria === "MARKETING" ? config.custoCentavos : config.custoUtilidadeCentavos;
+
+const categoriaCobrada = (m: MensagemNoPainel): CategoriaDoResgate =>
+  virouMarketing(m.categoria, m.modelo?.categoria) ? "MARKETING" : m.categoria;
+
+/**
+ * Custo máximo em centavos: todos os prontos recebendo as 3 mensagens, menos o grupo sem mensagem.
+ * `null` enquanto falta o preço de alguma categoria usada.
+ */
+export function custoMaximo(p: PainelDoResgate, caso: CasoDoResgate): { pessoas: number; centavos: number } | null {
+  const precos = p.casos[caso].mensagens.map((m) => precoDa(p.config, categoriaCobrada(m)));
+  if (precos.some((c) => c === null)) return null;
+  const pessoas = Math.ceil((p.fila.prontos[caso] ?? 0) * 0.9);
+  return { pessoas, centavos: Math.round(pessoas * precos.reduce<number>((soma, c) => soma + c!, 0)) };
 }

@@ -37,7 +37,7 @@ function painel(muda: (p: PainelDoResgate) => void = () => {}): PainelDoResgate 
   const caso = (c: CasoDoResgate) => ({
     ativo: false,
     salvo: true,
-    mensagens: textos[c].map((m) => ({ ...m, modelo: { nome: "m", situacao: "APPROVED", motivo: null } })),
+    mensagens: textos[c].map((m) => ({ ...m, modelo: { nome: "m", situacao: "APPROVED", motivo: null, categoria: "UTILITY" } })),
   });
   const p: PainelDoResgate = {
     clinica: "Clínica Exemplo",
@@ -49,7 +49,8 @@ function painel(muda: (p: PainelDoResgate) => void = () => {}): PainelDoResgate 
       velocidade: "normal",
       volumeManual: null,
       limiteInformado: null,
-      custoCentavos: 35,
+      custoCentavos: 90,
+      custoUtilidadeCentavos: 35,
       incluirHumanoParado: false,
       assuntos: [],
       assuntoPadrao: "seu cabelo",
@@ -166,6 +167,32 @@ describe("Mensagens e envio", () => {
       caso: "nunca",
       mensagens: [{ passo: 1, texto: "Oi, {nome}! Posso ajudar?" }, { passo: 2 }, { passo: 3 }],
     });
+  });
+
+  it("⭐ escolher a categoria é por mensagem; a resposta da Meta aparece e diz como aceitar", () => {
+    abrir(painel((p) => void (p.casos.nunca.mensagens[1]!.modelo!.categoria = "MARKETING")));
+    const secao = within(screen.getByRole("region", { name: /Nunca respondeu/ }));
+    expect(secao.getAllByText("Aprovada na Meta como utilidade")).toHaveLength(2);
+    expect(secao.getByText("Aprovada na Meta como marketing")).toBeTruthy();
+    expect(secao.getByText(/Você pediu utilidade e a Meta definiu marketing/)).toBeTruthy();
+    fireEvent.change(secao.getAllByLabelText("Pedir à Meta como")[1]!, { target: { value: "MARKETING" } });
+    fireEvent.click(secao.getByRole("button", { name: "Salvar mensagens" }));
+    expect(acoes.mensagens.mock.calls[0]![0].mensagens.map((m: { categoria: string }) => m.categoria)).toEqual([
+      "UTILITY",
+      "MARKETING",
+      "UTILITY",
+    ]);
+  });
+
+  it("textos em tom de aviso entram no rascunho, com o exemplo da data, e só valem depois de salvar", () => {
+    abrir(painel());
+    const secao = within(screen.getByRole("region", { name: /Agendou avaliação/ }));
+    fireEvent.click(secao.getByRole("button", { name: "Usar textos em tom de aviso" }));
+    expect(acoes.mensagens).not.toHaveBeenCalled();
+    expect(secao.getByText(/Sua avaliação marcada para 10\/01, às 14:00, não foi realizada/)).toBeTruthy();
+    expect(secao.queryByRole("button", { name: "Usar textos em tom de aviso" })).toBeNull();
+    fireEvent.click(secao.getByRole("button", { name: "Salvar mensagens" }));
+    expect(acoes.mensagens.mock.calls[0]![0].mensagens[0].texto).toContain("{data}, às {hora}");
   });
 
   it("ligado: dá para pausar e desligar, e o texto fica travado; pausado: dá para retomar", () => {

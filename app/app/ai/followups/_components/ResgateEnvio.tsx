@@ -31,16 +31,22 @@ import { TEXTO_DO_GRUPO } from "@/lib/resgate/grupos";
 import {
   ASSUNTOS_INICIAIS,
   CASOS_DO_RESGATE,
+  CATEGORIAS_DO_RESGATE,
   MAX_BOTOES,
   MAX_LETRAS_DO_BOTAO,
+  NOME_DA_CATEGORIA,
   problemaDaMensagem,
   textoPreenchido,
+  textosDeAviso,
   textosIniciais,
+  valoresDeExemplo,
+  variaveisPorExtenso,
   type CasoDoResgate,
+  type CategoriaDoResgate,
   type ConjuntoDeTextos,
   type MensagemDoResgate,
 } from "@/lib/resgate/mensagens";
-import { custoMaximo, pendenciasDoCaso, textoDaPausa, type PainelDoResgate } from "@/lib/resgate/painel";
+import { custoMaximo, pendenciasDoCaso, textoDaPausa, virouMarketing, type PainelDoResgate } from "@/lib/resgate/painel";
 
 const numero = (n: number) => n.toLocaleString("pt-BR");
 const reais = (centavos: number) => (centavos / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -121,6 +127,8 @@ function centavosDe(texto: string): number | null | undefined {
   return Number.isFinite(n) && n >= 0 ? Math.round(n * 10_000) / 100 : undefined;
 }
 
+const precoEscrito = (centavos: number | null) => (centavos === null ? "" : (centavos / 100).toString().replace(".", ","));
+
 function inteiroDe(texto: string): number | null | undefined {
   if (texto === "") return null;
   const n = Number(texto.replace(/\./g, ""));
@@ -178,7 +186,7 @@ function Configuracao({ painel }: { painel: PainelDoResgate }) {
         </div>
       </div>
       <Volume painel={painel} />
-      <div className="grid gap-4 md:grid-cols-3">
+      <div className="grid gap-4 md:grid-cols-2">
         <Campo
           id="resgate-volume"
           rotulo="Máximo de pessoas em 24 horas"
@@ -190,17 +198,25 @@ function Configuracao({ painel }: { painel: PainelDoResgate }) {
             else gravar({ volumeManual: n });
           }}
         />
-        <Campo
-          id="resgate-preco"
-          rotulo="Preço por mensagem (R$)"
-          valor={config.custoCentavos === null ? "" : (config.custoCentavos / 100).toString().replace(".", ",")}
-          ajuda="Veja o preço de marketing na sua conta da Meta."
-          aoGravar={(v) => {
-            const n = centavosDe(v);
-            if (n === undefined) setErro("Escreva o preço assim: 0,35.");
-            else gravar({ custoCentavos: n });
-          }}
-        />
+        {(
+          [
+            ["custoUtilidadeCentavos", "Preço de utilidade (R$)"],
+            ["custoCentavos", "Preço de marketing (R$)"],
+          ] as const
+        ).map(([campo, rotulo]) => (
+          <Campo
+            key={campo}
+            id={`resgate-${campo}`}
+            rotulo={rotulo}
+            valor={precoEscrito(config[campo])}
+            ajuda="Preço por mensagem na sua conta da Meta."
+            aoGravar={(v) => {
+              const n = centavosDe(v);
+              if (n === undefined) setErro("Escreva o preço assim: 0,35.");
+              else gravar({ [campo]: n });
+            }}
+          />
+        ))}
         {painel.capacidade && painel.capacidade.origem_do_limite !== "meta" && (
           <Campo
             id="resgate-limite"
@@ -255,13 +271,19 @@ function Mensagem({
   aoMudar: (m: MensagemDoResgate) => void;
 }) {
   const id = `resgate-${caso}-${m.passo}`;
-  const problema = problemaDaMensagem(m);
+  const problema = problemaDaMensagem(caso, m);
+  const decidida = modelo?.categoria?.toUpperCase() ?? "";
   return (
     <div className="flex flex-col gap-2 border-t border-border pt-3">
       <div className="flex flex-wrap items-center gap-2">
         <Label htmlFor={id}>Mensagem {m.passo}</Label>
         {modelo && (
-          <Badge variant="outline">{SITUACAO[modelo.situacao] ?? modelo.situacao}</Badge>
+          <Badge variant="outline">
+            {SITUACAO[modelo.situacao] ?? modelo.situacao}
+            {modelo.situacao === "APPROVED" &&
+              decidida in NOME_DA_CATEGORIA &&
+              ` como ${NOME_DA_CATEGORIA[decidida as CategoriaDoResgate].toLowerCase()}`}
+          </Badge>
         )}
         <span className="ml-auto flex items-center gap-2 text-sm">
           <Input
@@ -276,6 +298,24 @@ function Mensagem({
           />
           {m.esperaDias === 1 ? "dia" : "dias"} {m.passo === 1 ? "depois de parar" : "depois da anterior"}
         </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Label htmlFor={`${id}-categoria`} className="font-normal">
+          Pedir à Meta como
+        </Label>
+        <select
+          id={`${id}-categoria`}
+          className="h-9 min-w-0 rounded-md border border-input bg-background px-3 text-sm"
+          value={m.categoria}
+          disabled={travada}
+          onChange={(e) => aoMudar({ ...m, categoria: e.target.value as CategoriaDoResgate })}
+        >
+          {CATEGORIAS_DO_RESGATE.map((c) => (
+            <option key={c} value={c}>
+              {NOME_DA_CATEGORIA[c]}
+            </option>
+          ))}
+        </select>
       </div>
       <Textarea
         id={id}
@@ -302,7 +342,13 @@ function Mensagem({
         ))}
       </div>
       {modelo?.motivo && modelo.situacao === "REJECTED" && (
-        <p className="text-sm text-error">Motivo da recusa: {modelo.motivo}. Mude o texto, salve e peça aprovação de novo.</p>
+        <p className="text-sm text-error">Motivo da recusa: {modelo.motivo}. Mude o texto ou a categoria, salve e peça aprovação de novo.</p>
+      )}
+      {modelo && virouMarketing(m.categoria, modelo.categoria) && (
+        <p className="text-sm text-error">
+          Você pediu utilidade e a Meta definiu marketing. Para aceitar, troque a categoria para Marketing e salve. Para
+          tentar de novo, mude o texto, salve e peça outra aprovação.
+        </p>
       )}
       {problema ? (
         <p role="alert" className="text-sm text-error">
@@ -310,7 +356,7 @@ function Mensagem({
         </p>
       ) : (
         <p className="text-xs text-text-muted">
-          Exemplo: {textoPreenchido(m.texto, { nome: "Maria", assunto })}
+          Exemplo: {textoPreenchido(m.texto, valoresDeExemplo(assunto))}
         </p>
       )}
     </div>
@@ -318,7 +364,7 @@ function Mensagem({
 }
 
 const soTexto = (ms: readonly MensagemDoResgate[]): MensagemDoResgate[] =>
-  ms.map(({ passo, texto, botoes, esperaDias }) => ({ passo, texto, botoes, esperaDias }));
+  ms.map(({ passo, texto, botoes, categoria, esperaDias }) => ({ passo, texto, botoes, categoria, esperaDias }));
 
 function Caso({ painel, caso }: { painel: PainelDoResgate; caso: CasoDoResgate }) {
   const atual = painel.casos[caso];
@@ -329,12 +375,14 @@ function Caso({ painel, caso }: { painel: PainelDoResgate; caso: CasoDoResgate }
   const mudar = useMudarCaso();
 
   const mudou = JSON.stringify(mensagens) !== JSON.stringify(soTexto(atual.mensagens));
-  const temProblema = mensagens.some((m) => problemaDaMensagem(m) !== null);
+  const temProblema = mensagens.some((m) => problemaDaMensagem(caso, m) !== null);
+  const aviso = textosDeAviso(caso, painel.clinica);
+  const jaEmAviso = aviso.every((a, i) => a.texto === mensagens[i]?.texto);
   const pendencias = pendenciasDoCaso(painel, caso);
   const faltaModelo = atual.mensagens.some((m) => !m.modelo);
   const prontos = painel.fila.prontos[caso] ?? 0;
   const andando = painel.fila.andando[caso] ?? 0;
-  const custo = painel.config.custoCentavos === null ? null : custoMaximo(prontos, painel.config.custoCentavos);
+  const custo = custoMaximo(painel, caso);
   const ocupado = salvar.isPending || criar.isPending || mudar.isPending;
   const titulo = TEXTO_DO_GRUPO[caso].titulo;
 
@@ -366,8 +414,27 @@ function Caso({ painel, caso }: { painel: PainelDoResgate; caso: CasoDoResgate }
         />
       ))}
       <p className="text-xs text-text-muted">
-        Use {"{nome}"} e {"{assunto}"}. Mudar o texto ou os botões exige nova aprovação da Meta.
+        Use {variaveisPorExtenso(caso)}. Mudar o texto, os botões ou a categoria exige nova aprovação da Meta.
       </p>
+      <p className="text-xs text-text-muted">
+        A categoria é um pedido: quem decide é a Meta. Se ela mudar de utilidade para marketing, nada é enviado até você
+        aceitar.
+      </p>
+      {!atual.ativo && !jaEmAviso && (
+        <div className="flex flex-col items-start gap-1">
+          <Button
+            variant="outline"
+            disabled={ocupado}
+            onClick={() => setMensagens(aviso.map((a, i) => ({ ...a, esperaDias: mensagens[i]?.esperaDias ?? a.esperaDias })))}
+          >
+            Usar textos em tom de aviso
+          </Button>
+          <p className="text-xs text-text-muted">
+            São textos sem convite nem argumento de venda, com mais chance de passar como utilidade. Você revisa antes de
+            salvar.
+          </p>
+        </div>
+      )}
       {!atual.ativo && pendencias.length > 0 && (
         <div className="text-sm">
           <p className="font-medium">Falta para ligar:</p>

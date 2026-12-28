@@ -233,6 +233,7 @@ const PARES: Array<{
   { tabela: "resgate_config", coluna: "velocidade", arquivo: "lib/campaigns/velocidade.ts", simbolo: "VELOCIDADES_DA_CAMPANHA" },
   { tabela: "resgate_casos", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
   { tabela: "resgate_mensagens", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
+  { tabela: "resgate_mensagens", coluna: "categoria", arquivo: "lib/resgate/mensagens.ts", simbolo: "CATEGORIAS_DO_RESGATE" },
   { tabela: "resgate_entradas", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
   { tabela: "resgate_entradas", coluna: "motivo_fim", arquivo: "lib/resgate/mensagens.ts", simbolo: "MOTIVOS_DO_FIM" },
   {

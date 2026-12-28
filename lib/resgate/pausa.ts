@@ -7,9 +7,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { MOTIVOS_DISPENSAVEIS, ehMotivoDePausa, type MotivoDePausa } from "@/lib/campaigns/motivos-de-pausa";
 import { registrarAviso } from "@/lib/channels/aviso-de-canal";
 
-import { textoDaPausa } from "./painel";
+import type { CategoriaDoResgate } from "./mensagens";
+import { textoDaPausa, virouMarketing } from "./painel";
 
-export type MotivoDaPausaDoResgate = MotivoDePausa | "falhas_seguidas";
+export type MotivoDaPausaDoResgate = MotivoDePausa | "falhas_seguidas" | "categoria_mudou";
 
 export interface FreioDoResgate {
   motivo: MotivoDaPausaDoResgate;
@@ -47,14 +48,51 @@ export async function pausarResgate(
   return true;
 }
 
+/** Retomar depois de a Meta mudar a categoria é aceitar a dela: sem isto pausaria de novo no minuto seguinte. */
+async function aceitarCategorias(admin: SupabaseClient, org: string, canalId: string | null): Promise<void> {
+  if (!canalId) return;
+  const [mensagens, modelos] = await Promise.all([
+    admin
+      .from("resgate_mensagens")
+      .select("caso, passo, categoria, template_name, template_language")
+      .eq("organization_id", org),
+    admin.from("meta_templates").select("name, language, category").eq("organization_id", org).eq("channel_session_id", canalId),
+  ]);
+  const falha = mensagens.error ?? modelos.error;
+  if (falha) throw new Error(falha.message);
+  const daMeta = (modelos.data ?? []) as Array<{ name: string; language: string; category: string | null }>;
+  for (const m of (mensagens.data ?? []) as Array<{
+    caso: string;
+    passo: number;
+    categoria: CategoriaDoResgate;
+    template_name: string | null;
+    template_language: string;
+  }>) {
+    const modelo = daMeta.find((t) => t.name === m.template_name && t.language === m.template_language);
+    if (!virouMarketing(m.categoria, modelo?.category)) continue;
+    const { error } = await admin
+      .from("resgate_mensagens")
+      .update({ categoria: "MARKETING" })
+      .eq("organization_id", org)
+      .eq("caso", m.caso)
+      .eq("passo", m.passo);
+    if (error) throw new Error(error.message);
+  }
+}
+
 export async function retomarResgate(admin: SupabaseClient, organizationId: string): Promise<string | null> {
   const { data } = await admin
     .from("resgate_config")
-    .select("pausa_motivo, freios_dispensados")
+    .select("channel_session_id, pausa_motivo, freios_dispensados")
     .eq("organization_id", organizationId)
     .maybeSingle();
-  const atual = data as { pausa_motivo: string | null; freios_dispensados: string[] | null } | null;
+  const atual = data as {
+    channel_session_id: string | null;
+    pausa_motivo: string | null;
+    freios_dispensados: string[] | null;
+  } | null;
   const motivo = atual?.pausa_motivo ?? null;
+  if (motivo === "categoria_mudou") await aceitarCategorias(admin, organizationId, atual?.channel_session_id ?? null);
   const dispensados = new Set(atual?.freios_dispensados ?? []);
   if (ehMotivoDePausa(motivo) && MOTIVOS_DISPENSAVEIS.includes(motivo)) dispensados.add(motivo);
   const { error } = await admin

@@ -3,7 +3,7 @@ import pg from "pg";
 
 import { lerPainel, mudarCaso, salvarConfig, salvarMensagens } from "@/lib/resgate/configuracao";
 import { dispatchResgateTick } from "@/lib/resgate/despacho";
-import { textosIniciais, type CasoDoResgate } from "@/lib/resgate/mensagens";
+import { textosDeAviso, textosIniciais, type CasoDoResgate } from "@/lib/resgate/mensagens";
 import { pausarResgate, pausarResgatePorAviso, retomarResgate } from "@/lib/resgate/pausa";
 import type { Message } from "@/lib/types/messaging";
 
@@ -91,15 +91,15 @@ beforeEach(async () => {
     );
   }
   await chaves(ORG, { habilitado: true, envio: true });
-  await salvarConfig(admin, ORG, { canalId: CANAL, custoCentavos: 35, velocidade: "rapida" });
+  await salvarConfig(admin, ORG, { canalId: CANAL, custoCentavos: 35, custoUtilidadeCentavos: 5, velocidade: "rapida" });
   await q("update resgate_config set sem_mensagem_pct = 0 where organization_id = $1", [ORG]);
   for (const [caso, mensagens] of Object.entries(textosIniciais("geral", "Clínica Exemplo"))) {
     await salvarMensagens(admin, ORG, { caso: caso as CasoDoResgate, mensagens });
   }
   await q("update resgate_mensagens set template_name = 'resgate_' || caso || '_' || passo where organization_id = $1", [ORG]);
   await q(
-    `insert into meta_templates (organization_id, waba_id, channel_session_id, name, language, status, components, contract_hash)
-     select $1, 'waba-a', $2, template_name, 'pt_BR', 'APPROVED', '[]'::jsonb, 'h' from resgate_mensagens where organization_id = $1`,
+    `insert into meta_templates (organization_id, waba_id, channel_session_id, name, language, status, category, components, contract_hash)
+     select $1, 'waba-a', $2, template_name, 'pt_BR', 'APPROVED', 'UTILITY', '[]'::jsonb, 'h' from resgate_mensagens where organization_id = $1`,
     [ORG, CANAL],
   );
   await mudarCaso(admin, ORG, USUARIO, "nunca", true);
@@ -374,6 +374,71 @@ describe("0267 — quantos cabem", () => {
     ).toBe(0);
     expect(await valor("select count(*)::int from fn_resgate_elegiveis($1)", [ORG])).toBe(10_000 - 8000 - sem);
   }, 60_000);
+});
+
+describe("0268 — categoria e horário da avaliação", () => {
+  const categorias = (caso: string) =>
+    q("select categoria, template_name is not null as tem_modelo from resgate_mensagens where organization_id = $1 and caso = $2 order by passo", [ORG, caso]);
+
+  it("⭐ a Meta passou para marketing: pausa antes de enviar; retomar aceita e segue", async () => {
+    await pessoas(1);
+    await q("update meta_templates set category = 'MARKETING' where name = 'resgate_nunca_2' and organization_id = $1", [ORG]);
+    const envio = envioFalso();
+    await tick(envio);
+    expect(envio).not.toHaveBeenCalled();
+    expect(await valor("select pausa_motivo from resgate_config where organization_id = $1", [ORG])).toBe("categoria_mudou");
+    await retomarResgate(admin, ORG);
+    expect((await categorias("nunca")).map((l) => l.categoria)).toEqual(["UTILITY", "MARKETING", "UTILITY"]);
+    await tick(envio);
+    expect(envio).toHaveBeenCalledTimes(1);
+  });
+
+  it("trocar a categoria pede aprovação de novo, menos quando é a que a Meta já deu", async () => {
+    await q("update meta_templates set category = 'MARKETING' where name = 'resgate_parou_1' and organization_id = $1", [ORG]);
+    const parou = textosIniciais("geral", "Clínica Exemplo").parou;
+    await salvarMensagens(admin, ORG, {
+      caso: "parou",
+      mensagens: parou.map((m) => (m.passo === 3 ? m : { ...m, categoria: "MARKETING" })),
+    });
+    expect(await categorias("parou")).toEqual([
+      { categoria: "MARKETING", tem_modelo: true },
+      { categoria: "MARKETING", tem_modelo: false },
+      { categoria: "UTILITY", tem_modelo: true },
+    ]);
+  });
+
+  it("⭐ texto com {data}: vai com o horário da agenda, e quem não tem horário não recebe", async () => {
+    const [faltou, soFunil] = await pessoas(2);
+    await q(
+      `insert into calendar_appointments (organization_id, contact_id, title, status, starts_at, ends_at)
+       values ($1, $2, 'Avaliação', 'no_show', '2026-01-10T17:00:00Z', '2026-01-10T18:00:00Z')`,
+      [ORG, faltou],
+    );
+    const [funil] = await q<{ id: string }>(
+      "insert into crm_pipelines (organization_id, name, slug) values ($1, 'Funil', 'funil') returning id", [ORG]);
+    const [etapa] = await q<{ id: string }>(
+      "insert into crm_stages (organization_id, pipeline_id, name, slug, position) values ($1, $2, 'Avaliação não compareceu', 'avaliacao_nao_compareceu', 1) returning id",
+      [ORG, funil!.id]);
+    await q(
+      "insert into crm_leads (organization_id, pipeline_id, stage_id, contact_id, title, status) values ($1, $2, $3, $4, 'L', 'open')",
+      [ORG, funil!.id, etapa!.id, soFunil]);
+    const naFila = async () =>
+      (await q<{ contact_id: string }>("select contact_id from fn_resgate_elegiveis($1) where caso = 'avaliacao'", [ORG]))
+        .map((l) => l.contact_id).sort();
+    expect(await naFila()).toEqual([faltou, soFunil].sort());
+
+    await salvarMensagens(admin, ORG, { caso: "avaliacao", mensagens: textosDeAviso("avaliacao", "Clínica Exemplo") });
+    await q("update resgate_mensagens set template_name = 'resgate_avaliacao_' || passo where organization_id = $1 and caso = 'avaliacao'", [ORG]);
+    expect(await naFila()).toEqual([faltou]);
+    await mudarCaso(admin, ORG, USUARIO, "avaliacao", true);
+    const envio = envioFalso();
+    await tick(envio);
+    expect(envio).toHaveBeenCalledTimes(1);
+    expect(envio.mock.calls[0]![2]).toMatchObject({
+      template_values: { "1": "Pessoa", "2": "10/01", "3": "14:00" },
+      body: "Olá, Pessoa. Aqui é da Clínica Exemplo. Sua avaliação marcada para 10/01, às 14:00, não foi realizada. Deseja remarcar ou cancelar?",
+    });
+  });
 });
 
 describe("0267 — o que a clínica configura", () => {

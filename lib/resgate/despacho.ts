@@ -21,7 +21,16 @@ import { FALHAS_SEGUIDAS_PARA_FREAR, ritmoDe } from "@/lib/campaigns/velocidade"
 import { logger } from "@/lib/logger";
 import { motivoDaFalha } from "@/lib/messaging/motivo-da-falha";
 
-import { escolherAssunto, nomeParaSaudacao, textoPreenchido, valoresDoModelo, variaveisDoTexto } from "./mensagens";
+import {
+  dataEHora,
+  escolherAssunto,
+  nomeParaSaudacao,
+  textoPreenchido,
+  valoresDoModelo,
+  variaveisDoTexto,
+  type CategoriaDoResgate,
+} from "./mensagens";
+import { virouMarketing } from "./painel";
 import { pausarResgate, type FreioDoResgate } from "./pausa";
 
 /** Margem sob os 25 s do cron. */
@@ -68,6 +77,7 @@ interface MensagemPronta {
   caso: string;
   passo: number;
   texto: string;
+  categoria: CategoriaDoResgate;
   template_name: string | null;
   template_language: string;
 }
@@ -94,7 +104,7 @@ async function freioDaRodada(
       .maybeSingle(),
     admin
       .from("meta_templates")
-      .select("name, language, status, quality_score")
+      .select("name, language, status, category, quality_score")
       .eq("organization_id", org)
       .eq("channel_session_id", config.channel_session_id)
       .in("name", mensagens.map((m) => m.template_name ?? "")),
@@ -103,10 +113,16 @@ async function freioDaRodada(
   const qualidadeDoNumero = (canal as { meta_quality_rating: string | null } | null)?.meta_quality_rating ?? null;
 
   for (const m of mensagens) {
-    const modelo = ((modelos ?? []) as Array<{ name: string; language: string; status: string; quality_score: string | null }>)
+    const modelo = ((modelos ?? []) as Array<{ name: string; language: string; status: string; category: string | null; quality_score: string | null }>)
       .find((t) => t.name === m.template_name && t.language === m.template_language);
     if (!modelo) {
       return { motivo: "modelo_desativado", detalhe: `A mensagem ${m.passo} ficou sem modelo aprovado na Meta.` };
+    }
+    if (virouMarketing(m.categoria, modelo.category)) {
+      return {
+        motivo: "categoria_mudou",
+        detalhe: `A mensagem ${m.passo} foi pedida como utilidade e a Meta passou para marketing.`,
+      };
     }
     const freio = freioDoEstado(
       {
@@ -166,6 +182,18 @@ async function assuntoDaPessoa(
   );
 }
 
+/** `{data}` e `{hora}`: o horário da avaliação, que o banco guardou como referência da entrada. */
+async function horarioDaPessoa(admin: SupabaseClient, org: string, entradaId: string): Promise<Record<string, string>> {
+  const [entrada, empresa] = await Promise.all([
+    admin.from("resgate_entradas").select("referencia").eq("organization_id", org).eq("id", entradaId).maybeSingle(),
+    admin.from("organizations").select("timezone").eq("id", org).maybeSingle(),
+  ]);
+  const erro = entrada.error ?? empresa.error;
+  if (erro) throw new Error(erro.message);
+  const { referencia } = entrada.data as { referencia: string };
+  return dataEHora(referencia, (empresa.data as { timezone: string | null }).timezone ?? "America/Sao_Paulo");
+}
+
 async function processarClinica(
   admin: SupabaseClient,
   org: string,
@@ -188,7 +216,7 @@ async function processarClinica(
     admin.from("resgate_casos").select("caso").eq("organization_id", org).eq("ativo", true),
     admin
       .from("resgate_mensagens")
-      .select("caso, passo, texto, template_name, template_language")
+      .select("caso, passo, texto, categoria, template_name, template_language")
       .eq("organization_id", org),
   ]);
   const config = lida as ConfigDoEnvio | null;
@@ -226,7 +254,11 @@ async function processarClinica(
     let messageId: string | null = null;
     try {
       const valores: Record<string, string> = { nome: nomeParaSaudacao(r) };
-      if (variaveisDoTexto(m.texto).includes("assunto")) {
+      const usadas = variaveisDoTexto(m.texto);
+      if (usadas.includes("data") || usadas.includes("hora")) {
+        Object.assign(valores, await horarioDaPessoa(admin, org, r.entrada_id));
+      }
+      if (usadas.includes("assunto")) {
         valores.assunto = await assuntoDaPessoa(admin, org, config!, r.contact_id);
       }
       const conversationId = await deps.ensureConversationFn(admin, org, r.contact_id, config!.channel_session_id);

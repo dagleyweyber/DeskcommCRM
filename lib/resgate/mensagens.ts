@@ -23,6 +23,15 @@ export const MOTIVOS_DO_FIM = [
   "contato_unido",
 ] as const;
 
+/** As categorias que servem ao Resgate; "autenticação" é só para código de acesso. Espelha o CHECK (0268). */
+export const CATEGORIAS_DO_RESGATE = ["UTILITY", "MARKETING"] as const;
+export type CategoriaDoResgate = (typeof CATEGORIAS_DO_RESGATE)[number];
+
+export const NOME_DA_CATEGORIA: Record<CategoriaDoResgate, string> = {
+  UTILITY: "Utilidade",
+  MARKETING: "Marketing",
+};
+
 export const MAX_BOTOES = 3;
 export const MAX_LETRAS_DO_BOTAO = 25;
 export const MAX_LETRAS_DO_TEXTO = 1024;
@@ -31,6 +40,8 @@ export interface MensagemDoResgate {
   passo: 1 | 2 | 3;
   texto: string;
   botoes: string[];
+  /** A categoria PEDIDA à Meta. Quem decide é ela: ver `MensagemNoPainel.modelo.categoria`. */
+  categoria: CategoriaDoResgate;
   /** Passo 1: dias depois de a pessoa parar. Passos 2 e 3: dias depois da mensagem anterior. */
   esperaDias: number;
 }
@@ -149,34 +160,105 @@ export const ASSUNTOS_INICIAIS: Record<ConjuntoDeTextos, { assuntos: string[]; a
   geral: { assuntos: [], assuntoPadrao: "seu atendimento" },
 };
 
+/**
+ * Os mesmos três casos em tom de aviso, sem convite nem argumento de venda: é o que a Meta pede para
+ * aceitar um modelo como utilidade. Vale para qualquer clínica.
+ */
+const TEXTOS_DE_AVISO: Textos = {
+  avaliacao: [
+    {
+      texto: "Olá, {nome}. Aqui é da {clinica}. Sua avaliação marcada para {data}, às {hora}, não foi realizada. Deseja remarcar ou cancelar?",
+      botoes: ["Remarcar", "Cancelar"],
+    },
+    {
+      texto: "Olá, {nome}. Sua avaliação de {data} ainda está sem nova data. Para remarcar, escolha o período.",
+      botoes: ["Manhã", "Tarde", "Cancelar"],
+    },
+    {
+      texto: "Olá, {nome}. Sua avaliação de {data} será encerrada sem remarcação. Se ainda quiser um horário, responda a esta mensagem.",
+      botoes: [],
+    },
+  ],
+  parou: [
+    {
+      texto: "Olá, {nome}. Aqui é da {clinica}. Seu atendimento sobre {assunto} ficou em aberto. Deseja continuar ou encerrar?",
+      botoes: ["Continuar", "Encerrar"],
+    },
+    {
+      texto: "Olá, {nome}. Seu atendimento sobre {assunto} continua em aberto. Para continuar, escolha o período do retorno.",
+      botoes: ["Manhã", "Tarde", "Encerrar"],
+    },
+    {
+      texto: "Olá, {nome}. Seu atendimento sobre {assunto} será encerrado por falta de resposta. Se ainda precisar, responda a esta mensagem.",
+      botoes: [],
+    },
+  ],
+  nunca: [
+    {
+      texto: "Olá, {nome}. Aqui é da {clinica}. Recebemos seu pedido de informações e ainda não tivemos sua resposta. Deseja continuar ou encerrar?",
+      botoes: ["Continuar", "Encerrar"],
+    },
+    {
+      texto: "Olá, {nome}. Seu pedido de informações continua em aberto. Para continuar, escolha o período do retorno.",
+      botoes: ["Manhã", "Tarde", "Encerrar"],
+    },
+    {
+      texto: "Olá, {nome}. Seu pedido de informações será encerrado por falta de resposta. Se ainda precisar, responda a esta mensagem.",
+      botoes: [],
+    },
+  ],
+};
+
 /** 1 dia depois de parar, 2 dias depois da primeira e 4 depois da segunda = dias 1, 3 e 7. */
 const ESPERAS = [1, 2, 4] as const;
 
+const montar = (textos: Textos[CasoDoResgate], clinica: string): MensagemDoResgate[] =>
+  textos.map((m, i) => ({
+    passo: (i + 1) as 1 | 2 | 3,
+    texto: m.texto.split("{clinica}").join(clinica),
+    botoes: [...m.botoes],
+    categoria: "UTILITY",
+    esperaDias: ESPERAS[i]!,
+  }));
+
+export function textosDeAviso(caso: CasoDoResgate, clinica: string): MensagemDoResgate[] {
+  return montar(TEXTOS_DE_AVISO[caso], clinica);
+}
+
 export function textosIniciais(conjunto: ConjuntoDeTextos, clinica: string): Record<CasoDoResgate, MensagemDoResgate[]> {
-  const doCaso = (caso: CasoDoResgate) =>
-    TEXTOS[conjunto][caso].map((m, i) => ({
-      passo: (i + 1) as 1 | 2 | 3,
-      texto: m.texto.split("{clinica}").join(clinica),
-      botoes: [...m.botoes],
-      esperaDias: ESPERAS[i]!,
-    }));
+  const doCaso = (caso: CasoDoResgate) => montar(TEXTOS[conjunto][caso], clinica);
   return { avaliacao: doCaso("avaliacao"), parou: doCaso("parou"), nunca: doCaso("nunca") };
 }
 
 const VARIAVEL = /\{([^{}]*)\}/g;
-const PERMITIDAS = ["nome", "assunto"];
+
+/** `{data}` e `{hora}` são do horário da avaliação: nos outros casos a pessoa não tem horário. */
+export const VARIAVEIS_DO_CASO: Record<CasoDoResgate, readonly string[]> = {
+  avaliacao: ["nome", "assunto", "data", "hora"],
+  parou: ["nome", "assunto"],
+  nunca: ["nome", "assunto"],
+};
+
+/** "{nome}, {data} e {hora}", para as frases da tela. */
+export function variaveisPorExtenso(caso: CasoDoResgate): string {
+  const nomes = VARIAVEIS_DO_CASO[caso].map((v) => `{${v}}`);
+  return `${nomes.slice(0, -1).join(", ")} e ${nomes.at(-1)}`;
+}
 
 /** O primeiro problema do texto, em português, ou `null`. */
-export function problemaDaMensagem(m: Pick<MensagemDoResgate, "texto" | "botoes" | "esperaDias">): string | null {
+export function problemaDaMensagem(
+  caso: CasoDoResgate,
+  m: Pick<MensagemDoResgate, "texto" | "botoes" | "esperaDias">,
+): string | null {
   const texto = m.texto.trim();
   if (texto.length < 10) return "Escreva a mensagem.";
   if (texto.length > MAX_LETRAS_DO_TEXTO) return `O texto passa de ${MAX_LETRAS_DO_TEXTO} letras.`;
   const variaveis = [...texto.matchAll(VARIAVEL)].map((v) => v[1]!);
-  if (variaveis.some((v) => !PERMITIDAS.includes(v)) || /[{}]/.test(texto.replace(VARIAVEL, ""))) {
-    return "Use só {nome} e {assunto} entre chaves.";
+  if (variaveis.some((v) => !VARIAVEIS_DO_CASO[caso].includes(v)) || /[{}]/.test(texto.replace(VARIAVEL, ""))) {
+    return `Use só ${variaveisPorExtenso(caso)} entre chaves.`;
   }
-  if (/^\{|\}$/.test(texto)) return "O texto não pode começar nem terminar com {nome} ou {assunto}.";
-  if (/\}\s*\{/.test(texto)) return "Coloque alguma palavra entre {nome} e {assunto}.";
+  if (/^\{|\}$/.test(texto)) return "O texto não pode começar nem terminar com uma palavra entre chaves.";
+  if (/\}\s*\{/.test(texto)) return "Coloque alguma palavra entre uma chave e outra.";
   if (/\n{3,}/.test(texto)) return "Tire as linhas em branco repetidas.";
   if (m.botoes.length > MAX_BOTOES) return `Use no máximo ${MAX_BOTOES} botões.`;
   if (m.botoes.some((b) => b.trim() === "" || b.length > MAX_LETRAS_DO_BOTAO)) {
@@ -197,7 +279,10 @@ export function corpoParaMeta(texto: string): string {
   return texto.replace(VARIAVEL, (_t, nome: string) => `{{${ordem.indexOf(nome) + 1}}}`);
 }
 
-const EXEMPLO: Record<string, string> = { nome: "Maria", assunto: "o seu tratamento" };
+const EXEMPLO: Record<string, string> = { nome: "Maria", assunto: "o seu tratamento", data: "10/01", hora: "14:00" };
+
+/** Os valores do exemplo que a tela mostra embaixo de cada mensagem. */
+export const valoresDeExemplo = (assunto: string): Record<string, string> => ({ ...EXEMPLO, assunto });
 
 /** O conteúdo do modelo como a Meta recebe na criação. */
 export function componentesDoModelo(m: Pick<MensagemDoResgate, "texto" | "botoes">): unknown[] {
@@ -220,6 +305,16 @@ export function valoresDoModelo(texto: string, valores: Record<string, string>):
 
 export function textoPreenchido(texto: string, valores: Record<string, string>): string {
   return texto.replace(VARIAVEL, (t, nome: string) => valores[nome] ?? t);
+}
+
+/** O horário da avaliação no fuso da clínica: `{ data: "10/01", hora: "14:00" }`. */
+export function dataEHora(iso: string, fuso: string): { data: string; hora: string } {
+  const em = new Date(iso);
+  const parte = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("pt-BR", { timeZone: fuso, ...o }).format(em);
+  return {
+    data: parte({ day: "2-digit", month: "2-digit" }),
+    hora: parte({ hour: "2-digit", minute: "2-digit", hour12: false }),
+  };
 }
 
 /** Palavras que aparecem no lugar do nome em cadastro importado. */
