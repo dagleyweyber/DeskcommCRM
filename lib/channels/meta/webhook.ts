@@ -341,7 +341,8 @@ export function parseMetaWebhook(envelope: MetaWebhookEnvelope): MetaWebhookEven
           displayPhoneNumber: telefone,
           event: evento.toUpperCase(),
           // O nome do campo mudou entre versões da Graph API; os dois significam o mesmo limite.
-          currentLimit: str(v.current_limit) ?? str(v.messaging_limit_tier),
+          currentLimit:
+            str(v.whatsapp_business_manager_messaging_limit) ?? str(v.current_limit) ?? str(v.messaging_limit_tier),
         });
         continue;
       }

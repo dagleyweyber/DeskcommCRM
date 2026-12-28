@@ -229,6 +229,12 @@ const PARES: Array<{
     arquivo: "lib/campaigns/motivos-de-pausa.ts",
     simbolo: "MOTIVOS_DE_PAUSA",
   },
+  // Resgate (migration 0266).
+  { tabela: "resgate_config", coluna: "velocidade", arquivo: "lib/campaigns/velocidade.ts", simbolo: "VELOCIDADES_DA_CAMPANHA" },
+  { tabela: "resgate_casos", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
+  { tabela: "resgate_mensagens", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
+  { tabela: "resgate_entradas", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
+  { tabela: "resgate_entradas", coluna: "motivo_fim", arquivo: "lib/resgate/mensagens.ts", simbolo: "MOTIVOS_DO_FIM" },
   {
     tabela: "whatsapp_template_automation_sends",
     coluna: "status",

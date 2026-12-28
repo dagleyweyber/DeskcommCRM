@@ -38,6 +38,8 @@ export const FORA_DO_RESGATE: ReadonlyArray<{ grupo: string; rotulo: string }> =
   { grupo: "horario_futuro", rotulo: "Tem horário marcado" },
   { grupo: "atendimento_humano", rotulo: "Em atendimento humano" },
   { grupo: "em_fluxo", rotulo: "Já está em um Fluxo" },
+  { grupo: "em_resgate", rotulo: "Recebendo o Resgate agora" },
+  { grupo: "resgatado_recente", rotulo: "Passou pelo Resgate há menos de 90 dias" },
   { grupo: "recente", rotulo: "Conversou nas últimas 24 horas" },
   { grupo: "bloqueado", rotulo: "Bloqueado ou pediu para sair" },
   { grupo: "so_campanha", rotulo: "Só recebeu campanha e nunca falou" },

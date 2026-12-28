@@ -102,4 +102,11 @@ export const ACTION_CODES: string[] = [
   "campaign.started",
   "campaign.paused",
   "campaign.cancelled",
+  "resgate.config_updated",
+  "resgate.messages_updated",
+  "resgate.templates_created",
+  "resgate.case_activated",
+  "resgate.case_deactivated",
+  "resgate.paused",
+  "resgate.resumed",
 ];

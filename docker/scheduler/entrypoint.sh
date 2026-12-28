@@ -49,6 +49,7 @@ CRONS="
 * * * * *|25|api/v1/cron/routing-worker
 * * * * *|25|api/v1/cron/recover-stuck-messages
 * * * * *|25|api/v1/cron/campaign-dispatch
+* * * * *|25|api/v1/cron/resgate-dispatch
 */5 * * * *|25|api/v1/cron/storage-redaction?limit=50
 */5 * * * *|25|api/v1/cron/snooze-watcher
 */5 * * * *|25|api/v1/cron/attendant-heartbeat

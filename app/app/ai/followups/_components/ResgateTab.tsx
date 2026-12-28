@@ -1,17 +1,26 @@
 "use client";
 import { useState } from "react";
 import Link from "next/link";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { usePessoasDoResgate, useResumoDoResgate } from "@/hooks/followup/useResgate";
+import { usePainelDoResgate } from "@/hooks/followup/useResgateEnvio";
 import { FORA_DO_RESGATE, GRUPOS_LISTADOS, TEXTO_DO_GRUPO, type GrupoListado } from "@/lib/resgate/grupos";
+import { CASOS_DO_RESGATE } from "@/lib/resgate/mensagens";
+
+import { ResgateEnvio } from "./ResgateEnvio";
 
 const numero = (n: number) => n.toLocaleString("pt-BR");
-const data = (iso: string | null) => (iso ? format(new Date(iso), "dd/MM/yyyy HH:mm", { locale: ptBR }) : "—");
+const DATA = new Intl.DateTimeFormat("pt-BR", {
+  dateStyle: "short",
+  timeStyle: "short",
+  timeZone: "America/Sao_Paulo",
+});
+const data = (iso: string | null) => (iso ? DATA.format(new Date(iso)) : "—");
+
+const ULTIMA_DA_CLINICA = "Última mensagem da clínica";
 
 function Tentar({ texto, onClick }: { texto: string; onClick: () => void }) {
   return (
@@ -29,6 +38,7 @@ function ListaDePessoas({ grupo }: { grupo: GrupoListado }) {
     usePessoasDoResgate(grupo);
   const pessoas = paginas?.pages.flatMap((p) => p.pessoas) ?? [];
   const texto = TEXTO_DO_GRUPO[grupo];
+  const clinicaJaEsta = texto.colunaData === ULTIMA_DA_CLINICA;
 
   if (isError && pessoas.length === 0) {
     return <Tentar texto="Não foi possível carregar a lista." onClick={() => void refetch()} />;
@@ -44,7 +54,7 @@ function ListaDePessoas({ grupo }: { grupo: GrupoListado }) {
             <TableRow>
               <TableHead>Pessoa</TableHead>
               <TableHead>{texto.colunaData}</TableHead>
-              <TableHead>Última mensagem da clínica</TableHead>
+              {!clinicaJaEsta && <TableHead>{ULTIMA_DA_CLINICA}</TableHead>}
               <TableHead>Negócio</TableHead>
               <TableHead />
             </TableRow>
@@ -61,7 +71,7 @@ function ListaDePessoas({ grupo }: { grupo: GrupoListado }) {
                   </div>
                 </TableCell>
                 <TableCell>{data(p.referencia)}</TableCell>
-                <TableCell>{data(p.ultimaDaClinica)}</TableCell>
+                {!clinicaJaEsta && <TableCell>{data(p.ultimaDaClinica)}</TableCell>}
                 <TableCell>
                   {p.negocio === "aberto" ? (
                     "Aberto"
@@ -92,8 +102,47 @@ function ListaDePessoas({ grupo }: { grupo: GrupoListado }) {
   );
 }
 
-/** Aba Resgate. Só visualização: não existe aqui nenhum botão que envie ou ative algo. */
+/** Aba Resgate: as listas de quem parou e, ao lado, as mensagens e o envio. */
 export function ResgateTab() {
+  const [parte, setParte] = useState<"pessoas" | "envio">("pessoas");
+  const { data: painel, isError, refetch } = usePainelDoResgate();
+  const ligados = painel ? CASOS_DO_RESGATE.filter((c) => painel.casos[c].ativo).length : 0;
+
+  return (
+    <div className="flex flex-col gap-5">
+      <div className="flex gap-2" role="group" aria-label="Partes do Resgate">
+        <Button size="sm" variant={parte === "pessoas" ? "primary" : "outline"} aria-pressed={parte === "pessoas"} onClick={() => setParte("pessoas")}>
+          Pessoas
+        </Button>
+        <Button size="sm" variant={parte === "envio" ? "primary" : "outline"} aria-pressed={parte === "envio"} onClick={() => setParte("envio")}>
+          Mensagens e envio
+        </Button>
+      </div>
+      {painel && (
+        <p role="status" className="rounded-md border border-border bg-surface-elevated p-3 text-sm">
+          {painel.pausa && ligados > 0 ? (
+            <><strong>Resgate pausado.</strong> Nenhuma mensagem sai até você retomar.</>
+          ) : ligados > 0 ? (
+            <><strong>Envios ligados</strong> em {ligados} de {CASOS_DO_RESGATE.length} casos.</>
+          ) : (
+            <><strong>Envios desligados.</strong> Nenhuma mensagem é enviada.</>
+          )}
+        </p>
+      )}
+      {parte === "pessoas" ? (
+        <Pessoas />
+      ) : painel ? (
+        <ResgateEnvio painel={painel} />
+      ) : isError ? (
+        <Tentar texto="Não foi possível carregar as mensagens." onClick={() => void refetch()} />
+      ) : (
+        <p className="text-sm text-text-muted">Carregando…</p>
+      )}
+    </div>
+  );
+}
+
+function Pessoas() {
   const [grupo, setGrupo] = useState<GrupoListado>("avaliacao");
   const { data: resumo, isLoading, isError, refetch } = useResumoDoResgate();
 
@@ -105,10 +154,6 @@ export function ResgateTab() {
 
   return (
     <div className="flex flex-col gap-5">
-      <p className="rounded-md border border-border bg-surface-elevated p-3 text-sm">
-        <strong>Só visualização.</strong> Nenhuma mensagem é enviada por esta tela. Confira se as pessoas estão no
-        grupo certo.
-      </p>
       {!resumo.agendaIntegrada && (
         <p role="note" className="rounded-md border border-border p-3 text-sm">
           Esta clínica não tem agenda integrada. Clientes antigos podem aparecer nas listas: confira antes de usar.

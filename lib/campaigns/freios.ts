@@ -19,6 +19,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { registrarAviso } from "@/lib/channels/aviso-de-canal";
+import { logger } from "@/lib/logger";
+import { pausarResgatePorAviso } from "@/lib/resgate/pausa";
 
 import { TEXTO_DO_MOTIVO, type MotivoDePausa } from "./motivos-de-pausa";
 
@@ -242,6 +244,7 @@ export async function pausarCampanha(
 /**
  * Pausa todas as campanhas andando dos canais (e, se dado, do modelo) — o caminho do aviso da
  * Meta. Campanha que já dispensou este motivo ao retomar segue. Devolve quantas pausou.
+ * O Resgate da clínica para junto: ele sai pelo mesmo número e pelos mesmos modelos.
  */
 export async function pausarCampanhasAtivas(
   admin: SupabaseClient,
@@ -254,6 +257,13 @@ export async function pausarCampanhasAtivas(
   freio: Freio,
 ): Promise<number> {
   if (filtro.channelSessionIds.length === 0) return 0;
+  // Uma falha no Resgate não pode impedir a pausa das campanhas.
+  await pausarResgatePorAviso(admin, filtro, freio).catch((err: unknown) =>
+    logger.error("[freios] Resgate não pausou", {
+      organization_id: filtro.organizationId,
+      error: err instanceof Error ? err.message : String(err),
+    }),
+  );
   let consulta = admin
     .from("whatsapp_campaigns")
     .select("id, organization_id, name, freios_dispensados")

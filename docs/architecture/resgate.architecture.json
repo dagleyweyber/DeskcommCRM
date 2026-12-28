@@ -1,0 +1,316 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "Resgate — quem parou, o que recebe e quando para",
+    "subtitle": "o banco decide quem recebe; o despachante só entrega e registra",
+    "output": "resgate.html",
+    "quality_profile": "standard"
+  },
+  "lanes": [
+    {
+      "id": "humano",
+      "label": "O que o humano vê"
+    },
+    {
+      "id": "borda",
+      "label": "Borda HTTP"
+    },
+    {
+      "id": "regra",
+      "label": "Regras puras"
+    },
+    {
+      "id": "dados",
+      "label": "Banco"
+    },
+    {
+      "id": "motor",
+      "label": "O motor (cron)"
+    }
+  ],
+  "mainPath": [
+    "cron",
+    "despacho",
+    "reservar",
+    "envios"
+  ],
+  "nodes": [
+    {
+      "id": "aba",
+      "lane": "humano",
+      "col": 1,
+      "type": "frontend",
+      "label": "ResgateTab · Pessoas",
+      "sublabel": "os 5 grupos e quem ficou de fora"
+    },
+    {
+      "id": "envio_ui",
+      "lane": "humano",
+      "col": 2,
+      "type": "frontend",
+      "label": "ResgateEnvio",
+      "sublabel": "9 mensagens, volume, custo, pausa e o que falta para ligar"
+    },
+    {
+      "id": "central",
+      "lane": "humano",
+      "col": 5,
+      "type": "frontend",
+      "label": "Central de avisos",
+      "sublabel": "channel_number_alert quando o Resgate para sozinho"
+    },
+    {
+      "id": "rotas",
+      "lane": "borda",
+      "col": 2,
+      "type": "api",
+      "label": "/ai/followups/resgate/*",
+      "sublabel": "envio · mensagens · modelos · ativacao · pausa"
+    },
+    {
+      "id": "cron",
+      "lane": "borda",
+      "col": 4,
+      "type": "api",
+      "label": "cron/resgate-dispatch",
+      "sublabel": "a cada minuto, pelo scheduler"
+    },
+    {
+      "id": "config_lib",
+      "lane": "regra",
+      "col": 2,
+      "type": "service",
+      "label": "lib/resgate/configuracao",
+      "sublabel": "chaves da clínica e gravação"
+    },
+    {
+      "id": "textos",
+      "lane": "regra",
+      "col": 3,
+      "type": "service",
+      "label": "lib/resgate/mensagens",
+      "sublabel": "texto → modelo; nome e assunto sem inventar"
+    },
+    {
+      "id": "pausa",
+      "lane": "regra",
+      "col": 5,
+      "type": "service",
+      "label": "lib/resgate/pausa",
+      "sublabel": "mesmos motivos das campanhas"
+    },
+    {
+      "id": "classificar",
+      "lane": "dados",
+      "col": 1,
+      "type": "database",
+      "label": "fn_resgate_classificar",
+      "sublabel": "a mesma regra para a tela e para a fila"
+    },
+    {
+      "id": "tabelas",
+      "lane": "dados",
+      "col": 2,
+      "type": "database",
+      "label": "resgate_config · casos · mensagens",
+      "sublabel": "o que a clínica escolheu"
+    },
+    {
+      "id": "capacidade",
+      "lane": "dados",
+      "col": 3,
+      "type": "database",
+      "label": "fn_resgate_capacidade",
+      "sublabel": "24 h da Meta menos o que já foi usado"
+    },
+    {
+      "id": "reservar",
+      "lane": "dados",
+      "col": 4,
+      "type": "database",
+      "label": "fn_resgate_entrar · reservar",
+      "sublabel": "confere a pessoa e grava antes de enviar"
+    },
+    {
+      "id": "envios",
+      "lane": "dados",
+      "col": 5,
+      "type": "database",
+      "label": "resgate_entradas · resgate_envios",
+      "sublabel": "unique (entrada_id, passo)"
+    },
+    {
+      "id": "despacho",
+      "lane": "motor",
+      "col": 4,
+      "type": "service",
+      "label": "lib/resgate/despacho",
+      "sublabel": "um tick: encerra, freia, reserva, envia, registra"
+    },
+    {
+      "id": "mensagem",
+      "lane": "motor",
+      "col": 5,
+      "type": "service",
+      "label": "sendMessageHandler",
+      "sublabel": "o mesmo envio do Inbox e das campanhas"
+    },
+    {
+      "id": "meta",
+      "lane": "motor",
+      "col": 3,
+      "type": "service",
+      "label": "avisos e saúde do número",
+      "sublabel": "nota, limite e situação do modelo"
+    }
+  ],
+  "edges": [
+    {
+      "id": "e1",
+      "from": "aba",
+      "to": "classificar",
+      "label": "lê contagens e pessoas"
+    },
+    {
+      "id": "e2",
+      "from": "envio_ui",
+      "to": "rotas",
+      "label": "toda mudança passa por papel e auditoria"
+    },
+    {
+      "id": "e3",
+      "from": "rotas",
+      "to": "config_lib",
+      "label": "valida com Zod"
+    },
+    {
+      "id": "e4",
+      "from": "config_lib",
+      "to": "tabelas",
+      "label": "grava; texto novo derruba a aprovação"
+    },
+    {
+      "id": "e5",
+      "from": "rotas",
+      "to": "pausa",
+      "label": "pausar e retomar"
+    },
+    {
+      "id": "e6",
+      "from": "textos",
+      "to": "rotas",
+      "label": "componentes do modelo para a Meta"
+    },
+    {
+      "id": "e7",
+      "from": "cron",
+      "to": "despacho",
+      "label": "dispara o tick"
+    },
+    {
+      "id": "e8",
+      "from": "despacho",
+      "to": "reservar",
+      "label": "pede o próximo lote"
+    },
+    {
+      "id": "e9",
+      "from": "reservar",
+      "to": "classificar",
+      "label": "quem está em cada caso agora"
+    },
+    {
+      "id": "e10",
+      "from": "reservar",
+      "to": "capacidade",
+      "label": "quanto ainda cabe"
+    },
+    {
+      "id": "e11",
+      "from": "reservar",
+      "to": "envios",
+      "label": "reserva ANTES do envio"
+    },
+    {
+      "id": "e12",
+      "from": "despacho",
+      "to": "textos",
+      "label": "preenche nome e assunto"
+    },
+    {
+      "id": "e13",
+      "from": "despacho",
+      "to": "mensagem",
+      "label": "manda o modelo"
+    },
+    {
+      "id": "e14",
+      "from": "mensagem",
+      "to": "envios",
+      "label": "desfecho: enviado ou falhou"
+    },
+    {
+      "id": "e15",
+      "from": "despacho",
+      "to": "pausa",
+      "label": "freio do modelo, cobrança, saídas ou falhas seguidas"
+    },
+    {
+      "id": "e16",
+      "from": "meta",
+      "to": "pausa",
+      "label": "aviso da Meta pausa na hora"
+    },
+    {
+      "id": "e17",
+      "from": "meta",
+      "to": "capacidade",
+      "label": "nota e limite mandam no volume"
+    },
+    {
+      "id": "e18",
+      "from": "pausa",
+      "to": "tabelas",
+      "label": "pausado_em trava fn_resgate_pode_enviar"
+    },
+    {
+      "id": "e19",
+      "from": "pausa",
+      "to": "central",
+      "label": "avisa quando parou sozinho"
+    },
+    {
+      "id": "e20",
+      "from": "envios",
+      "to": "classificar",
+      "label": "quem passou fica 90 dias fora"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "rose",
+      "title": "Por que não usa o motor de Fluxos",
+      "items": [
+        "Fluxos leva 20 pessoas por rodada; aqui a fila pode ter milhares e o volume vem da Meta.",
+        "As duas peças se enxergam: quem está em um Fluxo fica fora do Resgate, e entrar em um Fluxo encerra o Resgate."
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "O laço de retorno",
+      "items": [
+        "Resposta, horário, compra, saída ou atendimento humano encerram a sequência.",
+        "Reserva sem desfecho vira `incerto` e não é reenviada.",
+        "1 em cada 10 fica sem mensagem: é a comparação que mede o resultado."
+      ]
+    },
+    {
+      "dot": "sky",
+      "title": "Limite conhecido",
+      "items": [
+        "A Meta conta por conta empresarial e não diz qual é a de cada número. Contam juntos os números da clínica e os da mesma conta do WhatsApp; outra clínica na mesma conta empresarial só aparece se dividir a conta do WhatsApp."
+      ]
+    }
+  ]
+}

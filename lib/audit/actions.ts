@@ -283,6 +283,14 @@ export type AuditAction =
   | "campaign.resumed"
   | "campaign.paused"
   | "campaign.cancelled"
+  // Resgate (0266). O despachante é service role e não passa por rota autenticada.
+  | "resgate.config_updated"
+  | "resgate.messages_updated"
+  | "resgate.templates_created"
+  | "resgate.case_activated"
+  | "resgate.case_deactivated"
+  | "resgate.paused"
+  | "resgate.resumed"
   // Automações recorrentes por gatilho de dado (1ª: lembrete de
   // agendamento) — `created` nasce `draft`; `activated`/`paused` são as
   // únicas transições depois disso, o despachante (cron) é service role e
