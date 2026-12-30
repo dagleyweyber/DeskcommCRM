@@ -9,7 +9,7 @@
  */
 import { z } from "zod";
 
-export const MODULOS_CLINICA = ["clinica_pacotes", "clinica_estoque"] as const;
+export const MODULOS_CLINICA = ["clinica_pacotes", "clinica_estoque", "financeiro"] as const;
 
 export type ModuloClinica = (typeof MODULOS_CLINICA)[number];
 
@@ -27,6 +27,11 @@ export const MODULO_INFO: Record<ModuloClinica, { nome: string; descricao: strin
   clinica_estoque: {
     nome: "Estoque",
     descricao: "Produtos e insumos com lote e validade, compras, inventário e alertas de mínimo.",
+  },
+  financeiro: {
+    nome: "Financeiro",
+    descricao:
+      "Lançamentos, contas bancárias, plano de contas, orçamento vs realizado, importação CSV e consolidado de rede.",
   },
 };
 

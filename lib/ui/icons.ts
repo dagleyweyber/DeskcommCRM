@@ -136,4 +136,6 @@ export {
   ArrowBendUpLeft,
   // estoque da clínica
   Warehouse,
+  // financeiro
+  CurrencyDollar,
 } from "@phosphor-icons/react/dist/ssr";

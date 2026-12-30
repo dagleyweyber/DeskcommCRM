@@ -296,6 +296,13 @@ aplica.
 | `20261218100000` | `0256_agendamento_com_varios_servicos` | **Agendamento com vários serviços** (Agenda). Tabela `calendar_appointment_items` (serviço, ordem, duração do item, retrato do nome, `saldo_id` opcional do pacote do cliente); o item 0 é o serviço principal e segue espelhado em `calendar_appointments.event_type_id`. Um agendamento continua sendo um card/uma sala/um horário (a trava de sala não muda). Backfill: 1 item por agendamento manual/da IA com serviço; importados (Belle/Uno/Zandu) ficam sem itens de propósito. Aditiva. Espelhada no baseline. |
 | `20261218100100` | `0257_confirmacao_olha_todos_os_servicos` | **Confirmação por serviço olha todos os serviços do agendamento.** `fn_due_appointment_reminders` passa a casar o serviço da automação com QUALQUER item (sem itens: o `event_type_id`, como antes). Só o filtro da CTE `janela` muda. Espelhada no baseline. |
 | `20261222100000` | `0258_sessao_varios_servicos_do_agendamento` | **Registrar sessão de vários serviços do mesmo agendamento.** O índice `uq_clinica_sessoes_agendamento` passa a ser por (agendamento, serviço do pacote) em vez de só agendamento; `fn_clinica_sessao_registrar` aceita como serviço do pacote qualquer item do agendamento (0256). Troca índice único (drop+create). Espelhada no baseline. |
+| `20261229090000` | `0267_financeiro_tabelas_base` | **Módulo Financeiro F1 — tabelas-base + acesso.** `fin_plano_contas` (hierárquico, 6 categorias B'Laser), `fin_contas_bancarias` (corrente/poupança/caixa/cartão/carteira), `fin_recorrencias` (despesas/receitas recorrentes), `fin_orcamento` (previsão mensal por categoria). `fn_fin_exigir_acesso` (clone de fn_clinica_exigir_acesso para módulo 'financeiro'). RLS em todas. Aditiva. |
+| `20261229090100` | `0268_financeiro_lancamentos` | **Módulo Financeiro F1 — ledger append-only.** `fin_lancamentos` (sem UPDATE de valor/conta; correção via estorno), `fin_lancamento_anexos` (bucket `fin-anexos`, 5 MB). Trigger `trg_fin_lancamento_pago` → `fin_lancamento.pago` no event_log. Aditiva. |
+| `20261229090200` | `0269_financeiro_funcoes_escrita` | **Módulo Financeiro F1 — funções de escrita.** `fn_fin_criar_lancamento` (manual, idempotent), `fn_fin_pagar`, `fn_fin_estornar` (manager+), `fn_fin_transferir` (2 lançamentos, idempotency com sufixo), `fn_fin_criar_recorrencia`, `fn_fin_desativar_recorrencia`. Todas SECURITY DEFINER. Aditiva. |
+| `20261229090300` | `0270_financeiro_importacao_orcamento_cron` | **Módulo Financeiro F1 — importação CSV, orçamento, cron.** `fn_fin_importar_lote` (admin, lote de lançamentos do CSV), `fn_fin_salvar_orcamento` (upsert por categoria/mês), `fn_fin_gerar_recorrencias_mes` (gera pendentes, pg_cron dia 1 03:00 UTC). Aditiva. |
+| `20261229090400` | `0271_financeiro_rede_acesso` | **Módulo Financeiro F1 — acesso rede + consolidado.** `fin_rede_acesso` (quem vê consolidado/lojas), `fn_fin_consolidado_rede` (totais por categoria/loja do mês). Depende de org_networks (0252). Aditiva. |
+| `20261229090500` | `0272_financeiro_seed_plano_contas` | **Módulo Financeiro F1 — seed plano de contas B'Laser.** `fn_fin_seed_plano_contas(org)` cria 6 categorias + subcategorias (Fixas, Variáveis, Extras, Folha, Outros, Receitas) + conta Caixa padrão. Idempotente. |
+| `20261229090600` | `0273_financeiro_integracoes` | **Módulo Financeiro F1 — integrações venda + sangria.** `fn_fin_criar_lancamentos_da_venda` (venda confirmada → parcelas a-receber), `fn_fin_cancelar_lancamentos_da_venda` (venda cancelada → cancela pendentes), `fn_caixa_sangria_emite_evento` (trigger), `fn_fin_criar_lancamento_da_sangria` (retirada/depósito). Aditiva. |
 
 ## Reproducibility
 
@@ -303,7 +310,7 @@ Migrations were applied directly via the Supabase MCP `apply_migration` tool dur
 
 To re-apply on a fresh Supabase project, replay the migrations in version order via `supabase db push` (Supabase CLI) or via the MCP.
 
-## Tables created (33 total, all RLS enabled)
+## Tables created (40 total, all RLS enabled)
 
 - **Platform**: organizations, user_organizations, platform_admins, api_tokens, api_audit_log, user_recovery_codes, idempotency_keys
 - **Bus**: event_log
@@ -313,3 +320,4 @@ To re-apply on a fresh Supabase project, replay the migrations in version order 
 - **Integrations**: tenant_integrations, orders, nuvemshop_products
 - **Compliance**: lgpd_requests
 - **Ops**: incidents
+- **Financeiro**: fin_plano_contas, fin_contas_bancarias, fin_lancamentos, fin_lancamento_anexos, fin_recorrencias, fin_orcamento, fin_rede_acesso
