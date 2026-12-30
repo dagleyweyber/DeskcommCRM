@@ -92,12 +92,14 @@ grant execute on function public.fn_fin_conta_banco(uuid) to service_role;
 -- ---------------------------------------------------------------------------
 -- 1. Venda confirmada → uma linha por parcela de cada pagamento
 -- ---------------------------------------------------------------------------
--- Regras (INFERIDO, a confirmar com o financeiro da clínica):
---  * competência = dia da confirmação (horário de Brasília) para todas as parcelas;
---  * dinheiro, pix, transferência e débito à vista entram PAGOS no dia;
---  * crédito, link, boleto, outro e qualquer parcelado entram PENDENTES;
---  * 1º vencimento = o informado na venda; sem ele, crédito vence em 1 mês e o
---    resto no dia; parcelas seguintes, +1 mês cada;
+-- Regras:
+--  * competência = dia da confirmação (horário de Brasília);
+--  * crédito e link (CONFIRMADO): a adquirente compensa todas as parcelas no
+--    dia seguinte → UMA linha com o valor cheio, paga em D+1;
+--  * dinheiro, pix, transferência e débito à vista entram PAGOS no dia (INFERIDO);
+--  * boleto, outro e pix/dinheiro/transferência parcelados entram PENDENTES,
+--    uma linha por parcela: 1º vencimento = o informado na venda ou o dia da
+--    venda; parcelas seguintes, +1 mês cada (INFERIDO);
 --  * categoria pela forma (6.02 Dinheiro, 6.03 Pix/Transferência, 6.04 Crédito,
 --    6.05 Débito, 6.06 Links, 6.07 Outras), senão 6.01, senão sem categoria;
 --  * dinheiro cai na conta Caixa; o resto na conta de banco (sem banco, Caixa).
@@ -188,11 +190,34 @@ begin
                     then coalesce(v_caixa, v_banco)
                     else coalesce(v_banco, v_caixa) end;
 
+    -- Crédito e link: a adquirente deposita o valor inteiro (todas as parcelas)
+    -- no dia seguinte → uma linha só, paga em D+1 (confirmado pelo Dagley).
+    if v_pag.forma in ('cartao_credito', 'link_pagamento') then
+      insert into public.fin_lancamentos (
+        organization_id, conta_id, categoria_id, tipo, descricao,
+        valor_cents, currency, data_competencia, data_vencimento,
+        data_pagamento, status, forma_pagamento, beneficiario,
+        origem_tipo, origem_id, idempotency_key, created_by
+      ) values (
+        p_org, v_conta, v_cat, 'receita',
+        left('Venda — ' || coalesce(v_nome, '#' || left(p_venda_id::text, 8)) || ' · ' || v_rotulo
+             || case when v_pag.parcelas > 1 then ' ' || v_pag.parcelas || 'x' else '' end, 500),
+        v_pag.valor_cents, v_venda.currency, v_data,
+        v_data + 1, v_data + 1, 'pago',
+        v_forma, left(v_nome, 200),
+        'venda', p_venda_id,
+        public.fn_fin_idem_sufixo(p_venda_id, 'venda:' || v_pag.id || ':1'),
+        v_venda.vendedor_user_id
+      )
+      on conflict (organization_id, idempotency_key) do nothing;
+
+      if found then v_gerados := v_gerados + 1; else v_duplicados := v_duplicados + 1; end if;
+      continue;
+    end if;
+
     v_imediato := v_pag.parcelas = 1
               and v_pag.forma in ('dinheiro', 'pix', 'transferencia', 'cartao_debito');
-    v_base := coalesce(
-      v_pag.primeiro_vencimento,
-      case when v_pag.forma = 'cartao_credito' then (v_data + interval '1 month')::date else v_data end);
+    v_base := coalesce(v_pag.primeiro_vencimento, v_data);
 
     v_n := v_pag.parcelas;
     for k in 1..v_n loop
