@@ -18,6 +18,8 @@ import { ROLE_RANK } from "@/lib/auth/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Role } from "@/lib/auth/types";
 import { duplicateAgentWithVersion } from "@/lib/ai/agents/duplicate";
+import { pauseAgent, resumeAgent } from "@/lib/ai/agents/pause";
+import { mensagemDePublicacao } from "@/lib/ai/agents/publish-errors";
 
 const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -47,41 +49,14 @@ export async function pauseAgentAction(id: string): Promise<ActionResult> {
   const { authUser, activeOrg } = guard;
 
   const admin = createAdminClient();
-  const { data: existing } = await admin
-    .from("ai_agents")
-    .select("id, published_version_id, archived_at, is_active, kind")
-    .eq("id", id)
-    .eq("organization_id", activeOrg.orgId)
-    .maybeSingle();
-
-  if (!existing) return { ok: false, error: "not_found" };
-  if (existing.archived_at) return { ok: false, error: "state_conflict", message: "Agent arquivado." };
-
-  const requestId = randomUUID();
-  const previousVersionId = (existing as { published_version_id: string | null }).published_version_id;
-
-  if (previousVersionId) {
-    await admin
-      .from("ai_agent_versions")
-      .update({ status: "superseded", superseded_at: new Date().toISOString() })
-      .eq("id", previousVersionId)
-      .eq("organization_id", activeOrg.orgId)
-      .eq("status", "published");
+  const result = await pauseAgent(admin, { orgId: activeOrg.orgId, agentId: id });
+  if (!result.ok) {
+    if (result.error === "not_found") return { ok: false, error: "not_found" };
+    if (result.error === "agent_archived") {
+      return { ok: false, error: "state_conflict", message: "Agent arquivado." };
+    }
+    return { ok: false, error: "internal_error", message: result.message };
   }
-
-  const updates: Record<string, unknown> = {
-    updated_at: new Date().toISOString(),
-    published_version_id: null,
-  };
-  // Legacy rag_bot: também flip is_active para refletir no badge.
-  if (existing.kind !== "mcp_agent") updates.is_active = false;
-
-  const { error } = await admin
-    .from("ai_agents")
-    .update(updates)
-    .eq("id", id)
-    .eq("organization_id", activeOrg.orgId);
-  if (error) return { ok: false, error: "internal_error", message: error.message };
 
   void audit({
     action: "ai_agent.paused",
@@ -89,11 +64,12 @@ export async function pauseAgentAction(id: string): Promise<ActionResult> {
     organizationId: activeOrg.orgId,
     resourceType: "ai_agent",
     resourceId: id,
-    requestId,
-    metadata: { previous_version_id: previousVersionId },
+    requestId: randomUUID(),
+    metadata: { previous_version_id: result.previousVersionId },
   });
 
   revalidatePath("/app/ai/agents");
+  revalidatePath(`/app/ai/agents/${id}`);
   return { ok: true };
 }
 
@@ -104,38 +80,38 @@ export async function unpauseAgentAction(id: string): Promise<ActionResult> {
   const { authUser, activeOrg } = guard;
 
   const admin = createAdminClient();
-  const { data: existing } = await admin
-    .from("ai_agents")
-    .select("id, kind, archived_at, is_active")
-    .eq("id", id)
-    .eq("organization_id", activeOrg.orgId)
-    .maybeSingle();
-
-  if (!existing) return { ok: false, error: "not_found" };
-  if (existing.archived_at) return { ok: false, error: "state_conflict" };
-
-  // mcp_agent não pode ser despausado por aqui — precisa ir em /publish escolhendo versão.
-  if (existing.kind === "mcp_agent") {
-    return { ok: false, error: "publish_required", message: "Publique uma versão para reativar." };
+  const result = await resumeAgent(admin, { orgId: activeOrg.orgId, agentId: id });
+  if (!result.ok) {
+    if (result.error === "not_found") return { ok: false, error: "not_found" };
+    if (result.error === "agent_archived") return { ok: false, error: "state_conflict" };
+    if (result.error === "nothing_to_resume") {
+      return {
+        ok: false,
+        error: "publish_required",
+        message: "Este agente não tem versão para reativar. Publique uma versão no editor.",
+      };
+    }
+    if (result.error === "publish_failed") {
+      return {
+        ok: false,
+        error: result.code ?? "publish_failed",
+        message: mensagemDePublicacao(result.code),
+      };
+    }
+    return { ok: false, error: "internal_error", message: result.message };
   }
 
-  const { error } = await admin
-    .from("ai_agents")
-    .update({ is_active: true, updated_at: new Date().toISOString() })
-    .eq("id", id)
-    .eq("organization_id", activeOrg.orgId);
-  if (error) return { ok: false, error: "internal_error", message: error.message };
-
   void audit({
-    action: "ai_agent.updated",
+    action: "ai_agent.resumed",
     actorUserId: authUser.id,
     organizationId: activeOrg.orgId,
     resourceType: "ai_agent",
     resourceId: id,
-    metadata: { unpaused: true },
+    metadata: { version_id: result.versionId },
   });
 
   revalidatePath("/app/ai/agents");
+  revalidatePath(`/app/ai/agents/${id}`);
   return { ok: true };
 }
 

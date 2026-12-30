@@ -85,11 +85,14 @@ function silenceSweepDb(): SilenceSweepDb {
           active_version_id: row.active_version_id,
           threshold_minutes: row.trigger_config.params!.threshold_minutes,
           segments: row.trigger_config.params!.segments ?? [],
+          max_silence_minutes: null,
+          awaiting_agent_reply: false,
+          send_hours: null,
         });
       }
       return pointers;
     },
-    async loadSilentContactIds(orgId, cutoffIso, segments) {
+    async loadSilentContacts({ orgId, cutoffIso, segments }) {
       const { rows } = await pool.query<{ contact_id: string; last_inbound_at: string; tags: string[]; is_blocked: boolean }>(
         `select conv.contact_id, max(conv.last_inbound_at) as last_inbound_at,
                 c.tags as tags, c.is_blocked as is_blocked
@@ -103,8 +106,19 @@ function silenceSweepDb(): SilenceSweepDb {
       return rows
         .filter((r) => !r.is_blocked)
         .filter((r) => new Date(r.last_inbound_at).getTime() <= cutoff)
-        .filter((r) => segments.length === 0 || segments.some((s) => r.tags.includes(s)))
-        .map((r) => r.contact_id);
+        .filter((r) => segments.length === 0 || segments.some((t) => r.tags.includes(t)))
+        .map((r) => ({ contactId: r.contact_id, lastInboundAt: new Date(r.last_inbound_at).toISOString() }));
+    },
+    async loadOrgTimezone() {
+      return "America/Sao_Paulo";
+    },
+    async loadLastEnrollmentStart(pointerId, contactIds) {
+      const { rows } = await pool.query<{ contact_id: string; started_at: string }>(
+        `select contact_id, max(started_at) as started_at from followup_enrollments
+          where pointer_id = $1 and contact_id = any($2::uuid[]) group by contact_id`,
+        [pointerId, contactIds],
+      );
+      return new Map(rows.map((r) => [r.contact_id, new Date(r.started_at).toISOString()]));
     },
     async loadTriggerNodeId(orgId, versionId) {
       const { rows } = await pool.query<{ graph: FlowGraph }>(
@@ -307,10 +321,11 @@ describe("runSilenceSweep — enrolla contato silencioso gateado, sem duplicar",
     expect(enrollment.rows[0]!.current_node_id).toBe("t1");
     expect(enrollment.rows[0]!.status).toBe("active");
 
-    // 2ª varredura: unique-live index barra duplicata — vira skipped_existing, não erro.
+    // 2ª varredura: o contato JÁ foi inscrito depois da última fala dele (mesmo episódio de
+    // silêncio) — pula antes de tentar inserir; sem duplicata e sem erro.
     const summary2 = await runSilenceSweep(deps);
     expect(summary2.enrolled).toBe(0);
-    expect(summary2.skipped_existing).toBeGreaterThanOrEqual(1);
+    expect(summary2.skipped_same_episode).toBeGreaterThanOrEqual(1);
     expect(await countEnrollments(pointerId, contactId)).toBe(1);
 
     expect(versionId).toBeTruthy(); // sanity — version foi realmente usada (current_node_id veio do grafo pinado nela)

@@ -43,6 +43,7 @@ import {
   UsersThree,
   Warehouse,
   WebhooksLogo,
+  CurrencyDollar,
 } from "@/lib/ui/icons";
 
 /**
@@ -250,6 +251,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "clinica",
     sidebar: true,
     module: "clinica_estoque",
+  },
+  {
+    href: "/app/financeiro",
+    label: "Financeiro",
+    description: "Lançamentos a pagar e a receber, contas bancárias, plano de contas e fluxo de caixa.",
+    icon: CurrencyDollar,
+    group: "clinica",
+    sidebar: true,
+    module: "financeiro",
   },
 
   // ---- CRM — o funil ----

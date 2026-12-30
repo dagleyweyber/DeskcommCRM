@@ -22,6 +22,7 @@ export const VARIAVEIS_CONTRATO = [
   { chave: "cliente.nascimento", descricao: "Data de nascimento" },
   { chave: "cliente.telefone", descricao: "Telefone" },
   { chave: "cliente.email", descricao: "E-mail" },
+  { chave: "cliente.cep", descricao: "CEP do cliente (00000-000)" },
   { chave: "clinica.razao_social", descricao: "Razão social da clínica" },
   { chave: "clinica.nome_fantasia", descricao: "Nome fantasia" },
   { chave: "clinica.cnpj", descricao: "CNPJ da clínica" },

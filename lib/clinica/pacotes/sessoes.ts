@@ -33,8 +33,8 @@ export const TEMPLATE_CONFIRMAR_SESSAO = { nome: "clinica_confirmar_sessao", idi
 export const BUCKET_EVIDENCIAS = "clinica-evidencias";
 
 export const MENSAGENS_SESSAO: Record<string, string> = {
-  duplicado: "Este agendamento já tem sessão registrada.",
-  clinica_sessao_agendamento_ja_baixado: "Este agendamento já tem sessão registrada.",
+  duplicado: "Este serviço já tem sessão registrada neste agendamento.",
+  clinica_sessao_agendamento_ja_baixado: "Este serviço já tem sessão registrada neste agendamento.",
   clinica_sessao_sem_chave: "Pedido sem chave de idempotência.",
   clinica_sessao_tipo_invalido: "Tipo de sessão inválido.",
   clinica_sessao_saldo_invalido: "Serviço do pacote não encontrado.",
@@ -59,6 +59,10 @@ export const MENSAGENS_SESSAO: Record<string, string> = {
   clinica_sem_permissao: "Seu papel não permite esta ação.",
   clinica_modulo_inativo: "Módulo não contratado.",
 };
+
+/** "A", "A e B", "A, B e C". */
+const listarServicos = (nomes: string[]) =>
+  nomes.length <= 1 ? (nomes[0] ?? "") : `${nomes.slice(0, -1).join(", ")} e ${nomes[nomes.length - 1]}`;
 
 const dataHora = (iso: string, fuso: string) =>
   new Intl.DateTimeFormat("pt-BR", { timeZone: fuso, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(
@@ -135,6 +139,40 @@ export async function registrarSessao(
     return { ok: true, data: { id: r.id, status: r.status, saldo: r.saldo ?? null, ja_existia: r.ja_existia, pedido: null } };
   }
 
+  // Lote (vários serviços do mesmo agendamento) por número de QR code: o cliente recebe UM pedido só.
+  // Pela API oficial cada sessão leva o seu modelo (o texto do modelo é fixo, com o saldo de UM serviço).
+  const lote = canal.exige_modelo ? null : (input.lote ?? null);
+  if (lote?.pedido_de) {
+    const { data: base } = await sb
+      .from("clinica_sessoes")
+      .select("pedido_conversation_id, pedido_canal_id, pedido_mensagem_id, pedido_enviado_em, pedido_erro")
+      .eq("organization_id", ctx.orgId)
+      .eq("id", lote.pedido_de)
+      .maybeSingle();
+    const b = base as {
+      pedido_conversation_id: string | null;
+      pedido_canal_id: string | null;
+      pedido_mensagem_id: string | null;
+      pedido_enviado_em: string | null;
+      pedido_erro: string | null;
+    } | null;
+    if (b?.pedido_conversation_id && b.pedido_canal_id === canal.id) {
+      await sb.rpc("fn_clinica_sessao_marcar_pedido", {
+        p_org: ctx.orgId,
+        p_sessao: r.id,
+        p_canal: canal.id,
+        p_conversa: b.pedido_conversation_id,
+        p_mensagem: b.pedido_enviado_em ? b.pedido_mensagem_id : null,
+        p_erro: b.pedido_erro,
+      });
+      return {
+        ok: true,
+        data: { id: r.id, status: r.status, saldo: r.saldo ?? null, ja_existia: false, pedido: { enviado: Boolean(b.pedido_enviado_em), erro: b.pedido_erro } },
+      };
+    }
+    // Sem pedido da primeira para aproveitar (ele falhou antes de existir): segue e manda o seu.
+  }
+
   // Pedido de confirmação pelo WhatsApp (o débito já aconteceu; falha aqui não o desfaz —
   // a sessão fica pendente e cai na fila da gerência se ninguém confirmar).
   let mensagemId: string | null = null;
@@ -152,13 +190,14 @@ export async function registrarSessao(
       .maybeSingle();
     const quando = dataHora((s as { realizada_em: string } | null)?.realizada_em ?? new Date().toISOString(), fuso);
     const nome = rotuloDoContato(pacote.contacts);
+    const listados = lote?.servicos && lote.servicos.length > 1 ? lote.servicos : null;
     const corpo = textoPedidoConfirmacao({
       nome,
-      servico: saldoInfo.servico_nome,
+      servico: listados ? listarServicos(listados) : saldoInfo.servico_nome,
       quando,
       clinica: clinica.ok ? clinica.data.nome_fantasia : "clínica",
-      saldo: r.saldo ?? 0,
-      total: saldoInfo.quantidade_contratada,
+      saldo: listados ? null : (r.saldo ?? 0),
+      total: listados ? null : saldoInfo.quantidade_contratada,
       falta: input.tipo === "falta",
     });
     const msg = await sendMessageHandler(

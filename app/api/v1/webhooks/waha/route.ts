@@ -17,7 +17,9 @@ import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { decidirEntrada } from "@/lib/waha/filtro-de-entrada";
 import { dispatchWahaEvent, type WahaEnvelope } from "@/lib/waha/ingest";
+import { jaIngerida } from "@/lib/waha/ja-ingerida";
 import { authenticateWahaWebhook } from "@/lib/waha/webhook-auth";
 
 export const dynamic = "force-dynamic";
@@ -37,6 +39,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const sessionName = envelope.session;
   if (!sessionName) {
     return fail("invalid_request", "missing session field", 400, { requestId });
+  }
+
+  // Filtro de entrada (lib/waha/filtro-de-entrada.ts): `message` é o gêmeo de `message.any` — ignorar
+  // aqui, antes de qualquer consulta, corta a metade do trabalho de um reenvio de histórico.
+  const decisao = decidirEntrada(envelope, Date.now());
+  if (decisao.acao === "ignorar") {
+    return ok({ accepted: false, reason: decisao.motivo }, { requestId });
   }
 
   const admin = createAdminClient();
@@ -98,6 +107,11 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail("unauthenticated", auth.reason, 401, { requestId });
   }
   const validSignature = auth.signatureVerified;
+
+  // Reenvio de histórico: mensagem antiga que já está gravada não precisa de log nem de ingestão.
+  if (decisao.acao === "conferir_duplicata" && (await jaIngerida(admin, session.organization_id, decisao.externalIds))) {
+    return ok({ accepted: false, reason: "historico_ja_ingerido" }, { requestId });
+  }
 
   const eventType = envelope.event ?? "unknown";
   const externalId = envelope.payload?.id ?? null;

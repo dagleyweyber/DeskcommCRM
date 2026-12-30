@@ -10,7 +10,7 @@ import {
 
 describe("catálogo de módulos Clínica", () => {
   it("espelha o CHECK organization_modules_module_check da migration 0226", () => {
-    expect([...MODULOS_CLINICA]).toEqual(["clinica_pacotes", "clinica_estoque"]);
+    expect([...MODULOS_CLINICA]).toEqual(["clinica_pacotes", "clinica_estoque", "financeiro"]);
   });
 
   it("todo módulo tem nome e descrição para a tela", () => {
@@ -22,7 +22,7 @@ describe("catálogo de módulos Clínica", () => {
 
   it("valida só valores do vocabulário", () => {
     expect(isModuloClinica("clinica_pacotes")).toBe(true);
-    expect(isModuloClinica("financeiro")).toBe(false);
+    expect(isModuloClinica("financeiro")).toBe(true);
     expect(isModuloClinica(undefined)).toBe(false);
     expect(moduloClinicaSchema.safeParse("clinica_estoque").success).toBe(true);
     expect(moduloClinicaSchema.safeParse("CLINICA_ESTOQUE").success).toBe(false);

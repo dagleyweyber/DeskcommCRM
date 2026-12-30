@@ -47,6 +47,10 @@ export const MENSAGENS_VENDA: Record<string, string> = {
   clinica_desconto_acima_do_seu_limite: "Este desconto passa do seu limite. Peça ao dono da clínica para aprovar.",
   clinica_sem_permissao: "Seu papel não permite esta ação.",
   clinica_modulo_inativo: "Módulo não contratado.",
+  clinica_cliente_nome_incompleto: "Informe o nome completo do cliente (nome e sobrenome).",
+  clinica_cliente_cep_invalido: "Informe um CEP válido (8 números).",
+  clinica_cliente_telefone_invalido: "Informe o telefone do cliente com DDD.",
+  clinica_cliente_telefone_em_uso: "Este telefone já é de outro contato desta clínica. Confira o número ou use aquele contato.",
 };
 
 // ---------------------------------------------------------------------------
@@ -58,6 +62,16 @@ export async function criarVenda(
   orgId: string,
   input: VendaInput,
 ): Promise<Resultado<VendaCriada>> {
+  // 1º o cadastro do cliente (0255): o contrato sai com nome completo, CEP e
+  // telefone. Fica gravado mesmo se a venda falhar depois — é dado correto do
+  // cliente, e a venda reenviada (mesma chave) não repete nada.
+  const cadastro = await sb.rpc("fn_clinica_completar_cadastro_cliente", {
+    p_org: orgId,
+    p_contato: input.contact_id,
+    p_dados: input.cadastro,
+  });
+  if (cadastro.error) return { ok: false, error: cadastro.error };
+
   const documento: Record<string, string> = {};
   if (input.documento?.cpf) {
     documento.cpf_hash = hashCpf(input.documento.cpf);
@@ -178,7 +192,16 @@ export async function lerVenda(sb: SupabaseClient, orgId: string, id: string): P
 // ---------------------------------------------------------------------------
 
 export interface ContextoNovaVenda {
-  contato: { id: string; nome: string; tem_cpf: boolean; nascimento: string | null; telefone: string | null };
+  contato: {
+    id: string;
+    nome: string;
+    /** Nome gravado no cadastro (pode estar incompleto — a tela pede o completo). */
+    nome_cadastro: string;
+    tem_cpf: boolean;
+    nascimento: string | null;
+    telefone: string | null;
+    cep: string | null;
+  };
   lead: { id: string; titulo: string; origem: string } | null;
 }
 
@@ -190,7 +213,7 @@ export async function contextoNovaVenda(
 ): Promise<Resultado<ContextoNovaVenda | null>> {
   const { data: c, error } = await sb
     .from("contacts")
-    .select("id, name, display_name, cpf_hash, birthdate, phone_number, is_anonymized, is_merged_into")
+    .select("id, name, display_name, cpf_hash, birthdate, phone_number, postal_code, is_anonymized, is_merged_into")
     .eq("organization_id", orgId)
     .eq("id", contactId)
     .maybeSingle();
@@ -203,6 +226,7 @@ export async function contextoNovaVenda(
         cpf_hash: string | null;
         birthdate: string | null;
         phone_number: string | null;
+        postal_code: string | null;
         is_anonymized: boolean;
         is_merged_into: string | null;
       }
@@ -227,9 +251,11 @@ export async function contextoNovaVenda(
       contato: {
         id: contato.id,
         nome: rotuloDoContato(contato),
+        nome_cadastro: (contato.name ?? contato.display_name ?? "").trim(),
         tem_cpf: !!contato.cpf_hash,
         nascimento: contato.birthdate,
         telefone: contato.phone_number,
+        cep: contato.postal_code,
       },
       lead: lead ? { id: lead.id, titulo: lead.title, origem: lead.source } : null,
     },

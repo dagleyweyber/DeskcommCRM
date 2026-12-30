@@ -114,7 +114,7 @@ describe("POST — ligar e suspender", () => {
   });
 
   it("módulo fora do catálogo é 400", async () => {
-    const r = await post({ module: "financeiro", status: "active", reason: "contratou hoje" });
+    const r = await post({ module: "inexistente", status: "active", reason: "contratou hoje" });
     expect(r.status).toBe(400);
   });
 

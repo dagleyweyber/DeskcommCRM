@@ -9,7 +9,7 @@ import { AgentsList } from "./_components/AgentsList";
 export const dynamic = "force-dynamic";
 
 const AGENT_COLUMNS =
-  "id, organization_id, name, description, model, system_prompt, is_active, is_default, kind, priority, published_version_id, archived_at, config, guardrails, active_kb_version_id, created_at, updated_at";
+  "id, organization_id, name, description, model, system_prompt, is_active, is_default, kind, priority, published_version_id, paused_version_id, archived_at, config, guardrails, active_kb_version_id, created_at, updated_at";
 
 export default async function AgentsListPage() {
   const user = await requireAuth();

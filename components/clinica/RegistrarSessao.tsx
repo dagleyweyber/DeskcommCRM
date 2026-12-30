@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -24,6 +24,8 @@ import { AssinaturaNaTela } from "./AssinaturaNaTela";
 export interface AgendamentoDaSessao {
   id: string;
   event_type_id: string | null;
+  /** Serviços do agendamento (0256): o pacote já ligado a cada um vira a sugestão. */
+  servicos?: { event_type_id: string | null; saldo_id: string | null }[];
 }
 
 interface Props {
@@ -52,8 +54,6 @@ function Formulario({ contactId, agendamento, aoFechar }: Omit<Props, "aberto">)
   const pacotes = usePacotes({ contactId });
   const registrar = useRegistrarSessao();
   const presencial = useConfirmarPresencial();
-  // Uma chave por abertura: clique duplo ou rede instável não baixam duas vezes.
-  const [chave] = useState(randomId);
 
   const opcoes = useMemo(
     () =>
@@ -65,51 +65,93 @@ function Formulario({ contactId, agendamento, aoFechar }: Omit<Props, "aberto">)
             .map((s) => ({
               saldoId: s.saldo_id,
               eventTypeId: s.event_type_id,
+              servico: s.servico_nome,
               rotulo: `${s.servico_nome} — ${p.nome} (restam ${s.saldo} de ${s.quantidade_contratada})`,
             })),
         ),
     [pacotes.data],
   );
-  const sugerido = opcoes.find((o) => agendamento?.event_type_id && o.eventTypeId === agendamento.event_type_id) ?? opcoes[0];
+  // Os serviços do agendamento: todos os itens (0256) ou, sem itens, o serviço principal.
+  const idsDoAgendamento = (
+    agendamento?.servicos && agendamento.servicos.length > 0
+      ? agendamento.servicos.map((s) => s.event_type_id)
+      : [agendamento?.event_type_id ?? null]
+  ).filter((x): x is string => Boolean(x));
+  const doAgendamento = (o: { saldoId: string; eventTypeId: string | null }) =>
+    Boolean(
+      agendamento?.servicos?.some((x) => x.saldo_id && x.saldo_id === o.saldoId) || (o.eventTypeId && idsDoAgendamento.includes(o.eventTypeId)),
+    );
+  // Com agendamento, só os serviços DELE podem ser baixados (o banco recusa os outros); sem agendamento, qualquer um do pacote.
+  const candidatas = agendamento && idsDoAgendamento.length > 0 ? opcoes.filter(doAgendamento) : opcoes;
 
-  const [saldoEscolhido, setSaldoEscolhido] = useState<string | null>(null);
+  // Marcados pela atendente; sem mexer, vêm marcados todos os serviços do agendamento (ou o primeiro do pacote).
+  const [marcados, setMarcados] = useState<Set<string> | null>(null);
   const [tipo, setTipo] = useState<TipoSessao>("realizada");
   const [modo, setModo] = useState<"whatsapp" | "presencial">("whatsapp");
   const [canalEscolhido, setCanalEscolhido] = useState<string | null>(null);
   const [png, setPng] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const canais = useCanaisSessao(modo === "whatsapp");
+  // Uma chave por serviço, estável: tentar de novo depois de uma falha no meio não baixa duas vezes.
+  const chaves = useRef(new Map<string, string>());
+  const chaveDoSaldo = (saldoId: string) => {
+    let k = chaves.current.get(saldoId);
+    if (!k) {
+      k = randomId();
+      chaves.current.set(saldoId, k);
+    }
+    return k;
+  };
 
-  const saldoId = saldoEscolhido ?? sugerido?.saldoId ?? null;
+  const selecionados = marcados ?? new Set(agendamento && candidatas.length > 0 ? candidatas.map((o) => o.saldoId) : candidatas.slice(0, 1).map((o) => o.saldoId));
+  const escolhidas = candidatas.filter((o) => selecionados.has(o.saldoId));
+  const alternar = (saldoId: string) => {
+    const novo = new Set(selecionados);
+    if (novo.has(saldoId)) novo.delete(saldoId);
+    else novo.add(saldoId);
+    setMarcados(novo);
+  };
+
   const disponiveis = (canais.data ?? []).filter((c) => !c.bloqueio);
   const canalId = canalEscolhido ?? disponiveis[0]?.id ?? null;
-  const servicoDiferente =
-    !!agendamento?.event_type_id && !!saldoId && opcoes.find((o) => o.saldoId === saldoId)?.eventTypeId !== agendamento.event_type_id;
   const ocupado = registrar.isPending || presencial.isPending;
-  const pronto = !!saldoId && !servicoDiferente && (modo === "whatsapp" ? !!canalId : !!png);
+  const semServicoDoAgendamento = Boolean(agendamento) && idsDoAgendamento.length > 0 && candidatas.length === 0;
+  const pronto = escolhidas.length > 0 && (modo === "whatsapp" ? !!canalId : !!png);
 
   async function salvar() {
-    if (!saldoId) return;
+    if (escolhidas.length === 0) return;
     setErro(null);
+    const nomes = escolhidas.map((o) => o.servico);
+    let primeira: string | null = null;
+    let feitas = 0;
+    let semPedido: string | null = null;
     try {
-      const r = await registrar.mutateAsync({
-        idempotency_key: chave,
-        saldo_id: saldoId,
-        tipo,
-        appointment_id: agendamento?.id ?? null,
-        confirmacao: modo === "whatsapp" && canalId ? { modo: "whatsapp", canal_id: canalId } : { modo: "presencial" },
-      });
-      if (modo === "presencial" && png) {
-        await presencial.mutateAsync({ id: r.id, png });
-        toast.success("Sessão registrada e confirmada pelo cliente.");
-      } else if (r.pedido && !r.pedido.enviado) {
-        toast.warning(`Sessão registrada, mas o pedido de confirmação não saiu: ${r.pedido.erro ?? "erro desconhecido"}.`);
-      } else {
-        toast.success("Sessão registrada. O cliente recebeu o pedido de confirmação no WhatsApp.");
+      for (const o of escolhidas) {
+        const r = await registrar.mutateAsync({
+          idempotency_key: chaveDoSaldo(o.saldoId),
+          saldo_id: o.saldoId,
+          tipo,
+          appointment_id: agendamento?.id ?? null,
+          confirmacao: modo === "whatsapp" && canalId ? { modo: "whatsapp", canal_id: canalId } : { modo: "presencial" },
+          ...(escolhidas.length > 1 ? { lote: primeira ? { pedido_de: primeira } : { servicos: nomes } } : {}),
+        });
+        primeira ??= r.id;
+        feitas += 1;
+        if (modo === "presencial" && png) await presencial.mutateAsync({ id: r.id, png });
+        else if (r.pedido && !r.pedido.enviado) semPedido = r.pedido.erro ?? "erro desconhecido";
       }
+      const quantas = escolhidas.length > 1 ? `${escolhidas.length} sessões registradas` : "Sessão registrada";
+      if (modo === "presencial" && png) toast.success(`${quantas} e confirmada${escolhidas.length > 1 ? "s" : ""} pelo cliente.`);
+      else if (semPedido) toast.warning(`${quantas}, mas o pedido de confirmação não saiu: ${semPedido}.`);
+      else toast.success(`${quantas}. O cliente recebeu o pedido de confirmação no WhatsApp.`);
       aoFechar();
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível registrar a sessão.");
+      const msg = e instanceof Error ? e.message : "Não foi possível registrar a sessão.";
+      setErro(
+        feitas > 0
+          ? `${msg} (${feitas} de ${escolhidas.length} já foram registradas; ao tentar de novo, só as que faltam são baixadas.)`
+          : msg,
+      );
     }
   }
 
@@ -117,7 +159,7 @@ function Formulario({ contactId, agendamento, aoFechar }: Omit<Props, "aberto">)
     <>
       <DialogHeader>
         <DialogTitle>Registrar sessão</DialogTitle>
-        <DialogDescription>Desconta 1 sessão do pacote do cliente agora. Se ele não reconhecer, a sessão volta ao saldo.</DialogDescription>
+        <DialogDescription>Desconta 1 sessão de cada serviço marcado, agora. Se o cliente não reconhecer, a sessão volta ao saldo.</DialogDescription>
       </DialogHeader>
 
       {pacotes.isLoading ? (
@@ -132,22 +174,30 @@ function Formulario({ contactId, agendamento, aoFechar }: Omit<Props, "aberto">)
         </p>
       ) : (
         <div className="space-y-4">
-          <div className="space-y-1">
-            <Label htmlFor="sessao-saldo">Serviço do pacote</Label>
-            <Select value={saldoId ?? undefined} onValueChange={setSaldoEscolhido}>
-              <SelectTrigger id="sessao-saldo">
-                <SelectValue placeholder="Escolha" />
-              </SelectTrigger>
-              <SelectContent>
-                {opcoes.map((o) => (
-                  <SelectItem key={o.saldoId} value={o.saldoId}>
-                    {o.rotulo}
-                  </SelectItem>
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-medium">
+              {candidatas.length > 1 ? "Serviços realizados (marque todos)" : "Serviço do pacote"}
+            </legend>
+            {semServicoDoAgendamento ? (
+              <p className="text-xs text-error-fg">Nenhum serviço deste agendamento tem saldo no pacote do cliente.</p>
+            ) : (
+              <ul className="space-y-1" data-testid="servicos-da-sessao">
+                {candidatas.map((o) => (
+                  <li key={o.saldoId}>
+                    <label className="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-accent-soft">
+                      <input
+                        type="checkbox"
+                        className="mt-0.5 size-4 accent-primary"
+                        checked={selecionados.has(o.saldoId)}
+                        onChange={() => alternar(o.saldoId)}
+                      />
+                      <span>{o.rotulo}</span>
+                    </label>
+                  </li>
                 ))}
-              </SelectContent>
-            </Select>
-            {servicoDiferente && <p className="text-xs text-error-fg">O serviço do agendamento é diferente deste. Escolha o serviço certo.</p>}
-          </div>
+              </ul>
+            )}
+          </fieldset>
 
           <fieldset className="space-y-1">
             <legend className="text-sm font-medium">O cliente</legend>
@@ -211,7 +261,7 @@ function Formulario({ contactId, agendamento, aoFechar }: Omit<Props, "aberto">)
           Voltar
         </Button>
         <Button onClick={salvar} disabled={!pronto || ocupado || opcoes.length === 0}>
-          {ocupado ? "Registrando…" : "Registrar sessão"}
+          {ocupado ? "Registrando…" : escolhidas.length > 1 ? `Registrar ${escolhidas.length} sessões` : "Registrar sessão"}
         </Button>
       </DialogFooter>
     </>

@@ -84,11 +84,33 @@ export function textoDeConfirmacao(codigoContrato: string, codigo: string): stri
   return `Confirmo que estou assinando o contrato ${codigoContrato}. Código: ${codigo}`;
 }
 
-/** wa.me só aceita dígitos; sem número conhecido, a página orienta a responder na conversa. */
+/**
+ * Celular BR gravado sem o nono dígito (55 + DDD + 8 dígitos começando em 6-9 —
+ * é como o WhatsApp Web/QR devolve o número de contas antigas) → com o 9. O
+ * wa.me com o número incompleto pode abrir outra conversa/conta no celular do
+ * cliente; com o 9 é o número canônico. Fixo (começa em 2-5) fica como está.
+ */
+export function numeroCanonicoWhatsApp(digitos: string): string {
+  const m = /^55(\d{2})([6-9]\d{7})$/.exec(digitos);
+  return m ? `55${m[1]}9${m[2]}` : digitos;
+}
+
+/** "+55 (84) 99982-4155" para o cliente conferir na tela; null sem número. */
+export function numeroParaExibir(telefoneClinica: string | null): string | null {
+  const d = numeroCanonicoWhatsApp((telefoneClinica ?? "").replace(/\D/g, ""));
+  const m = /^55(\d{2})(\d{4,5})(\d{4})$/.exec(d);
+  return m ? `+55 (${m[1]}) ${m[2]}-${m[3]}` : d.length >= 10 ? `+${d}` : null;
+}
+
+/**
+ * Link do código de confirmação: SEMPRE o número que enviou o contrato
+ * (`telefoneClinica` = o canal gravado na assinatura). wa.me só aceita dígitos;
+ * sem número conhecido, a página orienta a responder na conversa.
+ */
 export function linkWhatsApp(telefoneClinica: string | null, texto: string): string | null {
   const digitos = (telefoneClinica ?? "").replace(/\D/g, "");
   if (digitos.length < 10) return null;
-  return `https://wa.me/${digitos}?text=${encodeURIComponent(texto)}`;
+  return `https://wa.me/${numeroCanonicoWhatsApp(digitos)}?text=${encodeURIComponent(texto)}`;
 }
 
 /**

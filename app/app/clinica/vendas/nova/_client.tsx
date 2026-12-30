@@ -26,7 +26,10 @@ import {
   MAX_PARCELAS,
   ROTULO_FORMA_PAGAMENTO,
   ROTULO_STATUS_VENDA,
+  cepValido,
   descontoEmCentavos,
+  formatarCep,
+  nomeCompleto,
   excedeLimite,
   parcelasDoPagamento,
   type DescontoVenda,
@@ -37,6 +40,7 @@ import {
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 import { formatCentsBRL } from "@/lib/money";
 import { randomId } from "@/lib/random-id";
+import { normalizePhoneBR } from "@/lib/leads/lead-form-shared";
 import { isValidCpf } from "@/lib/schemas/contacts";
 
 export type PapelVenda = "agent" | "manager" | "admin";
@@ -205,6 +209,10 @@ function Carrinho({
   const [descValor, setDescValor] = useState<number | null>(null);
   const [cpf, setCpf] = useState("");
   const [nascimento, setNascimento] = useState("");
+  // null = ainda não editado → mostra o que o contato já tem.
+  const [nomeEditado, setNomeEditado] = useState<string | null>(null);
+  const [cepEditado, setCepEditado] = useState<string | null>(null);
+  const [telefone, setTelefone] = useState("");
   const [pagamentos, setPagamentos] = useState<Pagamento[]>(() => [novoPagamento()]);
   const [observacoes, setObservacoes] = useState("");
   const [erro, setErro] = useState<string | null>(null);
@@ -241,6 +249,9 @@ function Carrinho({
   }
 
   const { contato, lead, config } = ctx.data;
+  const nome = nomeEditado ?? contato.nome_cadastro;
+  const cep = cepEditado ?? formatarCep(contato.cep ?? "");
+  const telefoneE164 = contato.telefone ? null : normalizePhoneBR(telefone);
   const limite = papel === "admin" ? null : papel === "manager" ? config.desconto_max_pct_gerente : config.desconto_max_pct_atendente;
 
   const subtotal = linhas.reduce((s, l) => s + l.quantidade * (catalogo.get(`${l.tipo}:${l.ref_id}`)?.preco ?? 0), 0);
@@ -264,7 +275,10 @@ function Carrinho({
 
   const pendencias: string[] = [];
   if (linhas.length === 0) pendencias.push("Adicione um pacote ou produto.");
+  if (!nomeCompleto(nome)) pendencias.push("Informe o nome completo do cliente (nome e sobrenome).");
   if (!contato.tem_cpf && !isValidCpf(cpf)) pendencias.push("Informe um CPF válido.");
+  if (!contato.telefone && !telefoneE164) pendencias.push("Informe o telefone do cliente com DDD.");
+  if (!cepValido(cep)) pendencias.push("Informe o CEP do cliente.");
   if (!contato.nascimento && !nascimento) pendencias.push("Informe a data de nascimento.");
   if (!pctValido) pendencias.push("Desconto em % deve ficar entre 0 e 100.");
   if (descontoCents > subtotal) pendencias.push("O desconto não pode passar do valor da venda.");
@@ -303,6 +317,7 @@ function Carrinho({
               ...(!contato.nascimento ? { nascimento } : {}),
             }
           : undefined,
+      cadastro: { nome, cep, ...(telefoneE164 ? { telefone: telefoneE164 } : {}) },
       itens: linhas.map((l) => ({ tipo: l.tipo, ref_id: l.ref_id, quantidade: l.quantidade })),
       desconto,
       pagamentos:
@@ -458,17 +473,35 @@ function Carrinho({
         </CardContent>
       </Card>
 
-      {/* Documento */}
-      {(!contato.tem_cpf || !contato.nascimento) && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Dados do cliente</CardTitle>
-            <CardDescription>Obrigatórios para o contrato. Ficam salvos no contato (o CPF, cifrado).</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2">
-            {!contato.tem_cpf && (
-              <div className="space-y-1">
-                <Label htmlFor="cpf">CPF</Label>
+      {/* Cadastro do cliente — tudo que o contrato precisa (0229 + 0255) */}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Dados do cliente</CardTitle>
+          <CardDescription>
+            Obrigatórios para o contrato sair completo. Ficam salvos no cadastro do cliente (o CPF, cifrado).
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1 sm:col-span-2">
+            <Label htmlFor="nome-completo">Nome completo</Label>
+            <Input
+              id="nome-completo"
+              autoComplete="off"
+              placeholder="Nome e sobrenome, como no documento"
+              value={nome}
+              aria-invalid={nome.trim() !== "" && !nomeCompleto(nome)}
+              onChange={(e) => setNomeEditado(e.target.value)}
+            />
+            {nome.trim() !== "" && !nomeCompleto(nome) && (
+              <p className="text-xs text-error-fg">Escreva nome e sobrenome.</p>
+            )}
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="cpf">CPF</Label>
+            {contato.tem_cpf ? (
+              <p className="py-2 text-sm text-muted-foreground">Já cadastrado</p>
+            ) : (
+              <>
                 <Input
                   id="cpf"
                   inputMode="numeric"
@@ -479,23 +512,62 @@ function Carrinho({
                   onChange={(e) => setCpf(mascaraCpf(e.target.value))}
                 />
                 {cpf.length === 14 && !isValidCpf(cpf) && <p className="text-xs text-error-fg">CPF inválido.</p>}
-              </div>
+              </>
             )}
-            {!contato.nascimento && (
-              <div className="space-y-1">
-                <Label htmlFor="nascimento">Data de nascimento</Label>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="nascimento">Data de nascimento</Label>
+            {contato.nascimento ? (
+              <p className="py-2 text-sm text-muted-foreground">
+                {contato.nascimento.split("-").reverse().join("/")}
+              </p>
+            ) : (
+              <Input
+                id="nascimento"
+                type="date"
+                max={new Date().toISOString().slice(0, 10)}
+                value={nascimento}
+                onChange={(e) => setNascimento(e.target.value)}
+              />
+            )}
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="telefone">Telefone (WhatsApp)</Label>
+            {contato.telefone ? (
+              <p className="py-2 text-sm text-muted-foreground">{contato.telefone}</p>
+            ) : (
+              <>
                 <Input
-                  id="nascimento"
-                  type="date"
-                  max={new Date().toISOString().slice(0, 10)}
-                  value={nascimento}
-                  onChange={(e) => setNascimento(e.target.value)}
+                  id="telefone"
+                  type="tel"
+                  inputMode="tel"
+                  autoComplete="off"
+                  placeholder="(84) 99999-9999"
+                  value={telefone}
+                  aria-invalid={telefone.trim() !== "" && !telefoneE164}
+                  onChange={(e) => setTelefone(e.target.value)}
                 />
-              </div>
+                {telefone.trim() !== "" && !telefoneE164 && (
+                  <p className="text-xs text-error-fg">Telefone inválido — use DDD + número.</p>
+                )}
+              </>
             )}
-          </CardContent>
-        </Card>
-      )}
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="cep">CEP</Label>
+            <Input
+              id="cep"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="00000-000"
+              value={cep}
+              aria-invalid={cep.length === 9 && !cepValido(cep)}
+              onChange={(e) => setCepEditado(formatarCep(e.target.value))}
+            />
+            {cep.length === 9 && !cepValido(cep) && <p className="text-xs text-error-fg">CEP inválido.</p>}
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Pagamento */}
       <Card>

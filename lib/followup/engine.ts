@@ -13,7 +13,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { logger } from "@/lib/logger";
 
-import { flowGraphSchema, type FlowGraph, type FlowNode } from "./graph-schema";
+import { flowGraphSchema, type FlowGraph, type FlowNode, type FollowupVariableMapping } from "./graph-schema";
 import {
   ACTION_RECHECK_MS,
   BACKOFF_MS,
@@ -55,7 +55,7 @@ export interface FollowupJobRequest {
   payload: {
     followup_enrollment_id: string;
     node_id: string;
-    purpose: "send_message" | "send_media" | "send_template" | "classify" | "plan_timing";
+    purpose: "send_message" | "send_media" | "send_template" | "send_meta_template" | "send_text" | "classify" | "plan_timing";
     /** action (mode 'ai_message') — Task 5.1: repassado ao turno pra virar o bloco de orientação. */
     prompt_hint?: string;
     /** ai_classify — Task 5.1: classes possíveis + dica opcional pro classificador. */
@@ -72,6 +72,12 @@ export interface FollowupJobRequest {
     caption?: string;
     /** action (mode 'template') — envio determinístico, sem LLM: o texto já está pronto. */
     template_id?: string;
+    /** action (mode 'meta_template') — modelo aprovado da Meta + de onde sai cada variável. */
+    template_name?: string;
+    template_language?: string;
+    variable_mapping?: FollowupVariableMapping;
+    /** action (mode 'custom_text') — texto digitado no nó. */
+    text?: string;
   };
 }
 
@@ -203,6 +209,16 @@ function turnPayloadExtras(node: FlowNode, smartWaits: EsperaAdaptativa[]): Part
   }
   if (node.type === "action" && node.config.mode === "template") {
     return { template_id: node.config.template_id };
+  }
+  if (node.type === "action" && node.config.mode === "meta_template") {
+    return {
+      template_name: node.config.template_name,
+      template_language: node.config.template_language,
+      variable_mapping: node.config.variable_mapping,
+    };
+  }
+  if (node.type === "action" && node.config.mode === "custom_text") {
+    return { text: node.config.text };
   }
   if (node.type === "ai_classify") {
     return { classes: node.config.classes, ...(node.config.hint !== undefined ? { hint: node.config.hint } : {}) };

@@ -9180,6 +9180,16 @@ alter table public.agent_inbox_items
     -- cancelar — sem este aviso, a vaga ficaria presa sem ninguém saber. Entra
     -- NESTA lista pela mesma razão das de cima (bloco único por constraint, #159).
     'appointment_declined',
+    -- (migration 0245) Estoque da clínica: produto abaixo do mínimo (R-EST-10) e
+    -- lote vencendo/vencido (R-EST-05). Abertos e fechados por
+    -- fn_estoque_reconciliar_alertas junto com o estado em estoque_alertas. Entra
+    -- NESTA lista pela mesma razão das de cima (bloco único por constraint, #159).
+    'estoque_abaixo_minimo',
+    'estoque_lote_validade',
+    -- (migration 0253) Pedido de transferência da rede (central ↔ loja): um aviso
+    -- por passo do pedido, resolvido no passo seguinte. Entra NESTA lista pela
+    -- mesma razão das de cima (bloco único por constraint, #159).
+    'estoque_transferencia',
     'other'
   ));
 
@@ -24600,6 +24610,2446 @@ $$;
 revoke execute on function public.fn_estoque_estornar(uuid, uuid, text) from public, anon;
 grant execute on function public.fn_estoque_estornar(uuid, uuid, text) to authenticated;
 
+-- ---- Clínica: alertas de estoque — mínimo e validade do lote (migration 0245) ----
+-- Espelho idempotente da migration 0245 (racional no arquivo dela). Os kinds
+-- 'estoque_abaixo_minimo' e 'estoque_lote_validade' entraram no bloco ÚNICO de
+-- agent_inbox_items_kind_check acima (#159), não aqui.
+-- ---------------------------------------------------------------------------
+-- Níveis (mínimo / máximo) por depósito e produto
+-- ---------------------------------------------------------------------------
+create table if not exists public.estoque_niveis (
+  deposito_id uuid not null references public.estoque_depositos(id) on delete cascade,
+  produto_id uuid not null references public.clinica_produtos(id),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  minimo numeric(14,3) not null default 0 check (minimo >= 0 and minimo <= 1000000),
+  -- Até quanto repor. Sem máximo, a sugestão de compra repõe até 2× o mínimo.
+  maximo numeric(14,3) check (maximo is null or (maximo > 0 and maximo <= 1000000)),
+  updated_at timestamptz not null default now(),
+  updated_by uuid references auth.users(id) on delete set null,
+  primary key (deposito_id, produto_id),
+  constraint estoque_niveis_maximo_acima check (maximo is null or maximo > minimo)
+);
+
+comment on table public.estoque_niveis is
+  'Estoque mínimo (e máximo opcional) por depósito e produto. Mínimo 0 = sem alerta. Escrita só por fn_estoque_nivel_salvar. Migration 0245.';
+
+create index if not exists idx_estoque_niveis_org on public.estoque_niveis (organization_id) where minimo > 0;
+
+-- ---------------------------------------------------------------------------
+-- Estado dos alertas
+-- ---------------------------------------------------------------------------
+create table if not exists public.estoque_alertas (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  deposito_id uuid not null references public.estoque_depositos(id) on delete cascade,
+  produto_id uuid not null references public.clinica_produtos(id),
+  lote_id uuid references public.estoque_lotes(id),
+  tipo text not null check (tipo in ('abaixo_minimo', 'lote_vencendo', 'lote_vencido')),
+  -- Retrato do momento em que abriu (o texto do aviso; a tela lê o saldo atual).
+  quantidade numeric(14,3) not null,
+  minimo numeric(14,3),
+  validade date,
+  -- Item da Central criado junto. Sem FK (ADR-0005: estoque_* não aponta para
+  -- tabelas do CRM); a função cria e resolve os dois na mesma transação.
+  inbox_item_id uuid,
+  aberto_em timestamptz not null default now(),
+  resolvido_em timestamptz,
+  constraint estoque_alertas_lote_coerente
+    check ((tipo = 'abaixo_minimo') = (lote_id is null)),
+  constraint estoque_alertas_validade_coerente
+    check ((tipo = 'abaixo_minimo') = (validade is null))
+);
+
+comment on table public.estoque_alertas is
+  'Alertas de estoque (abaixo do mínimo, lote vencendo/vencido): um ABERTO por condição; fecha quando a condição passa (R-EST-10). Escrita só por fn_estoque_reconciliar_alertas. Migration 0245.';
+
+-- "Uma vez por cruzamento": no máximo um aberto por condição.
+create unique index if not exists uq_estoque_alertas_aberto_produto
+  on public.estoque_alertas (deposito_id, produto_id, tipo)
+  where resolvido_em is null and lote_id is null;
+create unique index if not exists uq_estoque_alertas_aberto_lote
+  on public.estoque_alertas (deposito_id, lote_id, tipo)
+  where resolvido_em is null and lote_id is not null;
+create index if not exists idx_estoque_alertas_org_abertos
+  on public.estoque_alertas (organization_id, aberto_em desc) where resolvido_em is null;
+create index if not exists idx_estoque_alertas_produto
+  on public.estoque_alertas (organization_id, produto_id, aberto_em desc);
+
+-- ---------------------------------------------------------------------------
+-- RLS / grants: leitura pela org com o módulo; escrita só pelas funções
+-- ---------------------------------------------------------------------------
+alter table public.estoque_niveis enable row level security;
+alter table public.estoque_alertas enable row level security;
+
+drop policy if exists estoque_niveis_select on public.estoque_niveis;
+create policy estoque_niveis_select on public.estoque_niveis for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_estoque')));
+
+drop policy if exists estoque_alertas_select on public.estoque_alertas;
+create policy estoque_alertas_select on public.estoque_alertas for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_estoque')));
+
+revoke all on public.estoque_niveis from anon;
+revoke all on public.estoque_alertas from anon;
+revoke insert, update, delete on public.estoque_niveis from authenticated;
+revoke insert, update, delete on public.estoque_alertas from authenticated;
+grant all on public.estoque_niveis to service_role;
+grant all on public.estoque_alertas to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Quanto comprar: até o máximo; sem máximo, até 2× o mínimo (§6.3).
+-- Espelho em TypeScript: `sugestaoDeCompra` (lib/clinica/estoque) — teste cobra os dois.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_sugestao_compra(p_saldo numeric, p_minimo numeric, p_maximo numeric)
+returns numeric
+language sql
+immutable
+set search_path to 'public'
+as $$
+  select greatest(0, ceil(coalesce(p_maximo, 2 * p_minimo) - p_saldo));
+$$;
+
+revoke execute on function public.fn_estoque_sugestao_compra(numeric, numeric, numeric) from public, anon;
+grant execute on function public.fn_estoque_sugestao_compra(numeric, numeric, numeric) to authenticated, service_role;
+
+-- Quantidade em pt-BR para o texto do aviso: 12 · 12,5 · 0,125
+create or replace function public.fn_estoque_qtd_texto(p numeric)
+returns text
+language sql
+immutable
+set search_path to 'public'
+as $$
+  select replace(trim_scale(p)::text, '.', ',');
+$$;
+
+revoke execute on function public.fn_estoque_qtd_texto(numeric) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- O que vale AGORA: produto abaixo do mínimo; lote com saldo vencendo em até
+-- 30 dias (R-EST-05) ou já vencido. Só CALCULA (stable, sem escrita).
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_condicoes_alerta(p_org uuid, p_hoje date)
+returns table (
+  deposito_id uuid, produto_id uuid, lote_id uuid, tipo text,
+  quantidade numeric, minimo numeric, maximo numeric, validade date,
+  produto_nome text, unidade text, deposito_nome text, lote_codigo text
+)
+language sql
+stable
+set search_path to 'public'
+as $$
+  select n.deposito_id, n.produto_id, null::uuid, 'abaixo_minimo'::text,
+         coalesce(p.quantidade, 0)::numeric, n.minimo::numeric, n.maximo::numeric, null::date,
+         pr.nome, pr.unidade, d.nome, null::text
+    from public.estoque_niveis n
+    join public.clinica_produtos pr on pr.id = n.produto_id and pr.arquivado_em is null
+    join public.estoque_depositos d on d.id = n.deposito_id and d.ativo
+    left join public.estoque_posicoes p on p.deposito_id = n.deposito_id and p.produto_id = n.produto_id
+   where n.organization_id = p_org
+     and n.minimo > 0
+     and coalesce(p.quantidade, 0) < n.minimo
+  union all
+  select s.deposito_id, s.produto_id, s.lote_id,
+         case when s.validade < p_hoje then 'lote_vencido' else 'lote_vencendo' end,
+         s.quantidade::numeric, null::numeric, null::numeric, s.validade,
+         pr.nome, pr.unidade, d.nome, s.codigo
+    from public.estoque_lote_saldos s
+    join public.clinica_produtos pr on pr.id = s.produto_id and pr.arquivado_em is null
+    join public.estoque_depositos d on d.id = s.deposito_id and d.ativo
+   where s.organization_id = p_org
+     and s.quantidade > 0
+     and s.validade is not null
+     and s.validade <= p_hoje + 30;
+$$;
+
+revoke execute on function public.fn_estoque_condicoes_alerta(uuid, date) from public, anon, authenticated;
+grant execute on function public.fn_estoque_condicoes_alerta(uuid, date) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Reconciliação: abre o que passou a valer, fecha o que deixou de valer
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_reconciliar_alertas(p_org uuid, p_agora timestamptz default now())
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_fuso text;
+  v_hoje date;
+  v_abertos integer := 0;
+  v_resolvidos integer := 0;
+  c record;
+  v_alerta uuid;
+  v_inbox uuid;
+  v_titulo text;
+  v_corpo text;
+  v_kind text;
+  v_severidade text;
+  v_sugestao numeric;
+begin
+  -- Módulo conferido na tabela (o cron roda como serviço, sem usuário).
+  if not exists (select 1 from public.organization_modules om
+                  where om.organization_id = p_org and om.module = 'clinica_estoque' and om.status = 'active') then
+    return jsonb_build_object('abertos', 0, 'resolvidos', 0, 'pulado', 'modulo_inativo');
+  end if;
+
+  -- Duas passadas da mesma org ao mesmo tempo (cron + alguém salvando um
+  -- mínimo): a segunda não espera nem duplica — a próxima passada acerta.
+  if not pg_try_advisory_xact_lock(hashtextextended('estoque_alertas:' || p_org::text, 0)) then
+    return jsonb_build_object('abertos', 0, 'resolvidos', 0, 'pulado', 'em_andamento');
+  end if;
+
+  -- "Hoje" no fuso da clínica: o lote vence no dia de lá, não no UTC.
+  select coalesce((select z.name from pg_timezone_names z where z.name = o.timezone limit 1), 'America/Sao_Paulo')
+    into v_fuso
+    from public.organizations o
+   where o.id = p_org;
+  v_hoje := (p_agora at time zone coalesce(v_fuso, 'America/Sao_Paulo'))::date;
+
+  -- 1 · Fecha o que deixou de valer (e o aviso da Central junto).
+  with fechados as (
+    update public.estoque_alertas a
+       set resolvido_em = p_agora
+     where a.organization_id = p_org
+       and a.resolvido_em is null
+       and not exists (
+         select 1 from public.fn_estoque_condicoes_alerta(p_org, v_hoje) k
+          where k.deposito_id = a.deposito_id
+            and k.produto_id = a.produto_id
+            and k.tipo = a.tipo
+            and k.lote_id is not distinct from a.lote_id
+       )
+    returning a.inbox_item_id
+  ), central as (
+    update public.agent_inbox_items i
+       set status = 'resolved'
+      from fechados f
+     where i.id = f.inbox_item_id
+       and i.organization_id = p_org
+       and i.status <> 'resolved'
+    returning i.id
+  )
+  select count(*) into v_resolvidos from fechados;
+
+  -- 2 · Abre o que passou a valer (um por condição — índice único parcial).
+  for c in
+    select * from public.fn_estoque_condicoes_alerta(p_org, v_hoje) x
+     where not exists (
+       select 1 from public.estoque_alertas a
+        where a.deposito_id = x.deposito_id
+          and a.produto_id = x.produto_id
+          and a.tipo = x.tipo
+          and a.lote_id is not distinct from x.lote_id
+          and a.resolvido_em is null
+     )
+     order by x.produto_nome, x.validade nulls first
+  loop
+    if c.tipo = 'abaixo_minimo' then
+      v_sugestao := public.fn_estoque_sugestao_compra(c.quantidade, c.minimo, c.maximo);
+      v_kind := 'estoque_abaixo_minimo';
+      v_severidade := case when c.quantidade <= 0 then 'critical' else 'warn' end;
+      v_titulo := left(case when c.quantidade <= 0 then 'Acabou o estoque: ' else 'Estoque baixo: ' end || c.produto_nome, 200);
+      v_corpo := format(
+        'Restam %s %s em "%s" e o mínimo é %s. Sugestão de compra: %s %s. '
+        || 'Veja em Clínica → Estoque, aba Repor. Este aviso se fecha sozinho quando o saldo voltar ao mínimo.',
+        public.fn_estoque_qtd_texto(c.quantidade), c.unidade, c.deposito_nome,
+        public.fn_estoque_qtd_texto(c.minimo), public.fn_estoque_qtd_texto(v_sugestao), c.unidade);
+    elsif c.tipo = 'lote_vencendo' then
+      v_kind := 'estoque_lote_validade';
+      v_severidade := 'warn';
+      v_titulo := left(format('Lote %s de %s vence em %s', c.lote_codigo, c.produto_nome, to_char(c.validade, 'DD/MM/YYYY')), 200);
+      v_corpo := format(
+        'Ainda há %s %s deste lote em "%s". As saídas usam primeiro o lote que vence antes. '
+        || 'Se não for usado até lá, registre a perda em Clínica → Estoque. '
+        || 'Este aviso se fecha sozinho quando o lote zerar.',
+        public.fn_estoque_qtd_texto(c.quantidade), c.unidade, c.deposito_nome);
+    else
+      v_kind := 'estoque_lote_validade';
+      v_severidade := 'critical';
+      v_titulo := left(format('Lote %s de %s venceu em %s', c.lote_codigo, c.produto_nome, to_char(c.validade, 'DD/MM/YYYY')), 200);
+      v_corpo := format(
+        'Há %s %s vencidos deste lote em "%s". Produto vencido não sai em venda nem em sessão: '
+        || 'registre a perda em Clínica → Estoque para o saldo ficar certo. '
+        || 'Este aviso se fecha sozinho quando o lote zerar.',
+        public.fn_estoque_qtd_texto(c.quantidade), c.unidade, c.deposito_nome);
+    end if;
+
+    insert into public.estoque_alertas
+      (organization_id, deposito_id, produto_id, lote_id, tipo, quantidade, minimo, validade, aberto_em)
+    values (p_org, c.deposito_id, c.produto_id, c.lote_id, c.tipo, c.quantidade, c.minimo, c.validade, p_agora)
+    on conflict do nothing
+    returning id into v_alerta;
+
+    if v_alerta is not null then
+      insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
+      values (p_org, v_kind, v_severidade, v_titulo, v_corpo, 'estoque_alerta', v_alerta)
+      returning id into v_inbox;
+      update public.estoque_alertas set inbox_item_id = v_inbox where id = v_alerta;
+      v_abertos := v_abertos + 1;
+    end if;
+    v_alerta := null;
+  end loop;
+
+  return jsonb_build_object('abertos', v_abertos, 'resolvidos', v_resolvidos);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_reconciliar_alertas(uuid, timestamptz) from public, anon, authenticated;
+grant execute on function public.fn_estoque_reconciliar_alertas(uuid, timestamptz) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Salvar o nível de um produto (gerente+). Reconcilia na hora: quem define o
+-- mínimo vê o alerta (ou o fim dele) sem esperar o cron.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_nivel_salvar(p_org uuid, p_produto uuid, p_minimo numeric, p_maximo numeric)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_deposito uuid;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'manager');
+  if not exists (select 1 from public.clinica_produtos
+                  where id = p_produto and organization_id = p_org and arquivado_em is null) then
+    raise exception 'estoque_produto_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if p_minimo is null or p_minimo < 0 or p_minimo > 1000000
+     or (p_maximo is not null and (p_maximo <= p_minimo or p_maximo > 1000000)) then
+    raise exception 'estoque_nivel_invalido' using errcode = '23514';
+  end if;
+
+  v_deposito := public.fn_estoque_deposito_padrao(p_org);
+
+  insert into public.estoque_niveis (deposito_id, produto_id, organization_id, minimo, maximo, updated_by)
+  values (v_deposito, p_produto, p_org, p_minimo, p_maximo, auth.uid())
+  on conflict (deposito_id, produto_id) do update
+     set minimo = excluded.minimo,
+         maximo = excluded.maximo,
+         updated_at = now(),
+         updated_by = excluded.updated_by;
+
+  perform public.fn_estoque_reconciliar_alertas(p_org, now());
+
+  return jsonb_build_object('produto_id', p_produto, 'minimo', p_minimo, 'maximo', p_maximo);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_nivel_salvar(uuid, uuid, numeric, numeric) from public, anon;
+grant execute on function public.fn_estoque_nivel_salvar(uuid, uuid, numeric, numeric) to authenticated;
+
+-- ---- Clínica: inventário do estoque (migration 0249) ----
+-- Espelho idempotente da migration 0249 (racional no arquivo dela). Redefine
+-- fn_estoque_movimento_aplicar (inventário pode vir sem lote) DEPOIS da versão da 0240.
+-- ---------------------------------------------------------------------------
+-- Gatilho do movimento: `inventario` pode vir sem lote (zera a parte sem lote)
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_movimento_aplicar()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_controla_lote boolean;
+  v_pos record;
+  v_base numeric;
+  v_depois numeric;
+  v_media numeric;
+begin
+  if not exists (
+    select 1 from public.estoque_depositos d
+     where d.id = new.deposito_id and d.organization_id = new.organization_id
+  ) then
+    raise exception 'estoque_deposito_de_outra_org' using errcode = '23514';
+  end if;
+
+  select p.controla_lote into v_controla_lote
+    from public.clinica_produtos p
+   where p.id = new.produto_id and p.organization_id = new.organization_id;
+  if not found then
+    raise exception 'estoque_produto_de_outra_org' using errcode = '23514';
+  end if;
+
+  if new.lote_id is not null then
+    if not exists (
+      select 1 from public.estoque_lotes l
+       where l.id = new.lote_id and l.organization_id = new.organization_id and l.produto_id = new.produto_id
+    ) then
+      raise exception 'estoque_lote_invalido' using errcode = '23514';
+    end if;
+  elsif v_controla_lote and new.tipo not in ('venda', 'consumo', 'estorno', 'inventario') then
+    -- Venda/consumo sem lote = o que faltou no FEFO (sem saldo ou só lote vencido);
+    -- o estorno dele volta igual, sem lote. Inventário sem lote (0249) = acerto
+    -- que zera essa parte sem lote.
+    raise exception 'estoque_lote_obrigatorio' using errcode = '23514';
+  end if;
+  if new.lote_id is not null and not v_controla_lote then
+    raise exception 'estoque_produto_sem_lote' using errcode = '23514';
+  end if;
+
+  if new.estorna_movimento_id is not null and not exists (
+    select 1 from public.estoque_movimentos o
+     where o.id = new.estorna_movimento_id
+       and o.organization_id = new.organization_id
+       and o.deposito_id = new.deposito_id
+       and o.produto_id = new.produto_id
+       and o.lote_id is not distinct from new.lote_id
+       and o.quantidade = -new.quantidade
+  ) then
+    raise exception 'estoque_estorno_invalido' using errcode = '23514';
+  end if;
+
+  insert into public.estoque_posicoes (deposito_id, produto_id, organization_id)
+  values (new.deposito_id, new.produto_id, new.organization_id)
+  on conflict (deposito_id, produto_id) do nothing;
+
+  select quantidade, custo_medio_cents into v_pos
+    from public.estoque_posicoes
+   where deposito_id = new.deposito_id and produto_id = new.produto_id
+   for update;
+
+  v_depois := v_pos.quantidade + new.quantidade;
+  v_media := v_pos.custo_medio_cents;
+
+  if new.quantidade > 0 and new.custo_unitario_cents is not null then
+    v_base := greatest(v_pos.quantidade, 0);
+    v_media := (v_base * v_pos.custo_medio_cents + new.quantidade * new.custo_unitario_cents)
+               / (v_base + new.quantidade);
+  elsif new.tipo = 'estorno' and new.quantidade < 0 and new.custo_unitario_cents is not null then
+    if v_pos.quantidade > 0 and v_depois > 0 then
+      v_media := greatest(
+        (v_pos.quantidade * v_pos.custo_medio_cents + new.quantidade * new.custo_unitario_cents) / v_depois,
+        0
+      );
+    end if;
+  else
+    new.custo_unitario_cents := coalesce(new.custo_unitario_cents, v_pos.custo_medio_cents);
+  end if;
+
+  update public.estoque_posicoes
+     set quantidade = v_depois,
+         custo_medio_cents = round(v_media, 4),
+         ultimo_movimento_em = new.created_at
+   where deposito_id = new.deposito_id and produto_id = new.produto_id;
+
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_estoque_movimento_aplicar() from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Tabelas
+-- ---------------------------------------------------------------------------
+create table if not exists public.estoque_inventarios (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  deposito_id uuid not null references public.estoque_depositos(id),
+  numero integer not null check (numero > 0),
+  status text not null default 'aberto' check (status in ('aberto', 'concluido', 'cancelado')),
+  observacao text check (observacao is null or char_length(observacao) <= 500),
+  idempotency_key uuid not null,
+  aberto_por uuid references auth.users(id) on delete set null,
+  aberto_em timestamptz not null default now(),
+  concluido_por uuid references auth.users(id) on delete set null,
+  concluido_em timestamptz,
+  cancelado_por uuid references auth.users(id) on delete set null,
+  cancelado_em timestamptz,
+  cancelado_motivo text,
+  constraint uq_estoque_inventarios_numero unique (organization_id, numero),
+  constraint uq_estoque_inventarios_idem unique (organization_id, idempotency_key),
+  constraint estoque_inventarios_concluido_tem_data check (status <> 'concluido' or concluido_em is not null),
+  constraint estoque_inventarios_cancelado_completo
+    check (status <> 'cancelado' or (cancelado_em is not null and char_length(btrim(coalesce(cancelado_motivo, ''))) >= 5))
+);
+
+comment on table public.estoque_inventarios is
+  'Inventário (contagem física): aberto → concluído | cancelado; um aberto por depósito. Ao concluir, cada diferença vira movimento `inventario` (R-EST-07). Migration 0249.';
+
+create unique index if not exists uq_estoque_inventarios_um_aberto
+  on public.estoque_inventarios (deposito_id) where status = 'aberto';
+create index if not exists idx_estoque_inventarios_org on public.estoque_inventarios (organization_id, aberto_em desc);
+
+create table if not exists public.estoque_inventario_itens (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  inventario_id uuid not null references public.estoque_inventarios(id) on delete cascade,
+  produto_id uuid not null references public.clinica_produtos(id),
+  lote_id uuid references public.estoque_lotes(id),
+  -- Contagem física e o saldo do sistema no MESMO instante (ver cabeçalho).
+  contado numeric(14,3) check (contado is null or (contado >= 0 and contado <= 1000000)),
+  saldo_sistema numeric(14,3),
+  contado_por uuid references auth.users(id) on delete set null,
+  contado_em timestamptz,
+  -- Movimento de ajuste lançado na conclusão (null = sem diferença ou não contado).
+  movimento_id uuid references public.estoque_movimentos(id),
+  posicao integer not null default 0,
+  constraint uq_estoque_inventario_itens_linha unique nulls not distinct (inventario_id, produto_id, lote_id),
+  constraint estoque_inventario_itens_contagem_completa
+    check ((contado is null) = (saldo_sistema is null) and (contado is null) = (contado_em is null))
+);
+
+comment on table public.estoque_inventario_itens is
+  'Linha do inventário: produto (ou lote) com o contado e o saldo do sistema no instante da contagem. Migration 0249.';
+
+create index if not exists idx_estoque_inventario_itens_inv on public.estoque_inventario_itens (inventario_id, posicao);
+
+alter table public.estoque_inventarios enable row level security;
+alter table public.estoque_inventario_itens enable row level security;
+
+drop policy if exists estoque_inventarios_select on public.estoque_inventarios;
+create policy estoque_inventarios_select on public.estoque_inventarios for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_estoque')));
+
+drop policy if exists estoque_inventario_itens_select on public.estoque_inventario_itens;
+create policy estoque_inventario_itens_select on public.estoque_inventario_itens for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_estoque')));
+
+revoke all on public.estoque_inventarios from anon;
+revoke all on public.estoque_inventario_itens from anon;
+revoke insert, update, delete on public.estoque_inventarios from authenticated;
+revoke insert, update, delete on public.estoque_inventario_itens from authenticated;
+grant all on public.estoque_inventarios to service_role;
+grant all on public.estoque_inventario_itens to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Saldo do sistema de uma linha agora: produto sem lote = posição; produto com
+-- lote = saldo do lote; linha "sem lote" de produto com lote = soma do que saiu
+-- sem lote.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_saldo_da_linha(p_deposito uuid, p_produto uuid, p_lote uuid)
+returns numeric
+language sql
+stable
+set search_path to 'public'
+as $$
+  select coalesce(sum(m.quantidade), 0)::numeric
+    from public.estoque_movimentos m
+    join public.clinica_produtos p on p.id = m.produto_id
+   where m.deposito_id = p_deposito
+     and m.produto_id = p_produto
+     and (not p.controla_lote or m.lote_id is not distinct from p_lote);
+$$;
+
+revoke execute on function public.fn_estoque_saldo_da_linha(uuid, uuid, uuid) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Abrir (gerente+). Linhas: todo produto ativo (ou os escolhidos); no produto com
+-- lote, um por lote com saldo e um "sem lote" se essa parte não for zero.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_inventario_abrir(p_org uuid, p_dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_chave uuid := (p_dados ->> 'idempotency_key')::uuid;
+  v_produtos uuid[];
+  v_deposito uuid;
+  v_id uuid;
+  v_numero integer;
+  v_itens integer;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'manager');
+  if v_chave is null then
+    raise exception 'estoque_idempotency_key_obrigatoria' using errcode = '23514';
+  end if;
+  select id into v_id from public.estoque_inventarios where organization_id = p_org and idempotency_key = v_chave;
+  if v_id is not null then
+    return jsonb_build_object('id', v_id, 'ja_existia', true);
+  end if;
+
+  if jsonb_typeof(p_dados -> 'produto_ids') = 'array' then
+    select array_agg(distinct (x)::uuid) into v_produtos from jsonb_array_elements_text(p_dados -> 'produto_ids') x;
+    if coalesce(cardinality(v_produtos), 0) = 0 or cardinality(v_produtos) > 2000 then
+      raise exception 'estoque_inventario_sem_itens' using errcode = '23514';
+    end if;
+    if exists (
+      select 1 from unnest(v_produtos) u
+        left join public.clinica_produtos p on p.id = u and p.organization_id = p_org and p.arquivado_em is null
+       where p.id is null
+    ) then
+      raise exception 'estoque_produto_nao_encontrado' using errcode = 'P0002';
+    end if;
+  end if;
+
+  v_deposito := public.fn_estoque_deposito_padrao(p_org);
+  if exists (select 1 from public.estoque_inventarios where deposito_id = v_deposito and status = 'aberto') then
+    raise exception 'estoque_inventario_ja_aberto' using errcode = '55000';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended('estoque_inventario_numero:' || p_org::text, 0));
+  select coalesce(max(numero), 0) + 1 into v_numero from public.estoque_inventarios where organization_id = p_org;
+
+  begin
+    insert into public.estoque_inventarios (organization_id, deposito_id, numero, observacao, idempotency_key, aberto_por)
+    values (p_org, v_deposito, v_numero, nullif(btrim(coalesce(p_dados ->> 'observacao', '')), ''), v_chave, auth.uid())
+    returning id into v_id;
+  exception when unique_violation then
+    -- Corrida com outra abertura no mesmo depósito (ou reenvio da mesma chave).
+    select id into v_id from public.estoque_inventarios where organization_id = p_org and idempotency_key = v_chave;
+    if v_id is not null then
+      return jsonb_build_object('id', v_id, 'ja_existia', true);
+    end if;
+    raise exception 'estoque_inventario_ja_aberto' using errcode = '55000';
+  end;
+
+  with produtos as (
+    select p.id, p.nome, p.controla_lote
+      from public.clinica_produtos p
+     where p.organization_id = p_org
+       and p.arquivado_em is null
+       and (v_produtos is null or p.id = any (v_produtos))
+  ), linhas as (
+    -- produto sem lote: uma linha
+    select pr.id as produto_id, null::uuid as lote_id, pr.nome, null::date as validade, ''::text as codigo
+      from produtos pr where not pr.controla_lote
+    union all
+    -- produto com lote: um por lote com saldo
+    select pr.id, s.lote_id, pr.nome, s.validade, s.codigo
+      from produtos pr
+      join public.estoque_lote_saldos s on s.produto_id = pr.id and s.deposito_id = v_deposito
+     where pr.controla_lote and s.quantidade <> 0
+    union all
+    -- produto com lote: a parte sem lote, se existir
+    select pr.id, null::uuid, pr.nome, null::date, ''
+      from produtos pr
+     where pr.controla_lote
+       and public.fn_estoque_saldo_da_linha(v_deposito, pr.id, null) <> 0
+  )
+  insert into public.estoque_inventario_itens (organization_id, inventario_id, produto_id, lote_id, posicao)
+  select p_org, v_id, l.produto_id, l.lote_id,
+         (row_number() over (order by lower(l.nome), l.produto_id, l.validade nulls last, l.codigo))::integer
+    from linhas l;
+  get diagnostics v_itens = row_count;
+
+  return jsonb_build_object('id', v_id, 'numero', v_numero, 'itens', v_itens, 'ja_existia', false);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_inventario_abrir(uuid, jsonb) from public, anon;
+grant execute on function public.fn_estoque_inventario_abrir(uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Contar (atendente+). Grava o contado e FOTOGRAFA o saldo do sistema no mesmo
+-- instante. Recontar a linha substitui as duas coisas. Lote achado na prateleira
+-- que o sistema não tinha entra como linha nova (`novos_lotes`).
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_inventario_contar(p_org uuid, p_inventario uuid, p_dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_inv record;
+  r record;
+  v_item record;
+  v_lote uuid;
+  v_contado numeric;
+  v_n integer := 0;
+  v_pos integer;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'agent');
+  select * into v_inv from public.estoque_inventarios
+   where id = p_inventario and organization_id = p_org
+   for update;
+  if not found then
+    raise exception 'estoque_inventario_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v_inv.status <> 'aberto' then
+    raise exception 'estoque_inventario_estado_invalido' using errcode = '55000';
+  end if;
+  if coalesce(jsonb_array_length(case when jsonb_typeof(p_dados -> 'itens') = 'array' then p_dados -> 'itens' end), 0)
+     + coalesce(jsonb_array_length(case when jsonb_typeof(p_dados -> 'novos_lotes') = 'array' then p_dados -> 'novos_lotes' end), 0) = 0 then
+    raise exception 'estoque_inventario_contagem_vazia' using errcode = '23514';
+  end if;
+
+  -- Linhas existentes
+  for r in
+    select (x ->> 'item_id')::uuid as item_id, (x ->> 'contado')::numeric as contado
+      from jsonb_array_elements(case when jsonb_typeof(p_dados -> 'itens') = 'array' then p_dados -> 'itens' else '[]'::jsonb end) x
+  loop
+    select i.*, p.controla_lote into v_item
+      from public.estoque_inventario_itens i
+      join public.clinica_produtos p on p.id = i.produto_id
+     where i.id = r.item_id and i.inventario_id = p_inventario;
+    if not found then
+      raise exception 'estoque_item_nao_encontrado' using errcode = 'P0002';
+    end if;
+    if r.contado is null or r.contado < 0 or r.contado > 1000000 then
+      raise exception 'estoque_quantidade_invalida' using errcode = '23514';
+    end if;
+    if v_item.controla_lote and v_item.lote_id is null and r.contado <> 0 then
+      -- A parte "sem lote" não existe na prateleira: o que foi achado tem lote.
+      raise exception 'estoque_inventario_sem_lote_conta_zero' using errcode = '23514';
+    end if;
+    update public.estoque_inventario_itens
+       set contado = r.contado,
+           saldo_sistema = public.fn_estoque_saldo_da_linha(v_inv.deposito_id, v_item.produto_id, v_item.lote_id),
+           contado_por = auth.uid(),
+           contado_em = now()
+     where id = r.item_id;
+    v_n := v_n + 1;
+  end loop;
+
+  -- Lotes achados que o sistema não tinha (ou que estavam zerados)
+  for r in
+    select (x ->> 'produto_id')::uuid as produto_id, x ->> 'lote_codigo' as codigo,
+           nullif(x ->> 'validade', '')::date as validade, (x ->> 'contado')::numeric as contado
+      from jsonb_array_elements(case when jsonb_typeof(p_dados -> 'novos_lotes') = 'array' then p_dados -> 'novos_lotes' else '[]'::jsonb end) x
+  loop
+    if not exists (select 1 from public.clinica_produtos
+                    where id = r.produto_id and organization_id = p_org and arquivado_em is null and controla_lote) then
+      raise exception 'estoque_produto_sem_lote' using errcode = '23514';
+    end if;
+    if r.contado is null or r.contado < 0 or r.contado > 1000000 then
+      raise exception 'estoque_quantidade_invalida' using errcode = '23514';
+    end if;
+    v_lote := public.fn_estoque_lote(p_org, r.produto_id, r.codigo, r.validade);
+    select coalesce(max(posicao), 0) + 1 into v_pos from public.estoque_inventario_itens where inventario_id = p_inventario;
+    insert into public.estoque_inventario_itens
+      (organization_id, inventario_id, produto_id, lote_id, contado, saldo_sistema, contado_por, contado_em, posicao)
+    values (p_org, p_inventario, r.produto_id, v_lote, r.contado,
+            public.fn_estoque_saldo_da_linha(v_inv.deposito_id, r.produto_id, v_lote), auth.uid(), now(), v_pos)
+    on conflict (inventario_id, produto_id, lote_id) do update
+       set contado = excluded.contado,
+           saldo_sistema = excluded.saldo_sistema,
+           contado_por = excluded.contado_por,
+           contado_em = excluded.contado_em;
+    v_n := v_n + 1;
+  end loop;
+
+  return jsonb_build_object('id', p_inventario, 'linhas', v_n);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_inventario_contar(uuid, uuid, jsonb) from public, anon;
+grant execute on function public.fn_estoque_inventario_contar(uuid, uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Concluir (gerente+). Cada linha contada com diferença vira UM movimento
+-- `inventario` (idempotente por item); linha não contada fica sem ajuste.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_inventario_concluir(p_org uuid, p_inventario uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_inv record;
+  i record;
+  v_mov uuid;
+  v_dif numeric;
+  v_ajustes integer := 0;
+  v_contados integer := 0;
+  v_sem_contagem integer := 0;
+  v_valor numeric := 0;
+  v_custo numeric;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'manager');
+  select * into v_inv from public.estoque_inventarios
+   where id = p_inventario and organization_id = p_org
+   for update;
+  if not found then
+    raise exception 'estoque_inventario_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v_inv.status <> 'aberto' then
+    raise exception 'estoque_inventario_estado_invalido' using errcode = '55000';
+  end if;
+
+  for i in
+    select * from public.estoque_inventario_itens where inventario_id = p_inventario order by posicao
+  loop
+    if i.contado is null then
+      v_sem_contagem := v_sem_contagem + 1;
+      continue;
+    end if;
+    v_contados := v_contados + 1;
+    v_dif := i.contado - i.saldo_sistema;
+    if v_dif = 0 then
+      continue;
+    end if;
+    insert into public.estoque_movimentos
+      (organization_id, deposito_id, produto_id, lote_id, tipo, quantidade, motivo,
+       referencia_tipo, referencia_id, idempotency_key, criado_por)
+    values (p_org, v_inv.deposito_id, i.produto_id, i.lote_id, 'inventario', v_dif,
+            'Inventário nº ' || v_inv.numero, 'estoque_inventario_item', i.id, 'inventario:' || i.id::text, auth.uid())
+    returning id, custo_unitario_cents into v_mov, v_custo;
+    update public.estoque_inventario_itens set movimento_id = v_mov where id = i.id;
+    v_ajustes := v_ajustes + 1;
+    v_valor := v_valor + v_dif * coalesce(v_custo, 0);
+  end loop;
+
+  update public.estoque_inventarios
+     set status = 'concluido', concluido_em = now(), concluido_por = auth.uid()
+   where id = p_inventario;
+
+  -- O saldo mudou: os alertas de mínimo/validade (0245) acompanham na hora.
+  perform public.fn_estoque_reconciliar_alertas(p_org, now());
+
+  return jsonb_build_object('id', p_inventario, 'status', 'concluido', 'ajustes', v_ajustes,
+                            'contados', v_contados, 'sem_contagem', v_sem_contagem,
+                            'diferenca_cents', round(v_valor));
+end;
+$$;
+
+revoke execute on function public.fn_estoque_inventario_concluir(uuid, uuid) from public, anon;
+grant execute on function public.fn_estoque_inventario_concluir(uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Cancelar (gerente+, motivo). Nada foi lançado: só fecha a contagem.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_inventario_cancelar(p_org uuid, p_inventario uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'manager');
+  perform public.fn_estoque_exigir_motivo(p_motivo);
+  update public.estoque_inventarios
+     set status = 'cancelado', cancelado_em = now(), cancelado_por = auth.uid(), cancelado_motivo = btrim(p_motivo)
+   where id = p_inventario and organization_id = p_org and status = 'aberto';
+  if not found then
+    if exists (select 1 from public.estoque_inventarios where id = p_inventario and organization_id = p_org) then
+      raise exception 'estoque_inventario_estado_invalido' using errcode = '55000';
+    end if;
+    raise exception 'estoque_inventario_nao_encontrado' using errcode = 'P0002';
+  end if;
+  return jsonb_build_object('id', p_inventario, 'status', 'cancelado');
+end;
+$$;
+
+revoke execute on function public.fn_estoque_inventario_cancelar(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_estoque_inventario_cancelar(uuid, uuid, text) to authenticated;
+
+-- ---- Rede de franquia: franqueadora (central) e franqueados (migration 0252) ----
+
+-- 0252 — Rede de franquia: franqueadora (central) e franqueados acima das organizações.
+--
+-- ADR-0004 (rede como camada OPCIONAL acima das organizações), agora implementada
+-- porque a central de estoque (Fase 4f) precisa dela. Só ACRESCENTA: nenhuma
+-- tabela existente muda; org sem rede = nenhuma linha aqui, funciona como hoje.
+--
+--   org_networks          a rede (ex.: "B'Laser"). Nome, quem criou, arquivamento.
+--   org_network_members   quem está na rede e em que papel:
+--                           franchisor  = a franqueadora (a CENTRAL), uma por rede;
+--                           franchisee  = franqueado.
+--                         Entrar/sair é HISTÓRICO (left_at), não delete: um pedido de
+--                         transferência antigo continua dizendo de qual rede veio.
+--                         Uma org está em no máximo UMA rede ativa por vez.
+--
+-- Escrita: só pelo admin da plataforma (rota /api/v1/admin/... atrás de MFA), pelas
+-- funções fn_rede_admin_* — que só o service_role executa. Leitura do app:
+-- fn_rede_minha(org), que devolve o que aquela org pode ver da própria rede:
+--   franqueado  → a rede e a CENTRAL (não vê os outros franqueados);
+--   franqueadora→ a rede e TODOS os franqueados ativos.
+-- Usuário de rede NÃO ganha acesso aos dados operacionais das lojas (ADR-0004):
+-- só ao que cada módulo expõe por função própria (ex.: pedidos de transferência).
+
+-- ---------------------------------------------------------------------------
+-- Tabelas
+-- ---------------------------------------------------------------------------
+create table if not exists public.org_networks (
+  id uuid primary key default gen_random_uuid(),
+  nome text not null check (char_length(btrim(nome)) between 2 and 120),
+  created_at timestamptz not null default now(),
+  created_by uuid references auth.users(id) on delete set null,
+  updated_at timestamptz not null default now(),
+  arquivada_em timestamptz
+);
+
+comment on table public.org_networks is
+  'Rede de franquia (ADR-0004): camada opcional acima das organizações. Escrita só pelo admin da plataforma. Migration 0252.';
+
+create unique index if not exists uq_org_networks_nome
+  on public.org_networks (lower(btrim(nome))) where arquivada_em is null;
+
+create table if not exists public.org_network_members (
+  id uuid primary key default gen_random_uuid(),
+  network_id uuid not null references public.org_networks(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  role text not null check (role in ('franchisor', 'franchisee')),
+  joined_at timestamptz not null default now(),
+  joined_by uuid references auth.users(id) on delete set null,
+  left_at timestamptz,
+  left_by uuid references auth.users(id) on delete set null,
+  constraint org_network_members_saida_depois check (left_at is null or left_at >= joined_at)
+);
+
+comment on table public.org_network_members is
+  'Participação de uma organização numa rede (franchisor = central, franchisee = franqueado). Sair = left_at (histórico). Migration 0252.';
+
+-- Uma org em no máximo uma rede ativa; uma franqueadora ativa por rede.
+create unique index if not exists uq_org_network_members_org_ativa
+  on public.org_network_members (organization_id) where left_at is null;
+create unique index if not exists uq_org_network_members_uma_central
+  on public.org_network_members (network_id) where role = 'franchisor' and left_at is null;
+create index if not exists idx_org_network_members_rede
+  on public.org_network_members (network_id) where left_at is null;
+
+alter table public.org_networks enable row level security;
+alter table public.org_network_members enable row level security;
+
+-- Leitura direta: a própria participação (o que a org do usuário é na rede) e a
+-- rede dela. Lista de franqueados e nome da central saem por fn_rede_minha.
+drop policy if exists org_networks_select on public.org_networks;
+create policy org_networks_select on public.org_networks for select
+  using (
+    public.fn_is_platform_admin()
+    or id in (
+      select m.network_id from public.org_network_members m
+       where m.left_at is null and m.organization_id in (select public.fn_user_org_ids())
+    )
+  );
+
+drop policy if exists org_network_members_select on public.org_network_members;
+create policy org_network_members_select on public.org_network_members for select
+  using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+revoke all on public.org_networks from anon;
+revoke all on public.org_network_members from anon;
+revoke insert, update, delete, truncate on public.org_networks from authenticated;
+revoke insert, update, delete, truncate on public.org_network_members from authenticated;
+grant all on public.org_networks to service_role;
+grant all on public.org_network_members to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Leitura interna (sem grant a authenticated): rede ativa e papel de uma org;
+-- central da rede de uma org.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_rede_da_org(p_org uuid)
+returns table (network_id uuid, role text)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select m.network_id, m.role
+    from public.org_network_members m
+    join public.org_networks n on n.id = m.network_id and n.arquivada_em is null
+   where m.organization_id = p_org and m.left_at is null;
+$$;
+
+revoke execute on function public.fn_rede_da_org(uuid) from public, anon, authenticated;
+grant execute on function public.fn_rede_da_org(uuid) to service_role;
+
+create or replace function public.fn_rede_central_da_org(p_org uuid)
+returns uuid
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select c.organization_id
+    from public.fn_rede_da_org(p_org) r
+    join public.org_network_members c
+      on c.network_id = r.network_id and c.role = 'franchisor' and c.left_at is null;
+$$;
+
+revoke execute on function public.fn_rede_central_da_org(uuid) from public, anon, authenticated;
+grant execute on function public.fn_rede_central_da_org(uuid) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Leitura do app: a rede vista da org p_org (membro da org ou admin).
+-- { rede: null } quando a org não está em rede nenhuma.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_rede_minha(p_org uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_rede record;
+  v_central record;
+  v_unidades jsonb := '[]'::jsonb;
+begin
+  if auth.uid() is null then
+    raise exception 'clinica_sem_sessao' using errcode = '42501';
+  end if;
+  if not public.fn_is_platform_admin() and public.fn_user_role_in_org(p_org) is null then
+    raise exception 'clinica_sem_permissao' using errcode = '42501';
+  end if;
+
+  select r.network_id, r.role, n.nome into v_rede
+    from public.fn_rede_da_org(p_org) r
+    join public.org_networks n on n.id = r.network_id;
+  if not found then
+    return jsonb_build_object('rede', null);
+  end if;
+
+  select o.id, o.display_name into v_central
+    from public.org_network_members m
+    join public.organizations o on o.id = m.organization_id
+   where m.network_id = v_rede.network_id and m.role = 'franchisor' and m.left_at is null;
+
+  if v_rede.role = 'franchisor' then
+    select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'nome', o.display_name, 'desde', m.joined_at)
+                              order by lower(o.display_name)), '[]'::jsonb)
+      into v_unidades
+      from public.org_network_members m
+      join public.organizations o on o.id = m.organization_id
+     where m.network_id = v_rede.network_id and m.role = 'franchisee' and m.left_at is null;
+  end if;
+
+  return jsonb_build_object(
+    'rede', jsonb_build_object('id', v_rede.network_id, 'nome', v_rede.nome),
+    'papel', v_rede.role,
+    'central', case when v_central.id is null then null
+                    else jsonb_build_object('id', v_central.id, 'nome', v_central.display_name) end,
+    'unidades', v_unidades
+  );
+end;
+$$;
+
+revoke execute on function public.fn_rede_minha(uuid) from public, anon;
+grant execute on function public.fn_rede_minha(uuid) to authenticated, service_role;
+
+-- ---------------------------------------------------------------------------
+-- Escrita do admin da plataforma (service_role; a rota confere MFA e audita).
+-- p_ator = usuário admin (vai para joined_by/left_by/created_by).
+-- ---------------------------------------------------------------------------
+
+-- Ganchos de saída: módulos que dependem da rede (ex.: pedidos de transferência,
+-- 0253) redefinem esta função para recusar a saída enquanto houver pendência.
+-- Aqui não há pendência nenhuma.
+create or replace function public.fn_rede_pendencias_da_org(p_network uuid, p_org uuid)
+returns text
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select null::text;
+$$;
+
+revoke execute on function public.fn_rede_pendencias_da_org(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_rede_pendencias_da_org(uuid, uuid) to service_role;
+
+create or replace function public.fn_rede_admin_criar(p_nome text, p_franqueadora uuid, p_ator uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_id uuid;
+begin
+  if char_length(btrim(coalesce(p_nome, ''))) not between 2 and 120 then
+    raise exception 'rede_nome_invalido' using errcode = '23514';
+  end if;
+  if not exists (select 1 from public.organizations where id = p_franqueadora) then
+    raise exception 'rede_org_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if exists (select 1 from public.org_network_members where organization_id = p_franqueadora and left_at is null) then
+    raise exception 'rede_org_ja_em_rede' using errcode = '23505';
+  end if;
+  begin
+    insert into public.org_networks (nome, created_by) values (btrim(p_nome), p_ator) returning id into v_id;
+  exception when unique_violation then
+    raise exception 'rede_nome_em_uso' using errcode = '23505';
+  end;
+  begin
+    insert into public.org_network_members (network_id, organization_id, role, joined_by)
+    values (v_id, p_franqueadora, 'franchisor', p_ator);
+  exception when unique_violation then
+    raise exception 'rede_org_ja_em_rede' using errcode = '23505';
+  end;
+  return jsonb_build_object('id', v_id);
+end;
+$$;
+
+revoke execute on function public.fn_rede_admin_criar(text, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_rede_admin_criar(text, uuid, uuid) to service_role;
+
+create or replace function public.fn_rede_admin_renomear(p_network uuid, p_nome text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  if char_length(btrim(coalesce(p_nome, ''))) not between 2 and 120 then
+    raise exception 'rede_nome_invalido' using errcode = '23514';
+  end if;
+  begin
+    update public.org_networks set nome = btrim(p_nome), updated_at = now()
+     where id = p_network and arquivada_em is null;
+  exception when unique_violation then
+    raise exception 'rede_nome_em_uso' using errcode = '23505';
+  end;
+  if not found then
+    raise exception 'rede_nao_encontrada' using errcode = 'P0002';
+  end if;
+end;
+$$;
+
+revoke execute on function public.fn_rede_admin_renomear(uuid, text) from public, anon, authenticated;
+grant execute on function public.fn_rede_admin_renomear(uuid, text) to service_role;
+
+-- Inclui um franqueado. Org que já está em OUTRA rede: erro, ou — com p_mover —
+-- sai de lá (conferindo as pendências) e entra aqui NA MESMA TRANSAÇÃO.
+create or replace function public.fn_rede_admin_incluir(p_network uuid, p_org uuid, p_ator uuid, p_mover boolean default false)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_atual uuid;
+begin
+  if not exists (select 1 from public.org_networks where id = p_network and arquivada_em is null) then
+    raise exception 'rede_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.organizations where id = p_org) then
+    raise exception 'rede_org_nao_encontrada' using errcode = 'P0002';
+  end if;
+  select network_id into v_atual from public.org_network_members where organization_id = p_org and left_at is null;
+  if v_atual = p_network then
+    return jsonb_build_object('ja_estava', true);
+  elsif v_atual is not null then
+    if not coalesce(p_mover, false) then
+      raise exception 'rede_org_ja_em_rede' using errcode = '23505';
+    end if;
+    perform public.fn_rede_admin_remover(v_atual, p_org, p_ator);
+  end if;
+  begin
+    insert into public.org_network_members (network_id, organization_id, role, joined_by)
+    values (p_network, p_org, 'franchisee', p_ator);
+  exception when unique_violation then
+    raise exception 'rede_org_ja_em_rede' using errcode = '23505';
+  end;
+  return jsonb_build_object('ja_estava', false, 'saiu_de', case when v_atual is distinct from p_network then v_atual end);
+end;
+$$;
+
+revoke execute on function public.fn_rede_admin_incluir(uuid, uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.fn_rede_admin_incluir(uuid, uuid, uuid, boolean) to service_role;
+
+-- Tira um franqueado. A franqueadora não sai assim (a rede é dela): arquivar a rede
+-- é outra decisão, fora desta fase. Pendência de módulo (pedido em andamento) trava.
+create or replace function public.fn_rede_admin_remover(p_network uuid, p_org uuid, p_ator uuid)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_membro record;
+  v_pendencia text;
+begin
+  select * into v_membro from public.org_network_members
+   where network_id = p_network and organization_id = p_org and left_at is null
+   for update;
+  if not found then
+    raise exception 'rede_org_fora_da_rede' using errcode = 'P0002';
+  end if;
+  if v_membro.role = 'franchisor' then
+    raise exception 'rede_central_nao_sai' using errcode = '55000';
+  end if;
+  v_pendencia := public.fn_rede_pendencias_da_org(p_network, p_org);
+  if v_pendencia is not null then
+    raise exception 'rede_org_com_pendencia' using errcode = '55000', detail = v_pendencia;
+  end if;
+  update public.org_network_members set left_at = now(), left_by = p_ator where id = v_membro.id;
+end;
+$$;
+
+revoke execute on function public.fn_rede_admin_remover(uuid, uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_rede_admin_remover(uuid, uuid, uuid) to service_role;
+
+-- ---- Clínica: pedidos de transferência da rede (migration 0253) ----
+
+-- 0253 — Módulos Clínica, Fase 4f: pedidos de transferência entre a central da
+-- rede (franqueadora) e os franqueados.
+--
+-- Spec: R-EST-06 (transferência: saída no DESPACHO, fica "em trânsito"; entrada
+-- só no RECEBIMENTO; diferença gera divergência registrada), R-EST-11 (unidade só
+-- movimenta o próprio depósito; central só pela franqueadora). ADR-0004 (rede,
+-- migration 0252) e ADR-0005 (estoque em public com prefixo; FKs só para
+-- organizations, auth.users, catálogo e o próprio estoque — por isso `network_id`
+-- aqui é um carimbo SEM FK, como `inbox_item_id` na 0245).
+--
+-- Fluxo (guia de pedido, parecido com app de delivery):
+--
+--   solicitado ──aceitar──▶ aceito ──separar──▶ em_separacao ──despachar──▶ despachado ──receber──▶ recebido
+--        │                    │                     │
+--        ├─cancelar (loja)    └──────recusar (central, com motivo)───┘
+--        └─recusar (central)
+--
+--   * Franqueado (atendente+) faz o pedido a partir do catálogo da CENTRAL, cancela
+--     enquanto ninguém aceitou e dá o recebimento conferindo cada linha.
+--   * Central (atendente+; recusar = gerente+) aceita, separa e despacha. No
+--     despacho escolhe quanto manda de cada item (pode ser menos, ou zero) e o
+--     frete; o lote sai por FEFO (vence primeiro, sai primeiro; vencido não sai) e
+--     cada pedaço vira um movimento `transferencia_saida` na central, com o custo
+--     médio do momento carimbado pelo trigger.
+--   * Recebimento: cada linha despachada recebe a quantidade CONFERIDA (≤ enviada).
+--     Entra como `transferencia_entrada` no depósito da loja, com custo = custo da
+--     central + frete rateado (custo de aquisição; a transferência não é cobrada,
+--     só o frete). Diferença fica registrada na linha e o pedido marcado
+--     `divergente` — a central vê.
+--   * Produto: o pedido é feito no catálogo da central; na loja, o produto é
+--     ligado pelo vínculo (estoque_produto_vinculos) ou, na primeira vez, achado
+--     pelo SKU/nome ou criado com os dados da central.
+--   * Linha do tempo: estoque_transferencia_eventos, um por passo, com quem e quando.
+--   * Avisos: Central de avisos (kind `estoque_transferencia`, lista inteira
+--     reconstruída — doutrina #159) e evento `estoque_transferencia.status` no
+--     event_log (outbox): o consumidor manda o e-mail. Mesma transação do passo.
+
+-- 'estoque_transferencia' entrou no bloco ÚNICO de agent_inbox_items_kind_check
+-- acima (#159), não aqui.
+
+-- ---------------------------------------------------------------------------
+-- Tabelas
+-- ---------------------------------------------------------------------------
+create table if not exists public.estoque_transferencias (
+  id uuid primary key default gen_random_uuid(),
+  -- Carimbo da rede no momento do pedido (sem FK: ADR-0005).
+  network_id uuid not null,
+  numero integer not null check (numero > 0),
+  origem_org_id uuid not null references public.organizations(id) on delete cascade,   -- a central
+  destino_org_id uuid not null references public.organizations(id) on delete cascade,  -- a loja que pediu
+  origem_nome text not null,
+  destino_nome text not null,
+  status text not null default 'solicitado'
+    check (status in ('solicitado', 'aceito', 'em_separacao', 'despachado', 'recebido', 'recusado', 'cancelado')),
+  observacao text check (observacao is null or char_length(observacao) <= 500),
+  frete_cents bigint not null default 0 check (frete_cents >= 0 and frete_cents <= 100000000),
+  previsao_entrega date,
+  divergente boolean not null default false,
+  idempotency_key uuid not null,
+  solicitado_por uuid references auth.users(id) on delete set null,
+  solicitado_por_nome text,
+  solicitado_em timestamptz not null default now(),
+  aceito_em timestamptz,
+  separacao_em timestamptz,
+  despachado_em timestamptz,
+  recebido_em timestamptz,
+  encerrado_motivo text check (encerrado_motivo is null or char_length(encerrado_motivo) <= 500),
+  encerrado_em timestamptz,
+  atualizado_em timestamptz not null default now(),
+  constraint estoque_transferencias_origem_destino check (origem_org_id <> destino_org_id),
+  constraint uq_estoque_transferencias_numero unique (network_id, numero),
+  constraint uq_estoque_transferencias_idem unique (destino_org_id, idempotency_key),
+  constraint estoque_transferencias_encerrado_completo
+    check (status not in ('recusado', 'cancelado')
+           or (encerrado_em is not null and char_length(btrim(coalesce(encerrado_motivo, ''))) >= 5)),
+  constraint estoque_transferencias_despachado_tem_data
+    check (status not in ('despachado', 'recebido') or despachado_em is not null),
+  constraint estoque_transferencias_recebido_tem_data check (status <> 'recebido' or recebido_em is not null)
+);
+
+comment on table public.estoque_transferencias is
+  'Pedido de transferência (guia) da loja para a central da rede: solicitado → aceito → em_separacao → despachado → recebido | recusado | cancelado. R-EST-06. Migration 0253.';
+
+create index if not exists idx_estoque_transferencias_origem on public.estoque_transferencias (origem_org_id, solicitado_em desc);
+create index if not exists idx_estoque_transferencias_destino on public.estoque_transferencias (destino_org_id, solicitado_em desc);
+create index if not exists idx_estoque_transferencias_abertas
+  on public.estoque_transferencias (destino_org_id)
+  where status in ('solicitado', 'aceito', 'em_separacao', 'despachado');
+
+create table if not exists public.estoque_transferencia_itens (
+  id uuid primary key default gen_random_uuid(),
+  transferencia_id uuid not null references public.estoque_transferencias(id) on delete cascade,
+  -- Produto do catálogo da CENTRAL (o que foi pedido).
+  produto_central_id uuid not null references public.clinica_produtos(id),
+  nome text not null,
+  unidade text not null,
+  quantidade_solicitada numeric(14,3) not null check (quantidade_solicitada > 0 and quantidade_solicitada <= 1000000),
+  quantidade_enviada numeric(14,3) check (quantidade_enviada is null or (quantidade_enviada >= 0 and quantidade_enviada <= 1000000)),
+  -- Produto da LOJA em que entrou (resolvido no recebimento).
+  produto_destino_id uuid references public.clinica_produtos(id),
+  posicao integer not null default 0,
+  constraint uq_estoque_transferencia_itens_produto unique (transferencia_id, produto_central_id)
+);
+
+comment on table public.estoque_transferencia_itens is
+  'Item do pedido: produto da central, quanto a loja pediu e quanto a central mandou. Migration 0253.';
+
+create index if not exists idx_estoque_transferencia_itens_transf on public.estoque_transferencia_itens (transferencia_id, posicao);
+
+-- Linha despachada: um pedaço por lote (FEFO). É a linha que a loja confere.
+create table if not exists public.estoque_transferencia_envios (
+  id uuid primary key default gen_random_uuid(),
+  transferencia_id uuid not null references public.estoque_transferencias(id) on delete cascade,
+  item_id uuid not null references public.estoque_transferencia_itens(id) on delete cascade,
+  lote_codigo text,
+  validade date,
+  quantidade_enviada numeric(14,3) not null check (quantidade_enviada > 0 and quantidade_enviada <= 1000000),
+  custo_unitario_cents numeric(18,4) not null check (custo_unitario_cents >= 0),
+  frete_unitario_cents numeric(18,4) not null default 0 check (frete_unitario_cents >= 0),
+  movimento_saida_id uuid not null references public.estoque_movimentos(id),
+  quantidade_recebida numeric(14,3),
+  movimento_entrada_id uuid references public.estoque_movimentos(id),
+  observacao text check (observacao is null or char_length(observacao) <= 300),
+  conferido_em timestamptz,
+  constraint estoque_transferencia_envios_recebida_valida
+    check (quantidade_recebida is null or (quantidade_recebida >= 0 and quantidade_recebida <= quantidade_enviada)),
+  constraint estoque_transferencia_envios_conferencia_completa
+    check ((quantidade_recebida is null) = (conferido_em is null))
+);
+
+comment on table public.estoque_transferencia_envios is
+  'Linha despachada (por lote, FEFO) com custo carimbado, frete rateado e a conferência da loja. Migration 0253.';
+
+create index if not exists idx_estoque_transferencia_envios_transf on public.estoque_transferencia_envios (transferencia_id);
+
+create table if not exists public.estoque_transferencia_eventos (
+  id uuid primary key default gen_random_uuid(),
+  transferencia_id uuid not null references public.estoque_transferencias(id) on delete cascade,
+  status text not null,
+  organization_id uuid not null references public.organizations(id) on delete cascade,  -- quem agiu (loja ou central)
+  ator uuid references auth.users(id) on delete set null,
+  ator_nome text,
+  nota text check (nota is null or char_length(nota) <= 500),
+  em timestamptz not null default now()
+);
+
+comment on table public.estoque_transferencia_eventos is
+  'Linha do tempo do pedido: um registro por passo, com quem agiu e quando. Só cresce. Migration 0253.';
+
+create index if not exists idx_estoque_transferencia_eventos_transf on public.estoque_transferencia_eventos (transferencia_id, em);
+
+-- Vínculo produto da central → produto da loja (primeira transferência cria).
+create table if not exists public.estoque_produto_vinculos (
+  organization_id uuid not null references public.organizations(id) on delete cascade,  -- a loja
+  produto_central_id uuid not null references public.clinica_produtos(id) on delete cascade,
+  produto_id uuid not null references public.clinica_produtos(id) on delete cascade,     -- produto da loja
+  created_at timestamptz not null default now(),
+  primary key (organization_id, produto_central_id)
+);
+
+comment on table public.estoque_produto_vinculos is
+  'Qual produto da loja corresponde a cada produto da central (preenchido no primeiro recebimento). Migration 0253.';
+
+-- RLS: a loja e a central do pedido leem (ambas precisam do módulo de estoque).
+alter table public.estoque_transferencias enable row level security;
+alter table public.estoque_transferencia_itens enable row level security;
+alter table public.estoque_transferencia_envios enable row level security;
+alter table public.estoque_transferencia_eventos enable row level security;
+alter table public.estoque_produto_vinculos enable row level security;
+
+drop policy if exists estoque_transferencias_select on public.estoque_transferencias;
+create policy estoque_transferencias_select on public.estoque_transferencias for select
+  using (
+    origem_org_id in (select public.fn_orgs_com_modulo('clinica_estoque'))
+    or destino_org_id in (select public.fn_orgs_com_modulo('clinica_estoque'))
+  );
+
+drop policy if exists estoque_transferencia_itens_select on public.estoque_transferencia_itens;
+create policy estoque_transferencia_itens_select on public.estoque_transferencia_itens for select
+  using (exists (
+    select 1 from public.estoque_transferencias t
+     where t.id = transferencia_id
+       and (t.origem_org_id in (select public.fn_orgs_com_modulo('clinica_estoque'))
+            or t.destino_org_id in (select public.fn_orgs_com_modulo('clinica_estoque')))
+  ));
+
+drop policy if exists estoque_transferencia_envios_select on public.estoque_transferencia_envios;
+create policy estoque_transferencia_envios_select on public.estoque_transferencia_envios for select
+  using (exists (
+    select 1 from public.estoque_transferencias t
+     where t.id = transferencia_id
+       and (t.origem_org_id in (select public.fn_orgs_com_modulo('clinica_estoque'))
+            or t.destino_org_id in (select public.fn_orgs_com_modulo('clinica_estoque')))
+  ));
+
+drop policy if exists estoque_transferencia_eventos_select on public.estoque_transferencia_eventos;
+create policy estoque_transferencia_eventos_select on public.estoque_transferencia_eventos for select
+  using (exists (
+    select 1 from public.estoque_transferencias t
+     where t.id = transferencia_id
+       and (t.origem_org_id in (select public.fn_orgs_com_modulo('clinica_estoque'))
+            or t.destino_org_id in (select public.fn_orgs_com_modulo('clinica_estoque')))
+  ));
+
+drop policy if exists estoque_produto_vinculos_select on public.estoque_produto_vinculos;
+create policy estoque_produto_vinculos_select on public.estoque_produto_vinculos for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_estoque')));
+
+revoke all on public.estoque_transferencias from anon;
+revoke all on public.estoque_transferencia_itens from anon;
+revoke all on public.estoque_transferencia_envios from anon;
+revoke all on public.estoque_transferencia_eventos from anon;
+revoke all on public.estoque_produto_vinculos from anon;
+revoke insert, update, delete, truncate on public.estoque_transferencias from authenticated;
+revoke insert, update, delete, truncate on public.estoque_transferencia_itens from authenticated;
+revoke insert, update, delete, truncate on public.estoque_transferencia_envios from authenticated;
+revoke insert, update, delete, truncate on public.estoque_transferencia_eventos from authenticated;
+revoke insert, update, delete, truncate on public.estoque_produto_vinculos from authenticated;
+grant all on public.estoque_transferencias to service_role;
+grant all on public.estoque_transferencia_itens to service_role;
+grant all on public.estoque_transferencia_envios to service_role;
+grant all on public.estoque_transferencia_eventos to service_role;
+grant all on public.estoque_produto_vinculos to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Rede: loja com pedido em andamento não sai da rede (gancho da 0252).
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_rede_pendencias_da_org(p_network uuid, p_org uuid)
+returns text
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select case when count(*) > 0
+              then count(*)::text || ' pedido(s) de transferência em andamento'
+         end
+    from public.estoque_transferencias
+   where network_id = p_network
+     and (destino_org_id = p_org or origem_org_id = p_org)
+     and status in ('solicitado', 'aceito', 'em_separacao', 'despachado');
+$$;
+
+revoke execute on function public.fn_rede_pendencias_da_org(uuid, uuid) from public, anon, authenticated;
+grant execute on function public.fn_rede_pendencias_da_org(uuid, uuid) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Internas
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_nome_do_usuario(p_user uuid)
+returns text
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  -- to_jsonb(u): lê o nome sem depender da coluna raw_user_meta_data (o auth.users
+  -- do self-host e do banco de teste só tem id/email).
+  select coalesce(nullif(btrim(to_jsonb(u) -> 'raw_user_meta_data' ->> 'full_name'), ''), u.email)
+    from auth.users u where u.id = p_user;
+$$;
+
+revoke execute on function public.fn_estoque_nome_do_usuario(uuid) from public, anon, authenticated;
+
+-- Um passo do pedido: linha do tempo + aviso na Central da org avisada + evento
+-- (e-mail). Os avisos ABERTOS anteriores deste pedido, nas duas orgs, são
+-- resolvidos: o aviso que vale é sempre o do passo atual.
+create or replace function public.fn_estoque_transferencia_passo(
+  p_transf uuid,
+  p_status text,
+  p_org_ator uuid,
+  p_nota text,
+  p_org_avisada uuid,
+  p_titulo text,
+  p_corpo text,
+  p_severidade text
+)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_t record;
+begin
+  select * into v_t from public.estoque_transferencias where id = p_transf;
+
+  insert into public.estoque_transferencia_eventos (transferencia_id, status, organization_id, ator, ator_nome, nota)
+  values (p_transf, p_status, p_org_ator, auth.uid(), public.fn_estoque_nome_do_usuario(auth.uid()), nullif(btrim(coalesce(p_nota, '')), ''));
+
+  update public.agent_inbox_items
+     set status = 'resolved'
+   where ref_kind = 'estoque_transferencia'
+     and ref_id = p_transf
+     and organization_id in (v_t.origem_org_id, v_t.destino_org_id)
+     and status <> 'resolved';
+
+  if p_org_avisada is not null then
+    insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
+    values (p_org_avisada, 'estoque_transferencia', p_severidade, p_titulo, p_corpo, 'estoque_transferencia', p_transf);
+
+    insert into public.event_log (organization_id, event_type, entity_kind, entity_id, payload)
+    values (p_org_avisada, 'estoque_transferencia.status', 'estoque_transferencia', p_transf,
+            jsonb_build_object('transferencia_id', p_transf, 'status', p_status, 'numero', v_t.numero,
+                               'origem_org_id', v_t.origem_org_id, 'destino_org_id', v_t.destino_org_id,
+                               'titulo', p_titulo, 'corpo', p_corpo));
+  end if;
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_passo(uuid, text, uuid, text, uuid, text, text, text) from public, anon, authenticated;
+
+-- Carrega e trava o pedido, conferindo de que lado o chamador está.
+create or replace function public.fn_estoque_transferencia_travar(p_org uuid, p_transf uuid, p_lado text)
+returns public.estoque_transferencias
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v public.estoque_transferencias;
+begin
+  select * into v from public.estoque_transferencias where id = p_transf for update;
+  if not found
+     or (p_lado = 'central' and v.origem_org_id <> p_org)
+     or (p_lado = 'loja' and v.destino_org_id <> p_org) then
+    raise exception 'estoque_transferencia_nao_encontrada' using errcode = 'P0002';
+  end if;
+  return v;
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_travar(uuid, uuid, text) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Catálogo da central para a loja pedir: produtos ativos e se há saldo (sem a
+-- quantidade exata — é dado da central). { central: null } fora de rede.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_rede_catalogo(p_org uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_central uuid;
+  v_deposito uuid;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'agent');
+  v_central := public.fn_rede_central_da_org(p_org);
+  if v_central is null or v_central = p_org then
+    return jsonb_build_object('central', null, 'produtos', '[]'::jsonb);
+  end if;
+  if not public.fn_estoque_org_tem_modulo(v_central) then
+    return jsonb_build_object('central', null, 'produtos', '[]'::jsonb, 'motivo', 'central_sem_estoque');
+  end if;
+  select id into v_deposito from public.estoque_depositos where organization_id = v_central and padrao;
+
+  return jsonb_build_object(
+    'central', (select jsonb_build_object('id', o.id, 'nome', o.display_name) from public.organizations o where o.id = v_central),
+    'produtos', coalesce((
+      select jsonb_agg(jsonb_build_object(
+               'id', p.id, 'nome', p.nome, 'sku', p.sku, 'unidade', p.unidade, 'controla_lote', p.controla_lote,
+               'disponivel', coalesce(ps.quantidade, 0) > 0
+             ) order by lower(p.nome))
+        from public.clinica_produtos p
+        left join public.estoque_posicoes ps on ps.produto_id = p.id and ps.deposito_id = v_deposito
+       where p.organization_id = v_central and p.arquivado_em is null
+    ), '[]'::jsonb)
+  );
+end;
+$$;
+
+revoke execute on function public.fn_estoque_rede_catalogo(uuid) from public, anon;
+grant execute on function public.fn_estoque_rede_catalogo(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 1. Solicitar (loja, atendente+). p_dados: { idempotency_key, observacao?,
+--    itens: [{ produto_id (da central), quantidade }] }
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_transferencia_solicitar(p_org uuid, p_dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_chave uuid := (p_dados ->> 'idempotency_key')::uuid;
+  v_rede record;
+  v_central uuid;
+  v_id uuid;
+  v_numero integer;
+  v_itens integer;
+  v_destino_nome text;
+  v_origem_nome text;
+  v_obs text := nullif(btrim(coalesce(p_dados ->> 'observacao', '')), '');
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'agent');
+  if v_chave is null then
+    raise exception 'estoque_idempotency_key_obrigatoria' using errcode = '23514';
+  end if;
+  select id, numero into v_id, v_numero from public.estoque_transferencias where destino_org_id = p_org and idempotency_key = v_chave;
+  if v_id is not null then
+    return jsonb_build_object('id', v_id, 'numero', v_numero, 'ja_existia', true);
+  end if;
+
+  select * into v_rede from public.fn_rede_da_org(p_org);
+  if not found then
+    raise exception 'estoque_transferencia_sem_rede' using errcode = '55000';
+  end if;
+  if v_rede.role = 'franchisor' then
+    raise exception 'estoque_transferencia_central_nao_pede' using errcode = '55000';
+  end if;
+  v_central := public.fn_rede_central_da_org(p_org);
+  if v_central is null or not public.fn_estoque_org_tem_modulo(v_central) then
+    raise exception 'estoque_transferencia_central_sem_estoque' using errcode = '55000';
+  end if;
+  if v_obs is not null and char_length(v_obs) > 500 then
+    raise exception 'estoque_observacao_longa' using errcode = '23514';
+  end if;
+  if jsonb_typeof(p_dados -> 'itens') <> 'array' or jsonb_array_length(p_dados -> 'itens') = 0
+     or jsonb_array_length(p_dados -> 'itens') > 300 then
+    raise exception 'estoque_transferencia_sem_itens' using errcode = '23514';
+  end if;
+  -- Quantidade válida, produto da central, ativo e sem repetição.
+  if exists (
+    select 1 from jsonb_array_elements(p_dados -> 'itens') x
+     where (x ->> 'quantidade')::numeric is null
+        or (x ->> 'quantidade')::numeric <= 0
+        or (x ->> 'quantidade')::numeric > 1000000
+  ) then
+    raise exception 'estoque_quantidade_invalida' using errcode = '23514';
+  end if;
+  if exists (
+    select 1 from jsonb_array_elements(p_dados -> 'itens') x
+      left join public.clinica_produtos p
+        on p.id = (x ->> 'produto_id')::uuid and p.organization_id = v_central and p.arquivado_em is null
+     where p.id is null
+  ) then
+    raise exception 'estoque_produto_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if (select count(*) from jsonb_array_elements(p_dados -> 'itens'))
+     <> (select count(distinct x ->> 'produto_id') from jsonb_array_elements(p_dados -> 'itens') x) then
+    raise exception 'estoque_transferencia_item_repetido' using errcode = '23514';
+  end if;
+
+  select display_name into v_destino_nome from public.organizations where id = p_org;
+  select display_name into v_origem_nome from public.organizations where id = v_central;
+
+  perform pg_advisory_xact_lock(hashtextextended('estoque_transferencia_numero:' || v_rede.network_id::text, 0));
+  select coalesce(max(numero), 0) + 1 into v_numero from public.estoque_transferencias where network_id = v_rede.network_id;
+
+  begin
+    insert into public.estoque_transferencias
+      (network_id, numero, origem_org_id, destino_org_id, origem_nome, destino_nome, observacao,
+       idempotency_key, solicitado_por, solicitado_por_nome)
+    values (v_rede.network_id, v_numero, v_central, p_org, v_origem_nome, v_destino_nome, v_obs,
+            v_chave, auth.uid(), public.fn_estoque_nome_do_usuario(auth.uid()))
+    returning id into v_id;
+  exception when unique_violation then
+    select id, numero into v_id, v_numero from public.estoque_transferencias where destino_org_id = p_org and idempotency_key = v_chave;
+    if v_id is not null then
+      return jsonb_build_object('id', v_id, 'numero', v_numero, 'ja_existia', true);
+    end if;
+    raise;
+  end;
+
+  insert into public.estoque_transferencia_itens (transferencia_id, produto_central_id, nome, unidade, quantidade_solicitada, posicao)
+  select v_id, p.id, p.nome, p.unidade, (x.e ->> 'quantidade')::numeric, x.n::integer
+    from jsonb_array_elements(p_dados -> 'itens') with ordinality as x(e, n)
+    join public.clinica_produtos p on p.id = (x.e ->> 'produto_id')::uuid;
+  get diagnostics v_itens = row_count;
+
+  perform public.fn_estoque_transferencia_passo(
+    v_id, 'solicitado', p_org, v_obs, v_central,
+    'Novo pedido nº ' || lpad(v_numero::text, 4, '0') || ' — ' || v_destino_nome,
+    v_destino_nome || ' pediu ' || v_itens || ' ' || case when v_itens = 1 then 'item' else 'itens' end
+      || '. Abra o pedido e toque em "Receber pedido" para a loja saber que a central viu.',
+    'warn'
+  );
+
+  return jsonb_build_object('id', v_id, 'numero', v_numero, 'itens', v_itens, 'ja_existia', false);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_solicitar(uuid, jsonb) from public, anon;
+grant execute on function public.fn_estoque_transferencia_solicitar(uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 2. Aceitar ("Receber pedido") e 3. Separar — central, atendente+.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_transferencia_aceitar(p_org uuid, p_transf uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v public.estoque_transferencias;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'agent');
+  v := public.fn_estoque_transferencia_travar(p_org, p_transf, 'central');
+  if v.status = 'aceito' then
+    return jsonb_build_object('id', v.id, 'status', v.status, 'ja_estava', true);
+  end if;
+  if v.status <> 'solicitado' then
+    raise exception 'estoque_transferencia_estado_invalido' using errcode = '55000';
+  end if;
+  update public.estoque_transferencias set status = 'aceito', aceito_em = now(), atualizado_em = now() where id = v.id;
+  perform public.fn_estoque_transferencia_passo(
+    v.id, 'aceito', p_org, null, v.destino_org_id,
+    'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' recebido pela central',
+    v.origem_nome || ' recebeu o seu pedido e vai separar os produtos.',
+    'info'
+  );
+  return jsonb_build_object('id', v.id, 'status', 'aceito', 'ja_estava', false);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_aceitar(uuid, uuid) from public, anon;
+grant execute on function public.fn_estoque_transferencia_aceitar(uuid, uuid) to authenticated;
+
+create or replace function public.fn_estoque_transferencia_separar(p_org uuid, p_transf uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v public.estoque_transferencias;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'agent');
+  v := public.fn_estoque_transferencia_travar(p_org, p_transf, 'central');
+  if v.status = 'em_separacao' then
+    return jsonb_build_object('id', v.id, 'status', v.status, 'ja_estava', true);
+  end if;
+  if v.status <> 'aceito' then
+    raise exception 'estoque_transferencia_estado_invalido' using errcode = '55000';
+  end if;
+  update public.estoque_transferencias set status = 'em_separacao', separacao_em = now(), atualizado_em = now() where id = v.id;
+  perform public.fn_estoque_transferencia_passo(
+    v.id, 'em_separacao', p_org, null, v.destino_org_id,
+    'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' em separação',
+    v.origem_nome || ' está separando os produtos do seu pedido.',
+    'info'
+  );
+  return jsonb_build_object('id', v.id, 'status', 'em_separacao', 'ja_estava', false);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_separar(uuid, uuid) from public, anon;
+grant execute on function public.fn_estoque_transferencia_separar(uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. Despachar — central, atendente+. p_dados: { itens: [{ item_id, quantidade }],
+--    frete_cents?, previsao_entrega?, observacao? }. Item ausente = manda o que
+--    foi pedido. Saída por FEFO; sem saldo suficiente → erro com o produto.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_transferencia_despachar(p_org uuid, p_transf uuid, p_dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v public.estoque_transferencias;
+  v_deposito uuid;
+  v_item record;
+  v_qtd numeric;
+  v_resto numeric;
+  v_lote record;
+  v_tira numeric;
+  v_mov uuid;
+  v_custo numeric;
+  v_n integer;
+  v_linhas integer := 0;
+  v_total numeric;
+  v_qtd_total numeric;
+  v_frete bigint := coalesce((p_dados ->> 'frete_cents')::bigint, 0);
+  v_previsao date := nullif(p_dados ->> 'previsao_entrega', '')::date;
+  v_obs text := nullif(btrim(coalesce(p_dados ->> 'observacao', '')), '');
+  v_saldo numeric;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'agent');
+  v := public.fn_estoque_transferencia_travar(p_org, p_transf, 'central');
+  if v.status in ('despachado', 'recebido') then
+    return jsonb_build_object('id', v.id, 'status', v.status, 'ja_estava', true);
+  end if;
+  if v.status not in ('aceito', 'em_separacao') then
+    raise exception 'estoque_transferencia_estado_invalido' using errcode = '55000';
+  end if;
+  if v_frete < 0 or v_frete > 100000000 then
+    raise exception 'estoque_frete_invalido' using errcode = '23514';
+  end if;
+  if v_obs is not null and char_length(v_obs) > 500 then
+    raise exception 'estoque_observacao_longa' using errcode = '23514';
+  end if;
+  if jsonb_typeof(p_dados -> 'itens') = 'array' and exists (
+    select 1 from jsonb_array_elements(p_dados -> 'itens') x
+      left join public.estoque_transferencia_itens i on i.id = (x ->> 'item_id')::uuid and i.transferencia_id = v.id
+     where i.id is null
+        or (x ->> 'quantidade')::numeric is null
+        or (x ->> 'quantidade')::numeric < 0
+        or (x ->> 'quantidade')::numeric > 1000000
+  ) then
+    raise exception 'estoque_quantidade_invalida' using errcode = '23514';
+  end if;
+
+  v_deposito := public.fn_estoque_deposito_padrao(p_org);
+
+  for v_item in
+    select i.*, p.controla_lote, p.arquivado_em,
+           coalesce((select (x ->> 'quantidade')::numeric
+                       from jsonb_array_elements(case when jsonb_typeof(p_dados -> 'itens') = 'array' then p_dados -> 'itens' else '[]'::jsonb end) x
+                      where (x ->> 'item_id')::uuid = i.id), i.quantidade_solicitada) as qtd
+      from public.estoque_transferencia_itens i
+      join public.clinica_produtos p on p.id = i.produto_central_id
+     where i.transferencia_id = v.id
+     order by i.posicao
+  loop
+    v_qtd := v_item.qtd;
+    update public.estoque_transferencia_itens set quantidade_enviada = v_qtd where id = v_item.id;
+    continue when v_qtd = 0;
+
+    perform pg_advisory_xact_lock(hashtextextended(v_deposito::text || ':' || v_item.produto_central_id::text, 0));
+    v_resto := v_qtd;
+    v_n := 0;
+
+    if v_item.controla_lote then
+      for v_lote in
+        select l.id, l.codigo, l.validade, sum(m.quantidade) as saldo
+          from public.estoque_lotes l
+          join public.estoque_movimentos m on m.lote_id = l.id and m.deposito_id = v_deposito
+         where l.produto_id = v_item.produto_central_id
+           and (l.validade is null or l.validade >= current_date)
+         group by l.id, l.codigo, l.validade, l.created_at
+        having sum(m.quantidade) > 0
+         order by l.validade nulls last, l.created_at, l.id
+      loop
+        exit when v_resto <= 0;
+        v_tira := least(v_resto, v_lote.saldo);
+        v_n := v_n + 1;
+        insert into public.estoque_movimentos
+          (organization_id, deposito_id, produto_id, lote_id, tipo, quantidade, motivo,
+           referencia_tipo, referencia_id, idempotency_key, criado_por)
+        values (p_org, v_deposito, v_item.produto_central_id, v_lote.id, 'transferencia_saida', -v_tira,
+                'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' — ' || v.destino_nome,
+                'estoque_transferencia', v.id, 'transferencia_saida:' || v_item.id || ':' || v_n, auth.uid())
+        returning id, custo_unitario_cents into v_mov, v_custo;
+        insert into public.estoque_transferencia_envios
+          (transferencia_id, item_id, lote_codigo, validade, quantidade_enviada, custo_unitario_cents, movimento_saida_id)
+        values (v.id, v_item.id, v_lote.codigo, v_lote.validade, v_tira, coalesce(v_custo, 0), v_mov);
+        v_resto := v_resto - v_tira;
+        v_linhas := v_linhas + 1;
+      end loop;
+      if v_resto > 0 then
+        raise exception 'estoque_transferencia_sem_saldo' using errcode = '55000', detail = v_item.nome;
+      end if;
+    else
+      select coalesce(quantidade, 0) into v_saldo from public.estoque_posicoes
+       where deposito_id = v_deposito and produto_id = v_item.produto_central_id;
+      if coalesce(v_saldo, 0) < v_qtd then
+        raise exception 'estoque_transferencia_sem_saldo' using errcode = '55000', detail = v_item.nome;
+      end if;
+      insert into public.estoque_movimentos
+        (organization_id, deposito_id, produto_id, tipo, quantidade, motivo,
+         referencia_tipo, referencia_id, idempotency_key, criado_por)
+      values (p_org, v_deposito, v_item.produto_central_id, 'transferencia_saida', -v_qtd,
+              'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' — ' || v.destino_nome,
+              'estoque_transferencia', v.id, 'transferencia_saida:' || v_item.id || ':1', auth.uid())
+      returning id, custo_unitario_cents into v_mov, v_custo;
+      insert into public.estoque_transferencia_envios
+        (transferencia_id, item_id, quantidade_enviada, custo_unitario_cents, movimento_saida_id)
+      values (v.id, v_item.id, v_qtd, coalesce(v_custo, 0), v_mov);
+      v_linhas := v_linhas + 1;
+    end if;
+  end loop;
+
+  if v_linhas = 0 then
+    raise exception 'estoque_transferencia_nada_a_enviar' using errcode = '23514';
+  end if;
+
+  -- Frete rateado pelo VALOR de cada linha (custo × quantidade); tudo a custo zero
+  -- → pela quantidade. Fica por unidade: entra no custo de aquisição da loja.
+  if v_frete > 0 then
+    select sum(custo_unitario_cents * quantidade_enviada), sum(quantidade_enviada)
+      into v_total, v_qtd_total
+      from public.estoque_transferencia_envios where transferencia_id = v.id;
+    if v_total > 0 then
+      update public.estoque_transferencia_envios
+         set frete_unitario_cents = round(v_frete * custo_unitario_cents / v_total, 4)
+       where transferencia_id = v.id;
+    else
+      update public.estoque_transferencia_envios
+         set frete_unitario_cents = round(v_frete / v_qtd_total, 4)
+       where transferencia_id = v.id;
+    end if;
+  end if;
+
+  update public.estoque_transferencias
+     set status = 'despachado', despachado_em = now(), frete_cents = v_frete, previsao_entrega = v_previsao,
+         separacao_em = coalesce(separacao_em, now()), atualizado_em = now()
+   where id = v.id;
+
+  perform public.fn_estoque_transferencia_passo(
+    v.id, 'despachado', p_org, v_obs, v.destino_org_id,
+    'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' a caminho',
+    v.origem_nome || ' despachou o seu pedido'
+      || case when v_previsao is not null then ' (previsão: ' || to_char(v_previsao, 'DD/MM') || ')' else '' end
+      || '. Quando chegar, confira e dê o recebimento: só então os produtos entram no seu estoque.',
+    'warn'
+  );
+
+  return jsonb_build_object('id', v.id, 'status', 'despachado', 'linhas', v_linhas, 'ja_estava', false);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_despachar(uuid, uuid, jsonb) from public, anon;
+grant execute on function public.fn_estoque_transferencia_despachar(uuid, uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Produto da loja para um produto da central: vínculo → SKU → nome → cria.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_produto_da_loja(p_org uuid, p_produto_central uuid)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_central record;
+  v_id uuid;
+  v_lote boolean;
+begin
+  select pv.produto_id, p.controla_lote into v_id, v_lote
+    from public.estoque_produto_vinculos pv
+    join public.clinica_produtos p on p.id = pv.produto_id and p.arquivado_em is null
+   where pv.organization_id = p_org and pv.produto_central_id = p_produto_central;
+  if v_id is not null then
+    return v_id;
+  end if;
+
+  select * into v_central from public.clinica_produtos where id = p_produto_central;
+
+  if v_central.sku is not null then
+    select id into v_id from public.clinica_produtos
+     where organization_id = p_org and arquivado_em is null and lower(sku) = lower(v_central.sku);
+  end if;
+  if v_id is null then
+    select id into v_id from public.clinica_produtos
+     where organization_id = p_org and arquivado_em is null and lower(nome) = lower(v_central.nome);
+  end if;
+
+  if v_id is not null then
+    select controla_lote into v_lote from public.clinica_produtos where id = v_id;
+    if v_lote and not v_central.controla_lote then
+      -- A loja controla lote e a central não manda lote: não há como dar entrada.
+      raise exception 'estoque_transferencia_produto_incompativel' using errcode = '23514', detail = v_central.nome;
+    end if;
+  else
+    insert into public.clinica_produtos
+      (organization_id, nome, sku, ean, unidade, revenda, insumo, controla_lote, preco_venda_cents, created_by)
+    values (p_org, v_central.nome, v_central.sku, v_central.ean, v_central.unidade, v_central.revenda,
+            v_central.insumo, v_central.controla_lote, v_central.preco_venda_cents, auth.uid())
+    returning id into v_id;
+  end if;
+
+  insert into public.estoque_produto_vinculos (organization_id, produto_central_id, produto_id)
+  values (p_org, p_produto_central, v_id)
+  on conflict (organization_id, produto_central_id) do update set produto_id = excluded.produto_id;
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.fn_estoque_produto_da_loja(uuid, uuid) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 5. Receber (loja, atendente+): conferência de TODAS as linhas despachadas.
+--    p_dados: { linhas: [{ envio_id, quantidade_recebida, observacao? }], observacao? }
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_transferencia_receber(p_org uuid, p_transf uuid, p_dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v public.estoque_transferencias;
+  v_deposito uuid;
+  r record;
+  v_produto uuid;
+  v_controla boolean;
+  v_lote uuid;
+  v_mov uuid;
+  v_divergente boolean := false;
+  v_faltou numeric := 0;
+  v_obs text := nullif(btrim(coalesce(p_dados ->> 'observacao', '')), '');
+  v_linhas integer;
+  v_informadas integer;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'agent');
+  v := public.fn_estoque_transferencia_travar(p_org, p_transf, 'loja');
+  if v.status = 'recebido' then
+    return jsonb_build_object('id', v.id, 'status', v.status, 'ja_estava', true);
+  end if;
+  if v.status <> 'despachado' then
+    raise exception 'estoque_transferencia_estado_invalido' using errcode = '55000';
+  end if;
+  if v_obs is not null and char_length(v_obs) > 500 then
+    raise exception 'estoque_observacao_longa' using errcode = '23514';
+  end if;
+  if jsonb_typeof(p_dados -> 'linhas') <> 'array' then
+    raise exception 'estoque_transferencia_conferencia_incompleta' using errcode = '23514';
+  end if;
+
+  select count(*) into v_linhas from public.estoque_transferencia_envios where transferencia_id = v.id;
+  select count(distinct e.id) into v_informadas
+    from jsonb_array_elements(p_dados -> 'linhas') x
+    join public.estoque_transferencia_envios e on e.id = (x ->> 'envio_id')::uuid and e.transferencia_id = v.id;
+  if v_informadas <> v_linhas or jsonb_array_length(p_dados -> 'linhas') <> v_linhas then
+    raise exception 'estoque_transferencia_conferencia_incompleta' using errcode = '23514';
+  end if;
+
+  v_deposito := public.fn_estoque_deposito_padrao(p_org);
+
+  for r in
+    select e.*, i.produto_central_id,
+           (x ->> 'quantidade_recebida')::numeric as recebida,
+           nullif(btrim(coalesce(x ->> 'observacao', '')), '') as obs_linha
+      from jsonb_array_elements(p_dados -> 'linhas') x
+      join public.estoque_transferencia_envios e on e.id = (x ->> 'envio_id')::uuid
+      join public.estoque_transferencia_itens i on i.id = e.item_id
+     order by i.posicao, e.validade nulls last
+  loop
+    if r.recebida is null or r.recebida < 0 or r.recebida > r.quantidade_enviada then
+      raise exception 'estoque_transferencia_recebida_invalida' using errcode = '23514';
+    end if;
+    if r.obs_linha is not null and char_length(r.obs_linha) > 300 then
+      raise exception 'estoque_observacao_longa' using errcode = '23514';
+    end if;
+
+    v_mov := null;
+    if r.recebida > 0 then
+      v_produto := public.fn_estoque_produto_da_loja(p_org, r.produto_central_id);
+      update public.estoque_transferencia_itens set produto_destino_id = v_produto where id = r.item_id;
+      select controla_lote into v_controla from public.clinica_produtos where id = v_produto;
+      v_lote := null;
+      if v_controla then
+        if r.lote_codigo is null then
+          raise exception 'estoque_transferencia_produto_incompativel' using errcode = '23514';
+        end if;
+        v_lote := public.fn_estoque_lote(p_org, v_produto, r.lote_codigo, r.validade);
+      end if;
+      insert into public.estoque_movimentos
+        (organization_id, deposito_id, produto_id, lote_id, tipo, quantidade, custo_unitario_cents, motivo,
+         referencia_tipo, referencia_id, idempotency_key, criado_por)
+      values (p_org, v_deposito, v_produto, v_lote, 'transferencia_entrada', r.recebida,
+              round(r.custo_unitario_cents + r.frete_unitario_cents, 4),
+              'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' — ' || v.origem_nome,
+              'estoque_transferencia', v.id, 'transferencia_entrada:' || r.id, auth.uid())
+      returning id into v_mov;
+    end if;
+
+    if r.recebida <> r.quantidade_enviada then
+      v_divergente := true;
+      v_faltou := v_faltou + (r.quantidade_enviada - r.recebida);
+    end if;
+
+    update public.estoque_transferencia_envios
+       set quantidade_recebida = r.recebida, movimento_entrada_id = v_mov, observacao = r.obs_linha, conferido_em = now()
+     where id = r.id;
+  end loop;
+
+  update public.estoque_transferencias
+     set status = 'recebido', recebido_em = now(), divergente = v_divergente, atualizado_em = now()
+   where id = v.id;
+
+  perform public.fn_estoque_transferencia_passo(
+    v.id, 'recebido', p_org, v_obs,
+    case when v_divergente then v.origem_org_id end,
+    'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' recebido com divergência',
+    v.destino_nome || ' conferiu o pedido e registrou diferença de '
+      || public.fn_estoque_qtd_texto(v_faltou) || ' unidade(s) em relação ao que foi enviado.',
+    'warn'
+  );
+
+  -- Alertas de mínimo/validade da loja refletem a entrada agora (0245).
+  perform public.fn_estoque_reconciliar_alertas(p_org, now());
+
+  return jsonb_build_object('id', v.id, 'status', 'recebido', 'divergente', v_divergente, 'faltou', v_faltou, 'ja_estava', false);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_receber(uuid, uuid, jsonb) from public, anon;
+grant execute on function public.fn_estoque_transferencia_receber(uuid, uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6. Cancelar (loja, antes de a central aceitar) e 7. Recusar (central, gerente+,
+--    antes do despacho). Nada saiu do estoque ainda: não há movimento a desfazer.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_estoque_transferencia_cancelar(p_org uuid, p_transf uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v public.estoque_transferencias;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'agent');
+  perform public.fn_estoque_exigir_motivo(p_motivo);
+  v := public.fn_estoque_transferencia_travar(p_org, p_transf, 'loja');
+  if v.status = 'cancelado' then
+    return jsonb_build_object('id', v.id, 'status', v.status, 'ja_estava', true);
+  end if;
+  if v.status <> 'solicitado' then
+    raise exception 'estoque_transferencia_estado_invalido' using errcode = '55000';
+  end if;
+  update public.estoque_transferencias
+     set status = 'cancelado', encerrado_motivo = btrim(p_motivo), encerrado_em = now(), atualizado_em = now()
+   where id = v.id;
+  perform public.fn_estoque_transferencia_passo(
+    v.id, 'cancelado', p_org, btrim(p_motivo), v.origem_org_id,
+    'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' cancelado pela loja',
+    v.destino_nome || ' cancelou o pedido: ' || btrim(p_motivo),
+    'info'
+  );
+  return jsonb_build_object('id', v.id, 'status', 'cancelado', 'ja_estava', false);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_cancelar(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_estoque_transferencia_cancelar(uuid, uuid, text) to authenticated;
+
+create or replace function public.fn_estoque_transferencia_recusar(p_org uuid, p_transf uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v public.estoque_transferencias;
+begin
+  perform public.fn_estoque_exigir_acesso(p_org, 'manager');
+  perform public.fn_estoque_exigir_motivo(p_motivo);
+  v := public.fn_estoque_transferencia_travar(p_org, p_transf, 'central');
+  if v.status = 'recusado' then
+    return jsonb_build_object('id', v.id, 'status', v.status, 'ja_estava', true);
+  end if;
+  if v.status not in ('solicitado', 'aceito', 'em_separacao') then
+    raise exception 'estoque_transferencia_estado_invalido' using errcode = '55000';
+  end if;
+  update public.estoque_transferencias
+     set status = 'recusado', encerrado_motivo = btrim(p_motivo), encerrado_em = now(), atualizado_em = now()
+   where id = v.id;
+  perform public.fn_estoque_transferencia_passo(
+    v.id, 'recusado', p_org, btrim(p_motivo), v.destino_org_id,
+    'Pedido nº ' || lpad(v.numero::text, 4, '0') || ' recusado pela central',
+    v.origem_nome || ' recusou o pedido: ' || btrim(p_motivo),
+    'warn'
+  );
+  return jsonb_build_object('id', v.id, 'status', 'recusado', 'ja_estava', false);
+end;
+$$;
+
+revoke execute on function public.fn_estoque_transferencia_recusar(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_estoque_transferencia_recusar(uuid, uuid, text) to authenticated;
+
+-- ---- Rede de franquia: central própria e troca de central (migration 0254) ----
+-- 0254 — Rede de franquia: central PRÓPRIA da franqueadora e troca de central.
+--
+-- Prática de mercado (ERPs de franquia): a franqueadora / centro de distribuição
+-- é uma EMPRESA À PARTE no sistema — estoque, equipe e custo próprios — e não uma
+-- das lojas que atende paciente. A 0252 já modela a central como organização;
+-- faltava (a) criar essa empresa pela tela da rede e (b) trocar a central de uma
+-- rede que nasceu com uma clínica no papel (a regra "a central não sai da própria
+-- rede" bloqueava qualquer troca).
+--
+--   fn_rede_admin_trocar_central  troca a franqueadora de uma rede. A antiga vira
+--                                 franqueada (padrão) ou sai. Pedido em andamento
+--                                 (de qualquer uma das duas) trava a troca: os
+--                                 pedidos abertos têm a central antiga como origem.
+--   fn_rede_admin_criar_central   cria a empresa da central (estoque ligado, sem
+--                                 onboarding de WhatsApp) e, NA MESMA TRANSAÇÃO,
+--                                 cria a rede com ela ou a põe como central de uma
+--                                 rede existente. Falhou um passo, nada fica.
+--
+-- Só ACRESCENTA funções (service_role; a rota do admin confere MFA e audita).
+
+-- ---------------------------------------------------------------------------
+-- Trocar a central
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_rede_admin_trocar_central(
+  p_network uuid,
+  p_nova uuid,
+  p_ator uuid,
+  p_antiga_vira_franqueada boolean default true
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_antiga record;
+  v_nova record;
+  v_pendencia text;
+begin
+  if not exists (select 1 from public.org_networks where id = p_network and arquivada_em is null) then
+    raise exception 'rede_nao_encontrada' using errcode = 'P0002';
+  end if;
+  if not exists (select 1 from public.organizations where id = p_nova and status <> 'redacted') then
+    raise exception 'rede_org_nao_encontrada' using errcode = 'P0002';
+  end if;
+
+  select * into v_antiga from public.org_network_members
+   where network_id = p_network and role = 'franchisor' and left_at is null
+   for update;
+
+  if found and v_antiga.organization_id = p_nova then
+    return jsonb_build_object('ja_era', true, 'central_anterior', p_nova);
+  end if;
+
+  -- A nova central: livre, ou franqueada DESTA rede (promoção). De outra rede, não.
+  select * into v_nova from public.org_network_members
+   where organization_id = p_nova and left_at is null
+   for update;
+  if found and v_nova.network_id <> p_network then
+    raise exception 'rede_org_ja_em_rede' using errcode = '23505';
+  end if;
+
+  -- Pedido aberto tem a central antiga como origem (e a loja como destino):
+  -- trocar no meio deixaria a guia sem quem despachar ou receber.
+  if v_antiga.id is not null then
+    v_pendencia := public.fn_rede_pendencias_da_org(p_network, v_antiga.organization_id);
+    if v_pendencia is not null then
+      raise exception 'rede_org_com_pendencia' using errcode = '55000', detail = v_pendencia;
+    end if;
+  end if;
+  if v_nova.id is not null then
+    v_pendencia := public.fn_rede_pendencias_da_org(p_network, p_nova);
+    if v_pendencia is not null then
+      raise exception 'rede_org_com_pendencia' using errcode = '55000', detail = v_pendencia;
+    end if;
+    update public.org_network_members set left_at = now(), left_by = p_ator where id = v_nova.id;
+  end if;
+
+  if v_antiga.id is not null then
+    update public.org_network_members set left_at = now(), left_by = p_ator where id = v_antiga.id;
+  end if;
+
+  insert into public.org_network_members (network_id, organization_id, role, joined_by)
+  values (p_network, p_nova, 'franchisor', p_ator);
+
+  if v_antiga.id is not null and coalesce(p_antiga_vira_franqueada, true) then
+    insert into public.org_network_members (network_id, organization_id, role, joined_by)
+    values (p_network, v_antiga.organization_id, 'franchisee', p_ator);
+  end if;
+
+  update public.org_networks set updated_at = now() where id = p_network;
+
+  return jsonb_build_object(
+    'ja_era', false,
+    'central_anterior', v_antiga.organization_id,
+    'antiga_ficou', v_antiga.id is not null and coalesce(p_antiga_vira_franqueada, true)
+  );
+end;
+$$;
+
+revoke execute on function public.fn_rede_admin_trocar_central(uuid, uuid, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.fn_rede_admin_trocar_central(uuid, uuid, uuid, boolean) to service_role;
+
+-- ---------------------------------------------------------------------------
+-- Criar a central própria (empresa + estoque + rede), atômico.
+-- Exatamente um destino: p_rede_nome (rede nova) OU p_network (rede existente,
+-- troca a central).
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_rede_admin_criar_central(
+  p_nome_central text,
+  p_ator uuid,
+  p_rede_nome text default null,
+  p_network uuid default null,
+  p_antiga_vira_franqueada boolean default true
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_nome text := btrim(coalesce(p_nome_central, ''));
+  v_base text;
+  v_slug text;
+  v_org uuid;
+  v_rede uuid;
+  v_tentativa int := 0;
+begin
+  if char_length(v_nome) not between 2 and 120 then
+    raise exception 'rede_central_nome_invalido' using errcode = '23514';
+  end if;
+  if (p_rede_nome is null) = (p_network is null) then
+    raise exception 'rede_central_destino_invalido' using errcode = '22023';
+  end if;
+
+  -- Slug no mesmo formato do cadastro (lib/auth/provision.ts): sem acento,
+  -- minúsculo, hífens, até 32 caracteres; colisão ganha sufixo aleatório.
+  v_base := left(
+    btrim(regexp_replace(
+      lower(translate(v_nome,
+        'ÁÀÂÃÄáàâãäÉÈÊËéèêëÍÌÎÏíìîïÓÒÔÕÖóòôõöÚÙÛÜúùûüÇçÑñ',
+        'AAAAAaaaaaEEEEeeeeIIIIiiiiOOOOOoooooUUUUuuuuCcNn')),
+      '[^a-z0-9]+', '-', 'g'), '-'),
+    32);
+  if v_base = '' then
+    v_base := 'central';
+  end if;
+
+  loop
+    v_tentativa := v_tentativa + 1;
+    v_slug := case when v_tentativa = 1 then v_base
+                   else left(v_base, 27) || '-' || substr(md5(random()::text), 1, 4) end;
+    begin
+      insert into public.organizations (slug, display_name, legal_name, status, settings, created_by, onboarded_at)
+      values (v_slug, v_nome, v_nome, 'active',
+              jsonb_build_object('plan', 'standard', 'central_da_rede', true),
+              p_ator, now())
+      returning id into v_org;
+      exit;
+    exception when unique_violation then
+      if v_tentativa >= 5 then
+        raise exception 'rede_central_slug_esgotado' using errcode = '23505';
+      end if;
+    end;
+  end loop;
+
+  -- A central existe para o estoque da rede: o módulo nasce ligado (ADR-0003:
+  -- organization_modules é escrito só pelo admin — este é um caminho do admin).
+  insert into public.organization_modules
+    (organization_id, module, status, activated_at, activated_by, notes, updated_at)
+  values
+    (v_org, 'clinica_estoque', 'active', now(), p_ator, 'Central da rede (criada em /admin/redes).', now());
+
+  if p_rede_nome is not null then
+    v_rede := (public.fn_rede_admin_criar(p_rede_nome, v_org, p_ator) ->> 'id')::uuid;
+  else
+    perform public.fn_rede_admin_trocar_central(p_network, v_org, p_ator, p_antiga_vira_franqueada);
+    v_rede := p_network;
+  end if;
+
+  return jsonb_build_object('organization_id', v_org, 'slug', v_slug, 'network_id', v_rede);
+end;
+$$;
+
+revoke execute on function public.fn_rede_admin_criar_central(text, uuid, text, uuid, boolean) from public, anon, authenticated;
+grant execute on function public.fn_rede_admin_criar_central(text, uuid, text, uuid, boolean) to service_role;
+
+-- ---- Venda pede o cadastro completo do cliente (migration 0255) ----
+-- 0255 — Venda da clínica exige o cadastro completo do cliente (contrato completo)
+--
+-- Pedido do Dagley (2026-12-16): ao vender, o CRM tem de pedir nome completo,
+-- CPF, telefone e CEP, para o contrato sair com os dados do cliente completos.
+-- CPF e nascimento já eram exigidos (0229). Aqui:
+--
+--   1. contacts.postal_code — CEP só dígitos (8). Nulo para quem não tem.
+--      Dado pessoal: apagado na anonimização (gatilho próprio abaixo, sem
+--      tocar na função de anonimização).
+--   2. fn_clinica_completar_cadastro_cliente — grava nome completo, CEP e o
+--      telefone (só se o contato ainda não tem: o telefone é a identidade do
+--      WhatsApp e se troca em Contatos, não na venda). Mesma porta de acesso da
+--      venda (fn_clinica_exigir_acesso 'agent').
+--
+-- Aditiva: coluna nula + função nova + gatilho. Nada é apagado.
+
+alter table public.contacts
+  add column if not exists postal_code text;
+
+do $$
+begin
+  if not exists (
+    select 1 from pg_constraint
+     where conname = 'contacts_postal_code_formato' and conrelid = 'public.contacts'::regclass
+  ) then
+    alter table public.contacts
+      add constraint contacts_postal_code_formato check (postal_code is null or postal_code ~ '^[0-9]{8}$');
+  end if;
+end $$;
+
+comment on column public.contacts.postal_code is
+  'CEP do cliente, só dígitos (8). Pedido na venda da clínica; vai para o contrato ({{cliente.cep}}). Migration 0255.';
+
+-- ---------------------------------------------------------------------------
+-- Anonimização apaga o CEP (LGPD) — BEFORE UPDATE, junto da mesma escrita
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_contacts_anonimizado_limpa_cep()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+begin
+  new.postal_code := null;
+  return new;
+end;
+$$;
+
+revoke all on function public.fn_contacts_anonimizado_limpa_cep() from public;
+revoke execute on function public.fn_contacts_anonimizado_limpa_cep() from anon, authenticated;
+
+drop trigger if exists trg_contacts_anonimizado_limpa_cep on public.contacts;
+create trigger trg_contacts_anonimizado_limpa_cep
+  before update of is_anonymized on public.contacts
+  for each row
+  when (new.is_anonymized = true and coalesce(old.is_anonymized, false) = false)
+  execute function public.fn_contacts_anonimizado_limpa_cep();
+
+-- ---------------------------------------------------------------------------
+-- Completar o cadastro do cliente na venda
+-- ---------------------------------------------------------------------------
+-- p_dados: { nome, cep, telefone? }. Devolve { nome, cep, telefone }.
+create or replace function public.fn_clinica_completar_cadastro_cliente(p_org uuid, p_contato uuid, p_dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_contato record;
+  v_nome text := regexp_replace(btrim(coalesce(p_dados ->> 'nome', '')), '\s+', ' ', 'g');
+  v_cep text := regexp_replace(coalesce(p_dados ->> 'cep', ''), '[^0-9]', '', 'g');
+  v_tel text := nullif(btrim(coalesce(p_dados ->> 'telefone', '')), '');
+  v_tel_final text;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+
+  select id, phone_number, is_anonymized, is_merged_into
+    into v_contato
+    from public.contacts
+   where id = p_contato and organization_id = p_org
+   for update;
+  if not found or v_contato.is_anonymized or v_contato.is_merged_into is not null then
+    raise exception 'clinica_venda_contato_invalido' using errcode = 'P0002';
+  end if;
+
+  -- Nome completo: ao menos nome e sobrenome.
+  if char_length(v_nome) not between 5 and 200 or v_nome !~ '^\S+( \S+)+$' then
+    raise exception 'clinica_cliente_nome_incompleto' using errcode = '23514';
+  end if;
+  if v_cep !~ '^[0-9]{8}$' or v_cep = '00000000' then
+    raise exception 'clinica_cliente_cep_invalido' using errcode = '23514';
+  end if;
+
+  -- Telefone: só preenche quem não tem (formato do CRM: +DDI...).
+  v_tel_final := v_contato.phone_number;
+  if v_tel_final is null then
+    if v_tel is null or v_tel !~ '^\+[0-9]{10,15}$' then
+      raise exception 'clinica_cliente_telefone_invalido' using errcode = '23514';
+    end if;
+    v_tel_final := v_tel;
+  end if;
+
+  begin
+    update public.contacts
+       set name = v_nome,
+           postal_code = v_cep,
+           phone_number = v_tel_final,
+           updated_at = now()
+     where id = v_contato.id and organization_id = p_org;
+  exception when unique_violation then
+    raise exception 'clinica_cliente_telefone_em_uso' using errcode = '23505';
+  end;
+
+  return jsonb_build_object('nome', v_nome, 'cep', v_cep, 'telefone', v_tel_final);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_completar_cadastro_cliente(uuid, uuid, jsonb) from public, anon;
+grant execute on function public.fn_clinica_completar_cadastro_cliente(uuid, uuid, jsonb) to authenticated;
+
 -- ---- tabela publicada no Realtime não é acessível por anon (migration 0235) ----
 --
 -- Assinatura `anon` em `postgres_changes` fazia o `realtime.apply_rls` rodar a
@@ -24817,6 +27267,426 @@ create trigger trg_conversa_segue_lead
   for each row
   when (new.owner_user_id is not null and new.status = 'open')
   execute function public.fn_conversa_segue_lead();
+
+notify pgrst, 'reload schema';
+
+-- 0248 — pausar agente lembra a versão que estava no ar (paused_version_id) + trigger que encerra a pausa ao publicar.
+alter table public.ai_agents
+  add column if not exists paused_version_id uuid
+    references public.ai_agent_versions(id) on delete set null;
+
+create or replace function public.fn_ai_agents_limpa_pausa()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+begin
+  if new.published_version_id is not null then
+    new.paused_version_id := null;
+  end if;
+  return new;
+end;
+$$;
+
+revoke all on function public.fn_ai_agents_limpa_pausa() from public;
+revoke execute on function public.fn_ai_agents_limpa_pausa() from anon, authenticated;
+
+drop trigger if exists trg_ai_agents_limpa_pausa on public.ai_agents;
+create trigger trg_ai_agents_limpa_pausa
+  before insert or update on public.ai_agents
+  for each row execute function public.fn_ai_agents_limpa_pausa();
+
+-- ---- Agendamento com vários serviços (migration 0256) ----
+-- 0256 — Agendamento com vários serviços (itens do agendamento)
+--
+-- Pedido do Dagley (2026-12-18): na clínica de estética o cliente costuma ter mais de um
+-- pacote e faz mais de um serviço na mesma visita. Até aqui um agendamento tinha UM serviço
+-- (`calendar_appointments.event_type_id`) e a duração vinha do cadastro desse serviço.
+--
+-- Modelo (igual ao do Zandu, que manda `items[]` por agendamento):
+--
+--   * UM agendamento continua sendo UM card, UMA sala, UM horário. A duração total é a soma
+--     dos itens (`ends_at` já a reflete — a trava de sala `..._sala_sem_sobreposicao` segue
+--     valendo sem mudança).
+--   * `calendar_appointment_items` guarda os serviços, em ordem. O item de `position = 0` é o
+--     serviço PRINCIPAL e continua espelhado em `calendar_appointments.event_type_id`, então
+--     tudo que já lê essa coluna (IA, relatórios, funil, Meta) segue funcionando.
+--   * `duration_minutes` é do ITEM (pode ser ajustada na hora de marcar); `service_name` é um
+--     retrato do nome — o histórico não muda se o serviço for renomeado ou apagado.
+--   * `saldo_id` liga o item ao saldo de um pacote do cliente (módulo Clínica). Só liga:
+--     o saldo continua sendo consumido no atendimento, como hoje.
+--
+-- Aditiva: tabela nova + backfill. Nada é apagado nem alterado nas tabelas existentes.
+--
+-- Backfill: cada agendamento MANUAL/da IA que já tem serviço ganha 1 item. Os importados
+-- (Belle/Uno/Zandu) ficam de fora de propósito: o sistema de origem é a fonte da verdade e
+-- a ligação serviço→tipo muda por `servicos-handler`; um item gravado aqui ficaria velho.
+-- Quem lê trata "sem itens" como "um item, o `event_type_id` do agendamento".
+
+create table if not exists public.calendar_appointment_items (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  appointment_id uuid not null references public.calendar_appointments(id) on delete cascade,
+  -- `set null` como em calendar_appointments.event_type_id: apagar o serviço não apaga o histórico.
+  event_type_id uuid references public.calendar_event_types(id) on delete set null,
+  position integer not null check (position >= 0),
+  duration_minutes integer not null check (duration_minutes between 1 and 1440),
+  service_name text not null check (length(service_name) between 1 and 200),
+  -- Saldo de pacote do cliente a que este serviço pertence (opcional).
+  saldo_id uuid references public.clinica_pacote_saldos(id) on delete set null,
+  created_at timestamptz not null default now(),
+  constraint calendar_appointment_items_posicao_unica unique (appointment_id, position)
+);
+
+-- "Quais serviços tem este agendamento" — a grade lê por lote de agendamentos.
+create index if not exists calendar_appointment_items_agendamento_idx
+  on public.calendar_appointment_items (appointment_id, position);
+
+-- A FK do saldo precisa de índice (apagar um saldo não pode varrer a tabela inteira).
+create index if not exists calendar_appointment_items_saldo_idx
+  on public.calendar_appointment_items (saldo_id)
+  where saldo_id is not null;
+
+-- Confirmação por serviço pergunta "este agendamento tem o serviço X?".
+create index if not exists calendar_appointment_items_servico_idx
+  on public.calendar_appointment_items (event_type_id)
+  where event_type_id is not null;
+
+alter table public.calendar_appointment_items enable row level security;
+
+drop policy if exists calendar_appointment_items_select on public.calendar_appointment_items;
+create policy calendar_appointment_items_select on public.calendar_appointment_items
+  for select using (
+    public.fn_is_platform_admin()
+    or organization_id in (select public.fn_user_org_ids())
+  );
+
+-- Mesma regra de escrita do agendamento desde a 0200: qualquer agent+ da organização.
+drop policy if exists calendar_appointment_items_write on public.calendar_appointment_items;
+create policy calendar_appointment_items_write on public.calendar_appointment_items
+  using (
+    public.fn_is_platform_admin()
+    or auth.uid() is null
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'agent'))
+  )
+  with check (
+    public.fn_is_platform_admin()
+    or auth.uid() is null
+    or (organization_id in (select public.fn_user_org_ids())
+        and public.fn_role_at_least(organization_id, 'agent'))
+  );
+
+revoke all on public.calendar_appointment_items from anon;
+grant select, insert, update, delete on public.calendar_appointment_items to authenticated;
+grant all on public.calendar_appointment_items to service_role;
+
+-- Backfill (idempotente: a unique (appointment_id, position) + on conflict).
+insert into public.calendar_appointment_items
+  (organization_id, appointment_id, event_type_id, position, duration_minutes, service_name)
+select a.organization_id,
+       a.id,
+       a.event_type_id,
+       0,
+       greatest(1, least(1440, round(extract(epoch from (a.ends_at - a.starts_at)) / 60)::integer)),
+       left(coalesce(nullif(btrim(t.name), ''), 'Serviço'), 200)
+  from public.calendar_appointments a
+  join public.calendar_event_types t on t.id = a.event_type_id
+ where a.event_type_id is not null
+   and a.external_provider is null
+on conflict (appointment_id, position) do nothing;
+
+
+-- ---- Confirmação olha todos os serviços (migration 0257) ----
+-- 0257 — Confirmação por serviço olha TODOS os serviços do agendamento (0256).
+-- Com vários serviços no mesmo agendamento, a automação "só para o serviço X" tem de disparar
+-- quando X é QUALQUER um dos serviços, não só o principal. E a automação "geral" (sem serviço)
+-- continua cedendo a vez a uma automação específica que já cobre algum serviço do agendamento.
+-- Agendamento sem itens (importado) usa o `event_type_id` dele, como antes.
+-- Só o filtro da CTE `janela` muda; assinatura, saída e grants são os da 0223.
+
+create or replace function public.fn_due_appointment_reminders(
+  p_organization_id uuid,
+  p_automation_id uuid,
+  p_now timestamptz default now()
+)
+returns table (
+  lead_id uuid,
+  contact_id uuid,
+  activity_id uuid,
+  scheduled_at timestamptz,
+  display_name text
+)
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  with minha as (
+    select a.event_type_id,
+           a.timing_kind,
+           coalesce(a.timing_value, 0) as timing_value,
+           (a.confirm_button_text is not null or a.decline_button_text is not null) as pede_confirmacao
+      from public.whatsapp_template_automations a
+     where a.id = p_automation_id and a.organization_id = p_organization_id
+  ),
+  fuso as (
+    select coalesce(
+      (select s.default_schedule->>'timezone' from public.calendar_settings s where s.organization_id = p_organization_id),
+      'America/Sao_Paulo'
+    ) as tz
+  ),
+  janela as (
+    -- Os agendamentos NÃO cancelados do escopo desta automação, a partir de 1 dia
+    -- atrás (para enxergar o irmão que já começou) até o maior "antes" (7 dias).
+    select c.id, c.contact_id, c.starts_at, c.event_type_id, c.status, sv.tipos,
+           (c.starts_at at time zone f.tz)::date as dia
+      from public.calendar_appointments c
+      cross join fuso f
+      cross join minha m
+      -- Serviços do agendamento (0256): os itens; sem itens (importado do Belle/Uno/Zandu), o próprio
+      -- `event_type_id`. LATERAL porque o filtro abaixo precisa enxergar a lista (um alias da lista de
+      -- colunas não é visível no WHERE do mesmo SELECT).
+      cross join lateral (
+        select coalesce(
+                 nullif(array(
+                   select i.event_type_id from public.calendar_appointment_items i
+                    where i.appointment_id = c.id and i.event_type_id is not null
+                 ), '{}'::uuid[]),
+                 array[c.event_type_id]
+               ) as tipos
+      ) sv
+     where c.organization_id = p_organization_id
+       and c.status <> 'cancelled'
+       and c.starts_at > p_now - interval '1 day'
+       and c.starts_at <= p_now + interval '8 days'
+       and (
+         (m.event_type_id is not null and m.event_type_id = any(sv.tipos))
+         or
+         (
+           m.event_type_id is null
+           and not exists (
+             select 1 from public.whatsapp_template_automations o
+              where o.organization_id = p_organization_id
+                and o.trigger_kind = 'appointment_reminder'
+                and o.status = 'active'
+                and o.event_type_id is not null
+                and o.event_type_id = any(sv.tipos)
+                and o.timing_kind = m.timing_kind
+                and coalesce(o.timing_value, 0) = m.timing_value
+           )
+         )
+       )
+  ),
+  lideres as (
+    -- O líder é o primeiro do dia do paciente. Os outros nunca geram mensagem.
+    select j.*,
+           row_number() over (partition by j.contact_id, j.dia order by j.starts_at, j.id) as posicao
+      from janela j
+  ),
+  candidatos as (
+    select l.id, l.contact_id, l.starts_at
+      from lideres l
+      cross join minha m
+      cross join fuso f
+     where l.posicao = 1
+       -- "N dias antes" só vale para consulta em dia FUTURO. Agendamento feito (ou remarcado)
+       -- para hoje já é conversa direta com a paciente: "confirme sua consulta" não faz sentido
+       -- e antes saía na hora, porque o horário de envio (08:00 de ontem) já tinha passado.
+       and (m.timing_kind <> 'days_before'
+            or (l.starts_at at time zone f.tz)::date > (p_now at time zone f.tz)::date)
+       and l.starts_at > p_now
+       and l.status in ('pending', 'confirmed')
+       -- confirmação só faz sentido para quem ainda não confirmou
+       and (not m.pede_confirmacao or l.status = 'pending')
+  ),
+  devidos as (
+    select k.*,
+           case m.timing_kind
+             when 'hours_before' then k.starts_at - make_interval(hours => m.timing_value)
+             when 'days_before' then
+               -- Nunca no domingo: se o dia do aviso cair num domingo, vai para o sábado
+               -- (agenda de segunda confirmada no sábado). Domingo = dow 0.
+               (((k.starts_at at time zone f.tz)::date - m.timing_value
+                 - case when extract(dow from ((k.starts_at at time zone f.tz)::date - m.timing_value)) = 0
+                        then 1 else 0 end)
+                 + time '08:00') at time zone f.tz
+             else
+               ((k.starts_at at time zone f.tz)::date + time '08:00') at time zone f.tz
+           end as enviar_em
+      from candidatos k
+      cross join minha m
+      cross join fuso f
+  )
+  select
+    (select l.id
+       from public.crm_leads l
+      where l.organization_id = p_organization_id
+        and l.contact_id = d.contact_id
+        and l.status = 'open'
+      order by l.last_activity_at desc nulls last, l.created_at desc
+      limit 1) as lead_id,
+    d.contact_id,
+    d.id as activity_id,
+    d.starts_at as scheduled_at,
+    coalesce(ct.display_name, ct.name, ct.phone_number, 'Sem nome') as display_name
+  from devidos d
+  join public.contacts ct on ct.id = d.contact_id
+  where p_now >= d.enviar_em
+    -- Qualquer linha desta automação para este compromisso encerra a ocorrência:
+    -- 'sending' (reservada), 'sent', 'failed' (não reenvia), 'skipped' (dispensada).
+    -- Duas buscas, cada uma no seu índice; nenhuma lê `crm_lead_activities`.
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+       where s.automation_id = p_automation_id and s.occurrence_key = d.id::text
+    )
+    and not exists (
+      select 1 from public.whatsapp_template_automation_sends s
+       where s.automation_id = p_automation_id and s.appointment_id = d.id
+    );
+$$;
+
+revoke all on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from public;
+revoke execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) from anon, authenticated;
+grant execute on function public.fn_due_appointment_reminders(uuid, uuid, timestamptz) to service_role;
+
+-- 0258 — sessão por serviço do agendamento. Entra ANTES da VARREDURA anon.
+--
+-- Antes: R-PAC-03 impedia mais de uma sessão por agendamento. Com o agendamento de vários
+-- serviços (0256) a atendente baixa todos de uma vez, então a trava passa a ser por
+-- (agendamento + serviço do pacote): o MESMO serviço continua não baixando duas vezes
+-- (a estornada libera). Também: o serviço do pacote pode ser qualquer ITEM do agendamento.
+-- Troca um índice único (drop + create, mesmo nome); a função é recriada por inteiro.
+
+drop index if exists public.uq_clinica_sessoes_agendamento;
+create unique index if not exists uq_clinica_sessoes_agendamento
+  on public.clinica_sessoes (appointment_id, saldo_id) where appointment_id is not null and status <> 'estornada';
+
+create or replace function public.fn_clinica_sessao_registrar(p_org uuid, p_dados jsonb)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_chave uuid;
+  v_existente record;
+  v_saldo record;
+  v_ag record;
+  v_ag_id uuid;
+  v_tipo text := coalesce(p_dados ->> 'tipo', 'realizada');
+  v_consome boolean;
+  v_atual integer;
+  v_id uuid;
+  v_realizada timestamptz := now();
+  v_constraint text;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+
+  begin
+    v_chave := (p_dados ->> 'idempotency_key')::uuid;
+  exception when others then
+    v_chave := null;
+  end;
+  if v_chave is null then
+    raise exception 'clinica_sessao_sem_chave' using errcode = '22023';
+  end if;
+  if v_tipo not in ('realizada', 'falta') then
+    raise exception 'clinica_sessao_tipo_invalido' using errcode = '22023';
+  end if;
+
+  select id, status into v_existente from public.clinica_sessoes where organization_id = p_org and idempotency_key = v_chave;
+  if found then
+    return jsonb_build_object('id', v_existente.id, 'status', v_existente.status, 'ja_existia', true);
+  end if;
+
+  -- Trava a linha do PACOTE: duas baixas simultâneas não usam o mesmo saldo.
+  select s.id, s.pacote_id, s.event_type_id, p.contact_id, p.status as pacote_status, p.expira_em
+    into v_saldo
+    from public.clinica_pacote_saldos s
+    join public.clinica_pacotes_cliente p on p.id = s.pacote_id
+   where s.id = (p_dados ->> 'saldo_id')::uuid and s.organization_id = p_org
+   for update of p;
+  if not found then
+    raise exception 'clinica_sessao_saldo_invalido' using errcode = 'P0002';
+  end if;
+  if v_saldo.pacote_status = 'congelado' then
+    raise exception 'clinica_sessao_pacote_congelado' using errcode = '55000';     -- R-PAC-06
+  end if;
+  if v_saldo.pacote_status <> 'ativo' then
+    raise exception 'clinica_sessao_pacote_inativo' using errcode = '55000';
+  end if;
+  if v_saldo.expira_em <= now() then
+    raise exception 'clinica_sessao_pacote_vencido' using errcode = '55000';       -- R-PAC-05
+  end if;
+
+  if nullif(p_dados ->> 'appointment_id', '') is not null then
+    select id, contact_id, event_type_id, status, starts_at into v_ag
+      from public.calendar_appointments
+     where id = (p_dados ->> 'appointment_id')::uuid and organization_id = p_org;
+    if not found or v_ag.contact_id <> v_saldo.contact_id then
+      raise exception 'clinica_sessao_agendamento_invalido' using errcode = '23514';
+    end if;
+    if v_ag.status = 'cancelled' then
+      raise exception 'clinica_sessao_agendamento_cancelado' using errcode = '55000';
+    end if;
+    -- 0256: o agendamento pode ter VÁRIOS serviços; vale o principal, qualquer item, ou o pacote ligado ao item.
+    if v_ag.event_type_id is not null and v_saldo.event_type_id is not null and v_ag.event_type_id <> v_saldo.event_type_id
+       and not exists (
+         select 1 from public.calendar_appointment_items i
+          where i.appointment_id = v_ag.id
+            and (i.event_type_id = v_saldo.event_type_id or i.saldo_id = v_saldo.id)
+       ) then
+      raise exception 'clinica_sessao_servico_diferente' using errcode = '23514';
+    end if;
+    v_realizada := v_ag.starts_at;
+    v_ag_id := v_ag.id;
+  end if;
+
+  -- R-PAC-11: falta só consome se a regra da clínica mandar.
+  v_consome := v_tipo = 'realizada' or coalesce(
+    (select noshow_consome_sessao from public.clinica_configuracoes where organization_id = p_org), false);
+
+  if v_consome then
+    select coalesce(sum(quantidade), 0) into v_atual from public.clinica_pacote_movimentos where saldo_id = v_saldo.id;
+    if v_atual <= 0 then
+      raise exception 'clinica_sessao_sem_saldo' using errcode = '55000';          -- R-PAC-04
+    end if;
+  end if;
+
+  begin
+    insert into public.clinica_sessoes (
+      organization_id, pacote_id, saldo_id, contact_id, appointment_id, tipo, consome, realizada_em,
+      profissional_user_id, registrado_por, idempotency_key
+    ) values (
+      p_org, v_saldo.pacote_id, v_saldo.id, v_saldo.contact_id, v_ag_id, v_tipo, v_consome, v_realizada,
+      nullif(p_dados ->> 'profissional_user_id', '')::uuid, auth.uid(), v_chave
+    )
+    returning id into v_id;
+  exception when unique_violation then
+    get stacked diagnostics v_constraint = constraint_name;
+    if v_constraint = 'uq_clinica_sessoes_idempotency' then
+      select id, status into v_existente from public.clinica_sessoes where organization_id = p_org and idempotency_key = v_chave;
+      return jsonb_build_object('id', v_existente.id, 'status', v_existente.status, 'ja_existia', true);
+    end if;
+    if v_constraint = 'uq_clinica_sessoes_agendamento' then
+      raise exception 'clinica_sessao_agendamento_ja_baixado' using errcode = '23505';   -- R-PAC-03
+    end if;
+    raise;
+  end;
+
+  if v_consome then
+    insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, sessao_id, criado_por)
+    values (p_org, v_saldo.pacote_id, v_saldo.id, 'consumo', -1, v_id, auth.uid());
+  end if;
+
+  select coalesce(sum(quantidade), 0) into v_atual from public.clinica_pacote_movimentos where saldo_id = v_saldo.id;
+  return jsonb_build_object('id', v_id, 'status', 'pendente', 'consome', v_consome, 'saldo', v_atual, 'ja_existia', false);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_sessao_registrar(uuid, jsonb) from public, anon;
+grant execute on function public.fn_clinica_sessao_registrar(uuid, jsonb) to authenticated;
 
 notify pgrst, 'reload schema';
 
@@ -25435,5 +28305,10 @@ create index if not exists idx_messages_inbound_created
 create index if not exists idx_webhook_events_log_channel_session
   on public.webhook_events_log (channel_session_id)
   where channel_session_id is not null;
+
+-- 0247 — índice da varredura de silêncio do follow-up (faixa de last_inbound_at por organização).
+create index if not exists idx_conversations_org_last_inbound
+  on public.conversations (organization_id, last_inbound_at)
+  where last_inbound_at is not null;
 
 notify pgrst, 'reload schema';

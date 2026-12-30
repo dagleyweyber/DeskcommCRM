@@ -67,15 +67,21 @@ export async function GET(req: NextRequest): Promise<Response> {
   let query = supabase
     .from("calendar_appointments")
     .select(
-      "id, event_type_id, room_id, title, starts_at, ends_at, status, owner_user_id, contact_id, conversation_id, location_kind, location_detail, notes, revision, rescheduled_from_id, client_responded_at, external_provider, external_status, contacts:contact_id(display_name, phone_number), calendar_event_types:event_type_id(name, duration_minutes)",
+      "id, event_type_id, room_id, title, starts_at, ends_at, status, owner_user_id, contact_id, conversation_id, location_kind, location_detail, notes, revision, rescheduled_from_id, client_responded_at, external_provider, external_status, contacts:contact_id(display_name, phone_number), calendar_event_types:event_type_id(name, duration_minutes), calendar_appointment_items(id, event_type_id, position, duration_minutes, service_name, saldo_id)",
     )
     .eq("organization_id", authz.org.orgId)
     .gte("starts_at", de)
     .lte("starts_at", ate)
-    .order("starts_at", { ascending: true });
+    .order("starts_at", { ascending: true })
+    .order("position", { referencedTable: "calendar_appointment_items", ascending: true });
   if (ownerUserId) query = query.eq("owner_user_id", ownerUserId);
 
   const { data, error } = await query;
   if (error) return fail("internal_error", error.message, 500, { requestId });
-  return ok(data ?? [], { requestId });
+  // `calendar_appointment_items` (nome do embed) vira `servicos`, o nome do contrato com a tela.
+  // Importado (sem itens): `servicos` vem vazio e a tela usa o `event_type_id`.
+  const compromissos = ((data ?? []) as unknown as (Record<string, unknown> & { calendar_appointment_items?: unknown[] })[]).map(
+    ({ calendar_appointment_items, ...resto }) => ({ ...resto, servicos: calendar_appointment_items ?? [] }),
+  );
+  return ok(compromissos, { requestId });
 }

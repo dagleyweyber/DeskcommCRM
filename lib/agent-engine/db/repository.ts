@@ -69,6 +69,12 @@ export type InboxKind =
   // (botão do modelo). A vaga continua reservada até a recepção agir — sem o
   // aviso, ficaria presa sem ninguém saber.
   | 'appointment_declined'
+  // (migration 0245) Estoque da clínica: produto abaixo do mínimo e lote
+  // vencendo/vencido. Abertos e fechados pelo banco
+  // (fn_estoque_reconciliar_alertas), junto com o estado do alerta.
+  | 'estoque_abaixo_minimo'
+  | 'estoque_lote_validade'
+  | 'estoque_transferencia'
   | 'other';
 
 export interface InboxItemRow {

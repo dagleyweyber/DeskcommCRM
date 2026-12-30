@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { followupVariableSourceSchema, type FollowupVariableMapping } from '@/lib/messaging/variable-source-schema';
 
 /**
  * Flow graph schema for the follow-up automation system.
@@ -143,11 +144,15 @@ export const aiClassifyConfigSchema = z
 export const ACTION_MEDIA_TYPES = ['audio', 'image', 'video'] as const;
 export type ActionMediaType = (typeof ACTION_MEDIA_TYPES)[number];
 
+export { followupVariableSourceSchema, type FollowupVariableMapping };
+
 /**
  * Action node configuration schema.
- * Supports three modes:
+ * Supports five modes:
  * - ai_message: generate a message using AI with a prompt hint
- * - template: send a predefined template message
+ * - template: send a saved internal script (message_templates, Ajustes → Modelos) as plain text
+ * - meta_template: send a Meta-approved WhatsApp template (works outside the 24h window)
+ * - custom_text: send a text typed right here in the node (only inside the 24h window)
  * - media: send a fixed pre-uploaded audio/image/video, no LLM involved
  */
 export const actionConfigSchema = z.discriminatedUnion('mode', [
@@ -159,6 +164,18 @@ export const actionConfigSchema = z.discriminatedUnion('mode', [
   z.strictObject({
     mode: z.literal('template'),
     template_id: z.string().uuid(),
+  }),
+  z.strictObject({
+    mode: z.literal('meta_template'),
+    /** Nome + idioma identificam o modelo; o número que envia é o da conversa, então não se guarda id de sessão. */
+    template_name: z.string().min(1).max(512),
+    template_language: z.string().min(1).max(32),
+    /** Chave do slot (`slotKey`) → origem do valor. */
+    variable_mapping: z.record(z.string(), followupVariableSourceSchema).default({}),
+  }),
+  z.strictObject({
+    mode: z.literal('custom_text'),
+    text: z.string().trim().min(1).max(4096),
   }),
   z.strictObject({
     mode: z.literal('media'),

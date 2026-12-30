@@ -20,6 +20,8 @@ export interface AgentRow {
   kind?: "rag_bot" | "mcp_agent" | null;
   priority?: number | null;
   published_version_id?: string | null;
+  /** Versão que estava no ar quando o agente foi pausado (migration 0248). */
+  paused_version_id?: string | null;
   archived_at?: string | null;
   created_at: string;
   updated_at: string;

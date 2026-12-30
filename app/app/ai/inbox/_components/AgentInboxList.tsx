@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useState } from "react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -8,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAgentInbox, useUpdateInboxItem, type AgentInboxItem } from "@/hooks/ai/useAgentInbox";
-import { kindLabel, SEVERITY_LABEL, type AgentInboxSeverity } from "@/lib/ai/agent-inbox-copy";
+import { kindLabel, linkDoAviso, SEVERITY_LABEL, type AgentInboxSeverity } from "@/lib/ai/agent-inbox-copy";
 import { Bell, Check } from "@/lib/ui/icons";
 
 const SEVERITY_VARIANT: Record<AgentInboxSeverity, "info" | "warning" | "error"> = {
@@ -82,6 +83,7 @@ function InboxRow({
     addSuffix: true,
     locale: ptBR,
   });
+  const href = linkDoAviso(item.ref_kind, item.ref_id);
   return (
     <li className="flex items-start gap-3 px-4 py-3" data-testid="inbox-item">
       <Badge variant={SEVERITY_VARIANT[item.severity]} className="mt-0.5 shrink-0">
@@ -94,6 +96,11 @@ function InboxRow({
         </p>
         {item.body ? <p className="mt-1 text-xs text-muted-foreground">{item.body}</p> : null}
       </div>
+      {href ? (
+        <Button asChild size="sm" variant="ghost">
+          <Link href={href}>Abrir</Link>
+        </Button>
+      ) : null}
       {canResolve ? (
         item.status === "resolved" ? (
           <Button size="sm" variant="ghost" disabled={pending} onClick={() => onToggle("open")}>

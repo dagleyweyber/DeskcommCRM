@@ -7,7 +7,10 @@ import type { PacoteDetalhe, PacoteDoCliente, RegistrarSessaoInput, Sessao, Situ
 
 const RAIZ = ["clinica", "pacotes-cliente"] as const;
 
-export function usePacotes(filtro: { contactId?: string; situacao?: SituacaoPacote } = {}) {
+export function usePacotes(
+  filtro: { contactId?: string; situacao?: SituacaoPacote } = {},
+  opcoes: { enabled?: boolean; semRetentativa?: boolean } = {},
+) {
   const qs = new URLSearchParams();
   if (filtro.contactId) qs.set("contact_id", filtro.contactId);
   if (filtro.situacao) qs.set("situacao", filtro.situacao);
@@ -15,6 +18,10 @@ export function usePacotes(filtro: { contactId?: string; situacao?: SituacaoPaco
   return useQuery({
     queryKey: [...RAIZ, "lista", filtro.contactId ?? null, filtro.situacao ?? null] as const,
     queryFn: () => apiClient.get<{ data: PacoteDoCliente[] }>(`/api/v1/clinica/pacotes${sufixo}`).then((r) => r.data),
+    enabled: opcoes.enabled ?? true,
+    // Quem consulta "de passagem" (ex.: a Agenda, que só oferece o pacote SE o módulo existir) não
+    // quer ficar tentando de novo um 404 de módulo não contratado.
+    ...(opcoes.semRetentativa ? { retry: false } : {}),
   });
 }
 
