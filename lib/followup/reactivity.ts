@@ -33,7 +33,8 @@
  *      emitir este evento — mesma request, sequencial): cancela TUDO
  *      (`opted_out`). Senão, para enrollments `waiting_reply` do contato:
  *      `cancel_on_reply` no `trigger_config` do pointer → cancela
- *      (`replied`); senão, acorda (marker `inbound_woke` + `next_eval_at=now`)
+ *      (`replied`) — e isso vale também para `active`: quem está numa ESPERA
+ *      entre duas mensagens fica `active`, não `waiting_reply`. Senão, acorda (marker `inbound_woke` + `next_eval_at=now`)
  *      — o marker é o sinal PRÓPRIO que `node-handlers.ts`/`engine.ts`
  *      (Task 5.2) usam pra desempatar contra o "no_reply" da Task 5.1.
  *   2. `ai.handoff_triggered` (handoff aberto) — já emitido em produção por
@@ -67,6 +68,8 @@ export interface LiveEnrollmentRef {
   status: EnrollmentStatus;
   current_node_id: string;
   steps_taken: number;
+  /** Entrada no fluxo. Opcional: só o cancelamento por resposta de quem está `active` o lê. */
+  started_at?: string | null;
   pointer_id: string;
   handoff_policy: "pause" | "cancel" | "allow";
   /** jsonb bruto do pointer — parseado defensivamente aqui (safeParse, default false). */
@@ -119,6 +122,17 @@ function parseCancelOnReply(raw: unknown): boolean {
 
 function strOrNull(v: unknown): string | null {
   return typeof v === "string" && v.trim().length > 0 ? v : null;
+}
+
+/**
+ * A mensagem chegou DEPOIS de a pessoa entrar no fluxo? Sem isso, a própria mensagem que
+ * causou a entrada (ex.: mudou a etapa do lead) cancelaria o fluxo ao ser drenada em seguida.
+ * Evento sem `created_at` conta como posterior: em produção ele sempre vem (`drain.ts`), e
+ * na dúvida o erro barato é parar de escrever.
+ */
+function chegouDepoisDaEntrada(row: EventRow, startedAt: string | null | undefined): boolean {
+  if (!row.created_at || !startedAt) return true;
+  return new Date(row.created_at).getTime() > new Date(startedAt).getTime();
 }
 
 /** Grava o evento de auditoria (idempotente por `idempotencyKey`) e — só se
@@ -200,10 +214,11 @@ async function reactToInbound(
     return { matched: true, reacted };
   }
 
-  const waitingReply = live.filter((e) => e.status === "waiting_reply");
   let reacted = 0;
-  for (const e of waitingReply) {
+  for (const e of live) {
+    if (e.status !== "waiting_reply" && e.status !== "active") continue;
     if (parseCancelOnReply(e.trigger_config)) {
+      if (e.status === "active" && !chegouDepoisDaEntrada(row, e.started_at)) continue;
       const key = `reactivity:${row.id}:${e.id}:reactivity_replied`;
       const applied = await applyStep(
         db,
@@ -217,6 +232,8 @@ async function reactToInbound(
       if (applied) reacted++;
       continue;
     }
+    // Sem "parar ao responder", só quem espera classificação acorda; a espera segue o relógio.
+    if (e.status !== "waiting_reply") continue;
 
     // Acorda: marker de step próprio (`${node}:${steps}:wake`) — NÃO o
     // idempotency_key de step (`${node}:${steps-1}`) que resolveWaitPhase
@@ -388,7 +405,7 @@ export function createSupabaseReactivityClient(admin: SupabaseClient): Reactivit
     async loadLiveEnrollmentsForContact(orgId, contactId) {
       const { data: enrollments, error } = await admin
         .from("followup_enrollments")
-        .select("id, status, current_node_id, steps_taken, pointer_id")
+        .select("id, status, current_node_id, steps_taken, started_at, pointer_id")
         .eq("organization_id", orgId)
         .eq("contact_id", contactId)
         .in("status", LIVE_STATUSES);
@@ -411,6 +428,7 @@ export function createSupabaseReactivityClient(admin: SupabaseClient): Reactivit
           status: e.status as EnrollmentStatus,
           current_node_id: e.current_node_id,
           steps_taken: e.steps_taken,
+          started_at: e.started_at,
           pointer_id: e.pointer_id,
           handoff_policy: (p?.handoff_policy as LiveEnrollmentRef["handoff_policy"]) ?? "pause",
           trigger_config: p?.trigger_config ?? null,

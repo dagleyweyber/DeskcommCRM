@@ -229,6 +229,13 @@ const PARES: Array<{
     arquivo: "lib/campaigns/motivos-de-pausa.ts",
     simbolo: "MOTIVOS_DE_PAUSA",
   },
+  // Resgate (migration 0267).
+  { tabela: "resgate_config", coluna: "velocidade", arquivo: "lib/campaigns/velocidade.ts", simbolo: "VELOCIDADES_DA_CAMPANHA" },
+  { tabela: "resgate_casos", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
+  { tabela: "resgate_mensagens", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
+  { tabela: "resgate_mensagens", coluna: "categoria", arquivo: "lib/resgate/mensagens.ts", simbolo: "CATEGORIAS_DO_RESGATE" },
+  { tabela: "resgate_entradas", coluna: "caso", arquivo: "lib/resgate/mensagens.ts", simbolo: "CASOS_DO_RESGATE" },
+  { tabela: "resgate_entradas", coluna: "motivo_fim", arquivo: "lib/resgate/mensagens.ts", simbolo: "MOTIVOS_DO_FIM" },
   {
     tabela: "whatsapp_template_automation_sends",
     coluna: "status",
@@ -255,6 +262,44 @@ const PARES: Array<{
     coluna: "forma",
     arquivo: "lib/clinica/vendas/index.ts",
     simbolo: "FORMAS_PAGAMENTO",
+  },
+  {
+    tabela: "clinica_caixas",
+    coluna: "status",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "STATUS_CAIXA",
+  },
+  {
+    tabela: "clinica_caixa_movimentos",
+    coluna: "tipo",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "TIPOS_MOVIMENTO_CAIXA",
+  },
+  {
+    tabela: "clinica_caixa_movimentos",
+    coluna: "destino",
+    arquivo: "lib/clinica/caixa/index.ts",
+    simbolo: "DESTINOS_SANGRIA",
+  },
+  {
+    tabela: "clinica_conferencias",
+    coluna: "status",
+    arquivo: "lib/clinica/conferencia/index.ts",
+    simbolo: "STATUS_CONFERENCIA",
+  },
+  {
+    tabela: "clinica_conferencia_eventos",
+    coluna: "acao",
+    arquivo: "lib/clinica/conferencia/index.ts",
+    simbolo: "ACOES_CONFERENCIA",
+  },
+  // `email_marketing_conexoes.provider` fica fora: o CHECK tem UM valor só (`provider = 'brevo'`),
+  // que o Postgres não escreve como lista. Quando entrar o segundo provedor, o par volta.
+  {
+    tabela: "email_marketing_conexoes",
+    coluna: "status",
+    arquivo: "lib/email-marketing/schemas.ts",
+    simbolo: "STATUS_DA_CONEXAO_EMAIL",
   },
   {
     tabela: "clinica_contratos",

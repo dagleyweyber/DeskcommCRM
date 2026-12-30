@@ -2,11 +2,13 @@ import { redirect } from "next/navigation";
 
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK } from "@/lib/auth/types";
+import { lerResgateHabilitado } from "@/lib/resgate/selecao";
 import { createClient } from "@/lib/supabase/server";
 import type { FollowupFlowPointerRow } from "@/hooks/followup/useFollowupFlows";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FlowsList } from "./_components/FlowsList";
 import { QueueTab } from "./_components/QueueTab";
+import { ResgateTab } from "./_components/ResgateTab";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,8 @@ export default async function FollowupFlowsPage() {
 
   const flows = (data ?? []) as unknown as FollowupFlowPointerRow[];
   const canWrite = ROLE_RANK[activeOrg.role] >= ROLE_RANK.manager;
+  // Falha ao ler a chave conta como desligada: não pode derrubar Fluxos e Fila.
+  const mostraResgate = canWrite && (await lerResgateHabilitado(supabase, activeOrg.orgId).catch(() => false));
 
   return (
     <div className="flex h-full flex-col gap-6 p-6">
@@ -42,9 +46,15 @@ export default async function FollowupFlowsPage() {
       </header>
       <Tabs defaultValue="fluxos" className="flex flex-1 flex-col">
         <TabsList>
+          {mostraResgate && <TabsTrigger value="resgate">Resgate</TabsTrigger>}
           <TabsTrigger value="fluxos">Fluxos</TabsTrigger>
           <TabsTrigger value="fila">Fila</TabsTrigger>
         </TabsList>
+        {mostraResgate && (
+          <TabsContent value="resgate">
+            <ResgateTab />
+          </TabsContent>
+        )}
         <TabsContent value="fluxos">
           <FlowsList initialData={flows} canWrite={canWrite} />
         </TabsContent>

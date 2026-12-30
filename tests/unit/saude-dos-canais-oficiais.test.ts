@@ -131,9 +131,26 @@ describe("canal oficial direto", () => {
     });
   });
 
-  it("⭐ a nota e o limite do número vêm na mesma resposta e não são mais descartados", async () => {
-    globalThis.fetch = respondeCom({ display_phone_number: "+595...", quality_rating: "YELLOW", messaging_limit_tier: "TIER_1K" });
-    expect(await saude()).toMatchObject({ status: "WORKING", qualidade: { nota: "YELLOW", limite: "TIER_1K" } });
+  it("⭐ a nota e o limite do número são lidos e não são mais descartados", async () => {
+    globalThis.fetch = respondeCom({
+      display_phone_number: "+595...",
+      quality_rating: "YELLOW",
+      whatsapp_business_manager_messaging_limit: "TIER_2K",
+    });
+    expect(await saude()).toMatchObject({ status: "WORKING", qualidade: { nota: "YELLOW", limite: "TIER_2K" } });
+  });
+
+  it("⭐ a Meta não reconhecer o campo do limite não derruba o número, e o campo antigo serve de reserva", async () => {
+    globalThis.fetch = vi.fn(async (url: string | URL | Request) => {
+      const pedido = String(url);
+      const corpo = pedido.includes("whatsapp_business_manager_messaging_limit")
+        ? { error: { message: "Tried accessing nonexisting field", code: 100 } }
+        : pedido.includes("messaging_limit_tier")
+          ? { messaging_limit_tier: "TIER_1K" }
+          : { display_phone_number: "+595...", quality_rating: "GREEN" };
+      return new Response(JSON.stringify(corpo), { status: "error" in corpo ? 400 : 200 });
+    }) as unknown as typeof fetch;
+    expect(await saude()).toMatchObject({ status: "WORKING", qualidade: { nota: "GREEN", limite: "TIER_1K" } });
   });
 
   it("token recusado → FAILED", async () => {

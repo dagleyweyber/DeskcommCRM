@@ -28,12 +28,15 @@ import {
   PlugsConnected,
   PuzzlePiece,
   Receipt,
+  CashRegister,
+  Checks,
   Robot,
   ScalesSimple,
   ShieldCheck,
   PaperPlaneTilt,
   Signpost,
   Storefront,
+  Tag,
   Megaphone,
   Package,
   CalendarCheck,
@@ -44,6 +47,10 @@ import {
   Warehouse,
   WebhooksLogo,
   CurrencyDollar,
+  Bank,
+  Target,
+  TrendUp,
+  UploadSimple,
 } from "@/lib/ui/icons";
 
 /**
@@ -219,6 +226,25 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     module: "clinica_pacotes",
   },
   {
+    href: "/app/clinica/caixa",
+    label: "Caixa do dia",
+    description: "Abrir e fechar o caixa: recebido por forma de pagamento, sangria, saídas e mensagem de fechamento ao gestor.",
+    icon: CashRegister,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+    minRole: "agent",
+  },
+  {
+    href: "/app/clinica/conferencia",
+    label: "Conferência de vendas",
+    description: "Extrato linha a linha de cada pagamento para o financeiro conferir com banco e maquininha; divergências com resposta da unidade e histórico auditável.",
+    icon: Checks,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+  },
+  {
     href: "/app/clinica/pacotes",
     label: "Pacotes dos clientes",
     description: "Saldo de sessões por cliente, validade, congelamento e histórico.",
@@ -226,6 +252,16 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "clinica",
     sidebar: true,
     module: "clinica_pacotes",
+  },
+  {
+    href: "/app/clinica/migracao",
+    label: "Migração de pacotes",
+    description: "Trazer contratos ativos e saldo de sessões de outro sistema (Zandu, Uno): conferir, gravar e desfazer.",
+    icon: ClockCounterClockwise,
+    group: "clinica",
+    sidebar: true,
+    module: "clinica_pacotes",
+    minRole: "manager",
   },
   {
     href: "/app/clinica/sessoes",
@@ -254,13 +290,72 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     sidebar: true,
     module: "clinica_estoque",
   },
+
+  // ---- Financeiro — módulo contratado ----
   {
     href: "/app/financeiro",
-    label: "Financeiro",
-    description: "Lançamentos a pagar e a receber, contas bancárias, plano de contas e fluxo de caixa.",
+    label: "Lançamentos",
+    description: "Contas a pagar e a receber do mês: lançar, marcar como pago, estornar e exportar.",
     icon: CurrencyDollar,
     group: "financeiro",
     sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/fluxo",
+    label: "Fluxo de caixa",
+    description: "Entradas e saídas por dia, realizadas e previstas, com saldo projetado e contas vencidas.",
+    icon: TrendUp,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/dre",
+    label: "DRE",
+    description: "Resultado do ano por categoria e mês, em regime de caixa ou competência, com exportação para o contador.",
+    icon: ChartBar,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/orcamento",
+    label: "Orçamento",
+    description: "Previsto por categoria e mês, comparado com o realizado.",
+    icon: Target,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/cadastros",
+    label: "Contas e categorias",
+    description: "Contas bancárias e caixas, plano de contas e despesas recorrentes.",
+    icon: Bank,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    // Quem vê qual rede é decidido no banco (acesso dado em /admin/redes); a
+    // tela explica quando a pessoa não tem acesso a nenhuma.
+    href: "/app/financeiro/rede",
+    label: "Consolidado da rede",
+    description: "Todas as unidades da rede lado a lado, DRE da rede sem os valores entre unidades e conciliação.",
+    icon: Storefront,
+    group: "financeiro",
+    sidebar: true,
+    minRole: "admin",
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/importar",
+    label: "Importar lançamentos",
+    description: "Importar histórico de lançamentos a partir de planilha CSV.",
+    icon: UploadSimple,
+    group: "financeiro",
+    minRole: "admin",
     module: "financeiro",
   },
 
@@ -302,6 +397,19 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     group: "crm",
     minRole: "manager",
     sidebar: true,
+  },
+  {
+    // Tag nasce digitada em vários lugares e não havia onde ver nem arrumar
+    // (migration 0264): renomear, juntar repetidas, apagar.
+    href: "/app/settings/tags",
+    label: "Tags",
+    description: "Todas as tags em uso: quantos contatos e negócios têm cada uma. Renomeie, junte as repetidas e apague.",
+    icon: Tag,
+    // No hub de Configurações (Sua empresa): o grupo "crm" não tem hub, e fora
+    // do sidebar a tela só aparecia na busca — o usuário não achou (2026-12-26).
+    group: "organizacao",
+    section: "Sua empresa",
+    minRole: "manager",
   },
   {
     href: "/app/tasks",
@@ -484,7 +592,7 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     href: "/app/integrations",
     label: "Integrações",
     description:
-      "Traga para a Agenda os agendamentos do sistema da clínica (Belle, Uno, Zandu): horário, sala, serviço e paciente.",
+      "Agenda do sistema da clínica (Belle, Uno, Zandu) e e-mail marketing (Brevo): o lead do formulário entra no funil com a tag da lista.",
     icon: CalendarCheck,
     group: "canais",
     minRole: "manager",

@@ -1,4 +1,4 @@
--- 0267 — Módulo Financeiro, Fase 1: tabelas-base + função de acesso.
+-- 0274 (era 0267; renumerada em 2026-12-30 por colisão com 0267_resgate_envio — já rodada, conteúdo intocado) — Módulo Financeiro, Fase 1: tabelas-base + função de acesso.
 --
 -- Spec: Claude Doc "Spec Técnica F1 — Módulo Financeiro" §1, §2.
 -- Briefing v0.3 aprovado 2026-12-29.

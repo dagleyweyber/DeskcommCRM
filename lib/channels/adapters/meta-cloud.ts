@@ -60,6 +60,30 @@ function mediaPayload(env: OutboundEnvelope): Record<string, unknown> | null {
   }
 }
 
+/**
+ * O limite de pessoas em 24 h. Vai em pedido SEPARADO da saúde: a Graph responde erro para um campo
+ * que a versão em uso não conhece, e isso marcaria um número bom como caído. O campo atual é
+ * `whatsapp_business_manager_messaging_limit`; `messaging_limit_tier` foi descontinuado pela Meta e
+ * fica só como reserva. `null` = não deu para saber agora (quem grava mantém o valor anterior).
+ */
+async function lerLimiteDoNumero(version: string, phoneNumberId: string, token: string): Promise<string | null> {
+  for (const campo of ["whatsapp_business_manager_messaging_limit", "messaging_limit_tier"]) {
+    try {
+      const res = await fetch(`https://graph.facebook.com/${version}/${phoneNumberId}?fields=${campo}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        // Curto: é informação extra, e o vigia inteiro tem 25 s.
+        signal: AbortSignal.timeout(3_000),
+      });
+      const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+      const valor = body[campo];
+      if (res.ok && !body.error && typeof valor === "string" && valor !== "") return valor;
+    } catch {
+      // Rede oscilou: a próxima rodada do vigia pergunta de novo.
+    }
+  }
+  return null;
+}
+
 export const metaCloudAdapter: ChannelAdapter = {
   provider: "meta_cloud",
 
@@ -127,7 +151,7 @@ export const metaCloudAdapter: ChannelAdapter = {
     const version = process.env.META_GRAPH_VERSION ?? "v22.0";
     try {
       const res = await fetch(
-        `https://graph.facebook.com/${version}/${input.sessionRef}?fields=display_phone_number,quality_rating,messaging_limit_tier`,
+        `https://graph.facebook.com/${version}/${input.sessionRef}?fields=display_phone_number,quality_rating`,
         {
           headers: { Authorization: `Bearer ${creds.token}` },
           // Teto de espera: um endpoint que pendura a conexão penduraria o cron
@@ -138,7 +162,6 @@ export const metaCloudAdapter: ChannelAdapter = {
       const body = (await res.json().catch(() => ({}))) as {
         error?: { message?: string; code?: number };
         quality_rating?: string;
-        messaging_limit_tier?: string;
       };
 
       if (res.status === 401 || res.status === 403) {
@@ -156,7 +179,7 @@ export const metaCloudAdapter: ChannelAdapter = {
         reachable: true,
         status: "WORKING",
         detail: null,
-        qualidade: { nota: body.quality_rating ?? null, limite: body.messaging_limit_tier ?? null },
+        qualidade: { nota: body.quality_rating ?? null, limite: await lerLimiteDoNumero(version, input.sessionRef, creds.token) },
       };
     } catch (err) {
       const detail = err instanceof Error ? err.message : "erro_desconhecido";

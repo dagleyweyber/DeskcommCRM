@@ -7,9 +7,39 @@
  */
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import type { CriarLancamentoInput, Lancamento, Categoria, ContaBancaria } from "./index";
+import { createHash } from "node:crypto";
+
+import type {
+  Categoria,
+  ConsolidadoRedeBruto,
+  ContaBancaria,
+  CriarLancamentoInput,
+  CriarRecorrenciaInput,
+  FluxoCaixa,
+  Lancamento,
+  LinhaImportacao,
+  Recorrencia,
+  RedeVisivel,
+  Regime,
+  ResumoAnual,
+  SalvarCategoriaInput,
+  SalvarContaInput,
+  SalvarOrcamentoInput,
+  TransferirInput,
+  UnidadeDaRede,
+} from "./index";
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message?: string } };
+
+async function rpc<T>(
+  supabase: SupabaseClient,
+  fn: string,
+  args: Record<string, unknown>,
+): Promise<Result<T>> {
+  const { data, error } = await supabase.rpc(fn, args);
+  if (error) return { ok: false, error };
+  return { ok: true, data: data as T };
+}
 
 export async function listarLancamentos(
   supabase: SupabaseClient,
@@ -91,17 +121,57 @@ export async function estornarLancamento(
   return { ok: true, data: data as { id: string } };
 }
 
+export function transferir(supabase: SupabaseClient, orgId: string, input: TransferirInput) {
+  return rpc<{ saida_id: string; entrada_id: string; duplicado: boolean }>(supabase, "fn_fin_transferir", {
+    p_org: orgId,
+    p_dados: input,
+  });
+}
+
+export function desfazerTransferencia(supabase: SupabaseClient, orgId: string, lancamentoId: string, motivo: string) {
+  return rpc<{ desfeitas: number }>(supabase, "fn_fin_desfazer_transferencia", {
+    p_org: orgId,
+    p_dados: { lancamento_id: lancamentoId, motivo },
+  });
+}
+
+export function marcarIntercompany(
+  supabase: SupabaseClient,
+  orgId: string,
+  lancamentoId: string,
+  contraparteOrgId: string | null,
+) {
+  return rpc<{ id: string; contraparte_org_id: string | null }>(supabase, "fn_fin_marcar_intercompany", {
+    p_org: orgId,
+    p_dados: { lancamento_id: lancamentoId, contraparte_org_id: contraparteOrgId },
+  });
+}
+
+export function unidadesDaRede(supabase: SupabaseClient, orgId: string) {
+  return rpc<UnidadeDaRede[]>(supabase, "fn_fin_unidades_da_rede", { p_org: orgId });
+}
+
+/** Redes cujo consolidado o usuário pode ver (a regra mora no banco). */
+export function redesVisiveis(supabase: SupabaseClient) {
+  return rpc<RedeVisivel[]>(supabase, "fn_fin_redes_visiveis", {});
+}
+
+export function consolidadoRede(supabase: SupabaseClient, redeId: string, ano: number, regime: Regime) {
+  return rpc<ConsolidadoRedeBruto>(supabase, "fn_fin_consolidado_rede", {
+    p_network: redeId,
+    p_ano: ano,
+    p_regime: regime,
+  });
+}
+
 export async function listarCategorias(
   supabase: SupabaseClient,
   orgId: string,
+  incluirInativas = false,
 ): Promise<Result<Categoria[]>> {
-  const { data, error } = await supabase
-    .from("fin_plano_contas")
-    .select("*")
-    .eq("organization_id", orgId)
-    .eq("ativa", true)
-    .order("posicao")
-    .order("codigo");
+  let q = supabase.from("fin_plano_contas").select("*").eq("organization_id", orgId);
+  if (!incluirInativas) q = q.eq("ativa", true);
+  const { data, error } = await q.order("posicao").order("codigo");
   if (error) return { ok: false, error };
   return { ok: true, data: (data ?? []) as Categoria[] };
 }
@@ -109,13 +179,96 @@ export async function listarCategorias(
 export async function listarContas(
   supabase: SupabaseClient,
   orgId: string,
+  opcoes: { incluirInativas?: boolean; comSaldo?: boolean } = {},
 ): Promise<Result<ContaBancaria[]>> {
+  let q = supabase.from("fin_contas_bancarias").select("*").eq("organization_id", orgId);
+  if (!opcoes.incluirInativas) q = q.eq("ativa", true);
+  const { data, error } = await q.order("created_at");
+  if (error) return { ok: false, error };
+  const contas = (data ?? []) as ContaBancaria[];
+  if (!opcoes.comSaldo) return { ok: true, data: contas };
+
+  const saldos = await rpc<Array<{ conta_id: string; saldo_cents: number }>>(
+    supabase, "fn_fin_saldos_contas", { p_org: orgId },
+  );
+  if (!saldos.ok) return saldos;
+  const porConta = new Map(saldos.data.map((s) => [s.conta_id, s.saldo_cents]));
+  return { ok: true, data: contas.map((c) => ({ ...c, saldo_cents: porConta.get(c.id) ?? c.saldo_inicial_cents })) };
+}
+
+export function salvarConta(supabase: SupabaseClient, orgId: string, input: SalvarContaInput) {
+  return rpc<{ id: string }>(supabase, "fn_fin_salvar_conta", { p_org: orgId, p_dados: input });
+}
+
+export function salvarCategoria(supabase: SupabaseClient, orgId: string, input: SalvarCategoriaInput) {
+  return rpc<{ id: string; codigo: string }>(supabase, "fn_fin_salvar_categoria", {
+    p_org: orgId,
+    p_dados: input,
+  });
+}
+
+export async function listarRecorrencias(
+  supabase: SupabaseClient,
+  orgId: string,
+): Promise<Result<Recorrencia[]>> {
   const { data, error } = await supabase
-    .from("fin_contas_bancarias")
-    .select("*")
+    .from("fin_recorrencias")
+    .select("id, conta_id, categoria_id, tipo, descricao, valor_cents, dia_vencimento, inicio, fim, ativa, beneficiario")
     .eq("organization_id", orgId)
     .eq("ativa", true)
-    .order("created_at");
+    .order("dia_vencimento");
   if (error) return { ok: false, error };
-  return { ok: true, data: (data ?? []) as ContaBancaria[] };
+  return { ok: true, data: (data ?? []) as Recorrencia[] };
+}
+
+export function criarRecorrencia(supabase: SupabaseClient, orgId: string, input: CriarRecorrenciaInput) {
+  return rpc<{ id: string }>(supabase, "fn_fin_criar_recorrencia", { p_org: orgId, p_dados: input });
+}
+
+export function desativarRecorrencia(supabase: SupabaseClient, orgId: string, id: string) {
+  return rpc<{ id: string }>(supabase, "fn_fin_desativar_recorrencia", {
+    p_org: orgId,
+    p_recorrencia_id: id,
+  });
+}
+
+export function salvarOrcamento(supabase: SupabaseClient, orgId: string, input: SalvarOrcamentoInput) {
+  return rpc<{ id: string }>(supabase, "fn_fin_salvar_orcamento", { p_org: orgId, p_dados: input });
+}
+
+export function resumoAnual(supabase: SupabaseClient, orgId: string, ano: number, regime: Regime) {
+  return rpc<ResumoAnual>(supabase, "fn_fin_resumo_anual", { p_org: orgId, p_ano: ano, p_regime: regime });
+}
+
+export function fluxoCaixa(supabase: SupabaseClient, orgId: string, inicio: string, fim: string) {
+  return rpc<FluxoCaixa>(supabase, "fn_fin_fluxo_caixa", { p_org: orgId, p_inicio: inicio, p_fim: fim });
+}
+
+/**
+ * Chave de idempotência de uma linha importada: a mesma planilha importada de
+ * novo não duplica nada. Duas linhas idênticas no mesmo arquivo (dois cafés de
+ * mesmo valor no mesmo dia) são distinguidas pela ordem em que aparecem.
+ */
+export function chavesDeImportacao(orgId: string, linhas: LinhaImportacao[], anteriores: Map<string, number>) {
+  return linhas.map((l) => {
+    const conteudo = [
+      l.data_competencia, l.tipo, l.descricao.trim().toLowerCase(), l.valor_cents,
+      l.categoria_codigo ?? "", l.conta_nome ?? "",
+    ].join("|");
+    const n = (anteriores.get(conteudo) ?? 0) + 1;
+    anteriores.set(conteudo, n);
+    const hex = createHash("sha256").update(`${orgId}|${conteudo}|${n}`).digest("hex");
+    // Formata como UUID v4-like (versão/variante ajustadas) para caber na coluna uuid.
+    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-${((parseInt(hex.slice(16, 17), 16) & 3) | 8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+  });
+}
+
+export function importarLote(
+  supabase: SupabaseClient,
+  orgId: string,
+  registros: Array<LinhaImportacao & { idempotency_key: string }>,
+) {
+  return rpc<{ importados: number; duplicados: number; erros: Array<{ indice: number; motivo: string }> }>(
+    supabase, "fn_fin_importar_lote", { p_org: orgId, p_registros: registros },
+  );
 }

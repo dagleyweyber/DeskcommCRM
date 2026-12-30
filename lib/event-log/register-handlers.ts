@@ -23,6 +23,7 @@ import {
   estoqueTransferenciaEmailHandler,
   estoqueVendaBaixaHandler,
 } from "@/lib/clinica/estoque/server";
+import { financeiroSangriaHandler, financeiroVendaHandler } from "@/lib/financeiro/integracoes.handler";
 import { followupReactivityHandler } from "@/lib/followup/reactivity.handler";
 import { followupGatilhoEtapaHandler } from "@/lib/followup/gatilho-etapa.handler";
 import { followupGatilhoCasoHandler } from "@/lib/followup/gatilho-caso.handler";
@@ -51,6 +52,8 @@ export function ensureHandlersRegistered(): void {
   registerHandler(estoqueVendaBaixaHandler);
   registerHandler(estoqueSessaoInsumosHandler);
   registerHandler(estoqueTransferenciaEmailHandler);
+  registerHandler(financeiroVendaHandler);
+  registerHandler(financeiroSangriaHandler);
   registerHandler(followupReactivityHandler);
   registerHandler(followupGatilhoEtapaHandler);
   registerHandler(followupGatilhoCasoHandler);

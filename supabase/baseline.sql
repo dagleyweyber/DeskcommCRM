@@ -9190,6 +9190,12 @@ alter table public.agent_inbox_items
     -- por passo do pedido, resolvido no passo seguinte. Entra NESTA lista pela
     -- mesma razão das de cima (bloco único por constraint, #159).
     'estoque_transferencia',
+    -- (migration 0261) Conferência financeira: o financeiro apontou divergência
+    -- num pagamento (a unidade responde) ou o gerente respondeu (o financeiro
+    -- confere de novo). Bloco único por constraint (#159).
+    'clinica_conferencia',
+    -- e-mail marketing (Brevo): chave recusada ou sincronização parada (migration 0262)
+    'email_marketing_falha',
     'other'
   ));
 
@@ -27050,6 +27056,2689 @@ $$;
 revoke execute on function public.fn_clinica_completar_cadastro_cliente(uuid, uuid, jsonb) from public, anon;
 grant execute on function public.fn_clinica_completar_cadastro_cliente(uuid, uuid, jsonb) to authenticated;
 
+-- ---- Painel de vendas da clínica + meta do mês (migration 0259) ----
+-- 0259 — Painel de vendas da clínica + meta do mês por unidade.
+--
+-- O que nasce:
+--   1. `clinica_metas_mensais`: uma linha por (unidade, mês) com a meta de vendas em
+--      centavos e, opcional, a de ticket médio. Escrita SÓ por
+--      `fn_clinica_meta_definir` (gerente+, decisão de 2026-12-24); leitura pela RLS
+--      do módulo, como as vendas.
+--   2. `fn_clinica_painel_vendas(org)`: TODO o painel numa ida ao banco (jsonb). É
+--      SECURITY INVOKER e STABLE de propósito — não escreve nada, e quem limita o
+--      que entra na conta é a RLS das tabelas lidas (vendas, agenda). Um painel
+--      que precisasse de definer seria um painel que enxerga além do usuário.
+--
+-- Regras do painel (documentadas aqui porque são decisão, não detalhe):
+--   - "Vendido" = venda confirmada OU aguardando contrato (a venda aconteceu; o
+--     contrato é etapa seguinte). Aguardando aprovação e cancelada não contam.
+--   - Datas no fuso da unidade (`organizations.timezone`), não em UTC: uma venda
+--     às 22h de Brasília é do dia, não do dia seguinte.
+--   - Comparação justa: o mês anterior é cortado no MESMO dia do mês atual.
+--   - Dias de funcionamento restantes saem do expediente da agenda
+--     (`calendar_settings.default_schedule.windows[].dow`, 0 = domingo); sem
+--     expediente cadastrado, segunda a sábado.
+--   - Avaliação = agendamento cujo tipo tem slug `avaliacao*` ou, para os
+--     importados sem tipo (Zandu/Belle/Uno), título com "avalia". Convertida =
+--     o mesmo contato tem venda vendida de 1 dia antes até 30 dias depois.
+
+create table if not exists public.clinica_metas_mensais (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  mes date not null,
+  meta_vendas_cents bigint not null,
+  meta_ticket_cents bigint,
+  updated_by uuid,
+  updated_at timestamptz not null default now(),
+  primary key (organization_id, mes),
+  constraint clinica_metas_mes_primeiro_dia check (extract(day from mes) = 1),
+  constraint clinica_metas_vendas_positiva check (meta_vendas_cents > 0 and meta_vendas_cents <= 100000000000),
+  constraint clinica_metas_ticket_positivo check (meta_ticket_cents is null or (meta_ticket_cents > 0 and meta_ticket_cents <= 100000000000))
+);
+
+alter table public.clinica_metas_mensais enable row level security;
+
+drop policy if exists clinica_metas_mensais_select on public.clinica_metas_mensais;
+create policy clinica_metas_mensais_select on public.clinica_metas_mensais for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+revoke all on public.clinica_metas_mensais from anon;
+revoke insert, update, delete on public.clinica_metas_mensais from authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Escrita da meta (gerente+). Upsert: definir de novo o mesmo mês corrige.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_meta_definir(
+  p_org uuid,
+  p_mes date,
+  p_meta_vendas_cents bigint,
+  p_meta_ticket_cents bigint
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_mes date := date_trunc('month', p_mes)::date;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+
+  if p_mes is null then
+    raise exception 'clinica_meta_mes_invalido' using errcode = '22023';
+  end if;
+  if p_meta_vendas_cents is null or p_meta_vendas_cents <= 0 then
+    raise exception 'clinica_meta_valor_invalido' using errcode = '22023';
+  end if;
+  if p_meta_ticket_cents is not null and p_meta_ticket_cents <= 0 then
+    raise exception 'clinica_meta_ticket_invalido' using errcode = '22023';
+  end if;
+
+  insert into public.clinica_metas_mensais as m
+    (organization_id, mes, meta_vendas_cents, meta_ticket_cents, updated_by, updated_at)
+  values (p_org, v_mes, p_meta_vendas_cents, p_meta_ticket_cents, auth.uid(), now())
+  on conflict (organization_id, mes) do update
+    set meta_vendas_cents = excluded.meta_vendas_cents,
+        meta_ticket_cents = excluded.meta_ticket_cents,
+        updated_by = excluded.updated_by,
+        updated_at = excluded.updated_at;
+
+  return jsonb_build_object(
+    'mes', v_mes,
+    'meta_vendas_cents', p_meta_vendas_cents,
+    'meta_ticket_cents', p_meta_ticket_cents
+  );
+end;
+$$;
+
+revoke execute on function public.fn_clinica_meta_definir(uuid, date, bigint, bigint) from public, anon;
+grant execute on function public.fn_clinica_meta_definir(uuid, date, bigint, bigint) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- O painel inteiro, numa consulta.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_painel_vendas(p_org uuid)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path to 'public'
+as $$
+declare
+  v_tz text;
+  v_hoje date;
+  v_ini_mes date;
+  v_fim_mes date;
+  v_dia int;
+  v_ini_ant date;
+  v_corte_ant date;
+  v_ini_3m date;
+  v_dows int[];
+  v_dias_restantes int;
+  v_dias_mes int;
+  v_vendas jsonb;
+  v_itens jsonb;
+  v_aval jsonb;
+  v_meta record;
+begin
+  select coalesce(nullif(o.timezone, ''), 'America/Sao_Paulo') into v_tz
+    from public.organizations o where o.id = p_org;
+  if v_tz is null then
+    return null;  -- org invisível para quem pergunta (RLS) ou inexistente
+  end if;
+
+  v_hoje := (now() at time zone v_tz)::date;
+  v_ini_mes := date_trunc('month', v_hoje)::date;
+  v_fim_mes := (v_ini_mes + interval '1 month')::date;          -- exclusivo
+  v_dia := extract(day from v_hoje)::int;
+  v_ini_ant := (v_ini_mes - interval '1 month')::date;
+  v_corte_ant := least(v_ini_ant + v_dia, v_ini_mes);           -- exclusivo, mesmo dia
+  v_ini_3m := (v_ini_mes - interval '3 months')::date;
+
+  -- Dias de funcionamento (0 = domingo), do expediente da agenda.
+  select coalesce(array_agg(distinct (w ->> 'dow')::int), array[1,2,3,4,5,6])
+    into v_dows
+    from public.calendar_settings s,
+         jsonb_array_elements(coalesce(s.default_schedule -> 'windows', '[]'::jsonb)) w
+   where s.organization_id = p_org;
+  if v_dows is null or cardinality(v_dows) = 0 then
+    v_dows := array[1,2,3,4,5,6];
+  end if;
+
+  select count(*) filter (where d >= v_hoje), count(*)
+    into v_dias_restantes, v_dias_mes
+    from generate_series(v_ini_mes, v_fim_mes - 1, interval '1 day') g(dt),
+         lateral (select g.dt::date as d) x
+   where extract(dow from g.dt)::int = any (v_dows);
+
+  -- Vendas: uma varredura do índice (org, created_at) desde 3 meses atrás.
+  with v as (
+    select cv.total_cents, cv.status, (cv.created_at at time zone v_tz)::date as d
+      from public.clinica_vendas cv
+     where cv.organization_id = p_org
+       and cv.created_at >= (v_ini_3m::timestamp at time zone v_tz)
+       and cv.status <> 'cancelada'
+  )
+  select jsonb_build_object(
+    'mes_cents',      coalesce(sum(total_cents) filter (where d >= v_ini_mes and status in ('confirmada','aguardando_contrato')), 0),
+    'mes_qtd',        count(*) filter (where d >= v_ini_mes and status in ('confirmada','aguardando_contrato')),
+    'hoje_cents',     coalesce(sum(total_cents) filter (where d = v_hoje and status in ('confirmada','aguardando_contrato')), 0),
+    'hoje_qtd',       count(*) filter (where d = v_hoje and status in ('confirmada','aguardando_contrato')),
+    'ontem_cents',    coalesce(sum(total_cents) filter (where d = v_hoje - 1 and status in ('confirmada','aguardando_contrato')), 0),
+    'ant_ate_dia_cents', coalesce(sum(total_cents) filter (where d >= v_ini_ant and d < v_corte_ant and status in ('confirmada','aguardando_contrato')), 0),
+    'ant_ate_dia_qtd',   count(*) filter (where d >= v_ini_ant and d < v_corte_ant and status in ('confirmada','aguardando_contrato')),
+    'media_3m_cents', coalesce(sum(total_cents) filter (where d >= v_ini_3m and d < v_ini_mes and status in ('confirmada','aguardando_contrato')), 0) / 3,
+    'aguardando_contrato_qtd',   count(*) filter (where d >= v_ini_mes and status = 'aguardando_contrato'),
+    'aguardando_contrato_cents', coalesce(sum(total_cents) filter (where d >= v_ini_mes and status = 'aguardando_contrato'), 0),
+    'aguardando_aprovacao_qtd',  count(*) filter (where status = 'aguardando_aprovacao'),
+    'confirmadas_qtd',           count(*) filter (where d >= v_ini_mes and status = 'confirmada')
+  ) into v_vendas
+  from v;
+
+  -- Pacotes x produtos do mês (o caixa e o gestor olham separado).
+  select jsonb_build_object(
+    'pacotes_cents',  coalesce(sum(i.total_cents) filter (where i.tipo = 'pacote'), 0),
+    'produtos_cents', coalesce(sum(i.total_cents) filter (where i.tipo = 'produto'), 0)
+  ) into v_itens
+  from public.clinica_venda_itens i
+  join public.clinica_vendas cv on cv.id = i.venda_id
+ where cv.organization_id = p_org
+   and cv.created_at >= (v_ini_mes::timestamp at time zone v_tz)
+   and cv.status in ('confirmada','aguardando_contrato');
+
+  -- Avaliações: mês atual até hoje x mês anterior até o mesmo dia.
+  with a as (
+    select ap.contact_id, ap.status, ap.starts_at, (ap.starts_at at time zone v_tz)::date as d
+      from public.calendar_appointments ap
+      left join public.calendar_event_types t on t.id = ap.event_type_id
+     where ap.organization_id = p_org
+       and ap.starts_at >= (v_ini_ant::timestamp at time zone v_tz)
+       and ap.starts_at <  ((v_hoje + 1)::timestamp at time zone v_tz)
+       and ap.status not in ('cancelled', 'declined')
+       and (t.slug like 'avaliacao%' or (ap.event_type_id is null and ap.title ilike '%avalia%'))
+  ),
+  marcadas as (
+    select a.*,
+           (a.d >= v_ini_mes) as atual,
+           (a.d >= v_ini_ant and a.d < v_corte_ant) as anterior,
+           (a.status = 'completed') as realizada,
+           (a.status = 'completed' and a.contact_id is not null and exists (
+              select 1 from public.clinica_vendas cv
+               where cv.organization_id = p_org
+                 and cv.contact_id = a.contact_id
+                 and cv.status in ('confirmada','aguardando_contrato')
+                 and cv.created_at >= a.starts_at - interval '1 day'
+                 and cv.created_at <  a.starts_at + interval '30 days'
+           )) as convertida
+      from a
+  )
+  select jsonb_build_object(
+    'marcadas',             count(*) filter (where atual),
+    'realizadas',           count(*) filter (where atual and realizada),
+    'convertidas',          count(*) filter (where atual and convertida),
+    'marcadas_anterior',    count(*) filter (where anterior),
+    'realizadas_anterior',  count(*) filter (where anterior and realizada),
+    'convertidas_anterior', count(*) filter (where anterior and convertida)
+  ) into v_aval
+  from marcadas;
+
+  select m.meta_vendas_cents, m.meta_ticket_cents into v_meta
+    from public.clinica_metas_mensais m
+   where m.organization_id = p_org and m.mes = v_ini_mes;
+
+  return jsonb_build_object(
+    'hoje', v_hoje,
+    'mes', v_ini_mes,
+    'dia_do_mes', v_dia,
+    'dias_funcionamento_mes', v_dias_mes,
+    'dias_funcionamento_restantes', v_dias_restantes,
+    'meta_vendas_cents', v_meta.meta_vendas_cents,
+    'meta_ticket_cents', v_meta.meta_ticket_cents,
+    'vendas', v_vendas,
+    'itens', v_itens,
+    'avaliacoes', v_aval
+  );
+end;
+$$;
+
+revoke execute on function public.fn_clinica_painel_vendas(uuid) from public, anon;
+grant execute on function public.fn_clinica_painel_vendas(uuid) to authenticated;
+
+-- ---- Caixa diário da clínica (migration 0260) ----
+-- 0260 — Caixa diário da clínica (módulo Financeiro, fase 1).
+--
+-- O que nasce:
+--   1. Formas de pagamento novas na venda: `transferencia` e `link_pagamento`
+--      (o relatório diário das unidades já separa as duas). Link aceita parcelas.
+--   2. `clinica_caixas`: um caixa por (unidade, dia). Abre com o dinheiro que
+--      ficou na loja no fechamento anterior (automático) e fecha com a contagem
+--      da gaveta. No fechamento o resumo do dia é CONGELADO em `resumo` — a
+--      mensagem ao gestor e o histórico leem a foto, não uma conta que muda.
+--   3. `clinica_caixa_movimentos`: entrada avulsa, saída (despesa) e sangria.
+--      Sangria é do GESTOR e o dinheiro SAI da loja (fica com ele ou vai para a
+--      conta da empresa) — decisão de 2026-12-24; registra quem e o destino.
+--      Excluir é lógico (`excluido_em`), só com o caixa aberto.
+--   4. `fn_clinica_caixa_resumo(org, data)`: as contas do dia (recebido por
+--      forma, serviços x produtos, movimentos, gaveta esperada, acumulado do
+--      mês). `fn_clinica_caixa_dia(org, data)`: tudo que a tela precisa numa
+--      ida ao banco. As duas são SECURITY INVOKER + STABLE: a RLS limita.
+--   5. Escrita só por funções definer com `fn_clinica_exigir_acesso`:
+--      abrir/movimentar/excluir movimento/fechar = atendente+; reabrir = gerente+.
+--
+-- Regras (decisão, não detalhe):
+--   - Valores AUTOMÁTICOS: pagamentos das vendas vendidas (confirmada ou
+--     aguardando contrato — mesma regra do painel 0259) criadas no dia, no fuso
+--     da unidade. Crédito à vista x parcelado sai de `parcelas`.
+--   - Gaveta esperada = abertura + dinheiro das vendas + entradas − saídas − sangrias.
+--   - Só se abre o caixa de HOJE, e só se nenhum caixa anterior ficou aberto.
+--   - Reabrir só o último caixa (o seguinte abriu com o valor contado dele).
+--   - Diferença entre contado e esperado exige justificativa (≥ 5 caracteres).
+
+-- ---------------------------------------------------------------------------
+-- 1. Formas de pagamento
+-- ---------------------------------------------------------------------------
+alter table public.clinica_venda_pagamentos
+  drop constraint if exists clinica_venda_pagamentos_forma_check;
+alter table public.clinica_venda_pagamentos
+  add constraint clinica_venda_pagamentos_forma_check
+  check (forma in ('pix', 'cartao_credito', 'cartao_debito', 'dinheiro', 'transferencia', 'link_pagamento', 'boleto', 'outro'));
+
+alter table public.clinica_venda_pagamentos
+  drop constraint if exists clinica_venda_pagamentos_parcelado;
+alter table public.clinica_venda_pagamentos
+  add constraint clinica_venda_pagamentos_parcelado
+  check (parcelas = 1 or forma in ('cartao_credito', 'link_pagamento', 'boleto', 'outro'));
+
+-- ---------------------------------------------------------------------------
+-- 2. Tabelas
+-- ---------------------------------------------------------------------------
+create table if not exists public.clinica_caixas (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  data date not null,
+  status text not null default 'aberto' check (status in ('aberto', 'fechado')),
+  abertura_cents bigint not null check (abertura_cents >= 0),
+  abertura_origem text not null check (abertura_origem in ('fechamento_anterior', 'informada')),
+  aberto_por uuid references auth.users(id) on delete set null,
+  aberto_em timestamptz not null default now(),
+  fechado_por uuid references auth.users(id) on delete set null,
+  fechado_em timestamptz,
+  contado_cents bigint check (contado_cents is null or contado_cents >= 0),
+  esperado_cents bigint,
+  diferenca_cents bigint,
+  justificativa text check (justificativa is null or char_length(justificativa) <= 500),
+  resumo jsonb,
+  reaberturas integer not null default 0,
+  reaberto_por uuid references auth.users(id) on delete set null,
+  reaberto_em timestamptz,
+  reabertura_motivo text check (reabertura_motivo is null or char_length(reabertura_motivo) <= 500),
+  constraint uq_clinica_caixas_dia unique (organization_id, data),
+  constraint clinica_caixas_fechado_completo check (
+    status <> 'fechado'
+    or (fechado_em is not null and contado_cents is not null and esperado_cents is not null
+        and diferenca_cents is not null and resumo is not null)
+  )
+);
+
+comment on table public.clinica_caixas is
+  'Caixa diário da unidade (abre/fecha por dia). Escrita só pelas fn_clinica_caixa_*. Migration 0260.';
+
+create index if not exists idx_clinica_caixas_abertos
+  on public.clinica_caixas (organization_id, data) where status = 'aberto';
+
+create table if not exists public.clinica_caixa_movimentos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  caixa_id uuid not null references public.clinica_caixas(id) on delete cascade,
+  tipo text not null check (tipo in ('entrada', 'saida', 'sangria')),
+  valor_cents bigint not null check (valor_cents > 0 and valor_cents <= 100000000),
+  descricao text check (descricao is null or char_length(descricao) <= 200),
+  responsavel text check (responsavel is null or char_length(responsavel) <= 120),
+  destino text check (destino is null or destino in ('gestor', 'deposito')),
+  criado_por uuid references auth.users(id) on delete set null,
+  criado_em timestamptz not null default now(),
+  excluido_por uuid references auth.users(id) on delete set null,
+  excluido_em timestamptz,
+  constraint clinica_caixa_mov_sangria_completa check (
+    tipo <> 'sangria' or (destino is not null and char_length(btrim(coalesce(responsavel, ''))) >= 2)
+  ),
+  constraint clinica_caixa_mov_saida_descrita check (
+    tipo <> 'saida' or char_length(btrim(coalesce(descricao, ''))) >= 2
+  )
+);
+
+comment on table public.clinica_caixa_movimentos is
+  'Entradas avulsas, saídas e sangrias do caixa do dia. Exclusão lógica. Migration 0260.';
+
+create index if not exists idx_clinica_caixa_mov_caixa
+  on public.clinica_caixa_movimentos (caixa_id, criado_em);
+
+alter table public.clinica_caixas enable row level security;
+alter table public.clinica_caixa_movimentos enable row level security;
+
+drop policy if exists clinica_caixas_select on public.clinica_caixas;
+create policy clinica_caixas_select on public.clinica_caixas for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+drop policy if exists clinica_caixa_movimentos_select on public.clinica_caixa_movimentos;
+create policy clinica_caixa_movimentos_select on public.clinica_caixa_movimentos for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+revoke all on public.clinica_caixas from anon;
+revoke all on public.clinica_caixa_movimentos from anon;
+revoke insert, update, delete on public.clinica_caixas from authenticated;
+revoke insert, update, delete on public.clinica_caixa_movimentos from authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3. Leitura: as contas do dia
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_caixa_resumo(p_org uuid, p_data date)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path to 'public'
+as $$
+declare
+  v_tz text;
+  v_ini timestamptz;
+  v_fim timestamptz;
+  v_ini_mes timestamptz;
+  v_recebido jsonb;
+  v_dia jsonb;
+  v_mes jsonb;
+  v_mov jsonb;
+  v_abertura bigint;
+  v_caixa_id uuid;
+  v_meta bigint;
+begin
+  select coalesce(nullif(o.timezone, ''), 'America/Sao_Paulo') into v_tz
+    from public.organizations o where o.id = p_org;
+  if v_tz is null or p_data is null then
+    return null;
+  end if;
+
+  v_ini := p_data::timestamp at time zone v_tz;
+  v_fim := (p_data + 1)::timestamp at time zone v_tz;
+  v_ini_mes := date_trunc('month', p_data)::date::timestamp at time zone v_tz;
+
+  -- Recebido por forma: pagamentos das vendas vendidas do dia.
+  select jsonb_build_object(
+    'dinheiro',          coalesce(sum(p.valor_cents) filter (where p.forma = 'dinheiro'), 0),
+    'pix',               coalesce(sum(p.valor_cents) filter (where p.forma = 'pix'), 0),
+    'credito_avista',    coalesce(sum(p.valor_cents) filter (where p.forma = 'cartao_credito' and p.parcelas = 1), 0),
+    'credito_parcelado', coalesce(sum(p.valor_cents) filter (where p.forma = 'cartao_credito' and p.parcelas > 1), 0),
+    'debito',            coalesce(sum(p.valor_cents) filter (where p.forma = 'cartao_debito'), 0),
+    'transferencia',     coalesce(sum(p.valor_cents) filter (where p.forma = 'transferencia'), 0),
+    'link_pagamento',    coalesce(sum(p.valor_cents) filter (where p.forma = 'link_pagamento'), 0),
+    'boleto',            coalesce(sum(p.valor_cents) filter (where p.forma = 'boleto'), 0),
+    'outro',             coalesce(sum(p.valor_cents) filter (where p.forma = 'outro'), 0),
+    'total',             coalesce(sum(p.valor_cents), 0)
+  ) into v_recebido
+  from public.clinica_venda_pagamentos p
+  join public.clinica_vendas v on v.id = p.venda_id
+ where v.organization_id = p_org
+   and v.created_at >= v_ini and v.created_at < v_fim
+   and v.status in ('confirmada', 'aguardando_contrato');
+
+  -- Vendas do dia e do mês até o dia: total e serviços x produtos.
+  with v as (
+    select cv.id, cv.total_cents, cv.created_at >= v_ini as do_dia
+      from public.clinica_vendas cv
+     where cv.organization_id = p_org
+       and cv.created_at >= v_ini_mes and cv.created_at < v_fim
+       and cv.status in ('confirmada', 'aguardando_contrato')
+  ),
+  i as (
+    select v.do_dia, it.tipo, it.total_cents
+      from v join public.clinica_venda_itens it on it.venda_id = v.id
+  )
+  select
+    jsonb_build_object(
+      'qtd',            (select count(*) from v where do_dia),
+      'total_cents',    (select coalesce(sum(total_cents), 0) from v where do_dia),
+      'servicos_cents', (select coalesce(sum(total_cents), 0) from i where do_dia and tipo = 'pacote'),
+      'produtos_cents', (select coalesce(sum(total_cents), 0) from i where do_dia and tipo = 'produto')
+    ),
+    jsonb_build_object(
+      'qtd',            (select count(*) from v),
+      'total_cents',    (select coalesce(sum(total_cents), 0) from v),
+      'servicos_cents', (select coalesce(sum(total_cents), 0) from i where tipo = 'pacote'),
+      'produtos_cents', (select coalesce(sum(total_cents), 0) from i where tipo = 'produto')
+    )
+  into v_dia, v_mes;
+
+  select m.meta_vendas_cents into v_meta
+    from public.clinica_metas_mensais m
+   where m.organization_id = p_org and m.mes = date_trunc('month', p_data)::date;
+  v_mes := v_mes || jsonb_build_object('meta_cents', v_meta);
+
+  select c.id, c.abertura_cents into v_caixa_id, v_abertura
+    from public.clinica_caixas c
+   where c.organization_id = p_org and c.data = p_data;
+
+  select jsonb_build_object(
+    'entradas_cents', coalesce(sum(m.valor_cents) filter (where m.tipo = 'entrada'), 0),
+    'saidas_cents',   coalesce(sum(m.valor_cents) filter (where m.tipo = 'saida'), 0),
+    'sangrias_cents', coalesce(sum(m.valor_cents) filter (where m.tipo = 'sangria'), 0)
+  ) into v_mov
+  from public.clinica_caixa_movimentos m
+ where m.caixa_id = v_caixa_id and m.excluido_em is null;
+
+  return jsonb_build_object(
+    'data', p_data,
+    'recebido', v_recebido,
+    'vendas', v_dia,
+    'mes', v_mes,
+    'movimentos', v_mov,
+    'abertura_cents', coalesce(v_abertura, 0),
+    'esperado_gaveta_cents',
+      coalesce(v_abertura, 0)
+      + (v_recebido ->> 'dinheiro')::bigint
+      + (v_mov ->> 'entradas_cents')::bigint
+      - (v_mov ->> 'saidas_cents')::bigint
+      - (v_mov ->> 'sangrias_cents')::bigint
+  );
+end;
+$$;
+
+revoke execute on function public.fn_clinica_caixa_resumo(uuid, date) from public, anon;
+grant execute on function public.fn_clinica_caixa_resumo(uuid, date) to authenticated;
+
+-- Tudo que a tela do caixa precisa, numa ida. `p_data` nulo = hoje na unidade.
+create or replace function public.fn_clinica_caixa_dia(p_org uuid, p_data date default null)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path to 'public'
+as $$
+declare
+  v_tz text;
+  v_hoje date;
+  v_data date;
+  v_caixa jsonb;
+  v_movs jsonb;
+  v_ultimo jsonb;
+  v_aberto_antes date;
+  v_historico jsonb;
+begin
+  select coalesce(nullif(o.timezone, ''), 'America/Sao_Paulo') into v_tz
+    from public.organizations o where o.id = p_org;
+  if v_tz is null then
+    return null;
+  end if;
+  v_hoje := (now() at time zone v_tz)::date;
+  v_data := coalesce(p_data, v_hoje);
+
+  select to_jsonb(c) - 'organization_id' into v_caixa
+    from public.clinica_caixas c
+   where c.organization_id = p_org and c.data = v_data;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'id', m.id, 'tipo', m.tipo, 'valor_cents', m.valor_cents, 'descricao', m.descricao,
+           'responsavel', m.responsavel, 'destino', m.destino, 'criado_em', m.criado_em
+         ) order by m.criado_em), '[]'::jsonb)
+    into v_movs
+    from public.clinica_caixa_movimentos m
+   where m.caixa_id = (v_caixa ->> 'id')::uuid and m.excluido_em is null;
+
+  select jsonb_build_object('data', c.data, 'contado_cents', c.contado_cents) into v_ultimo
+    from public.clinica_caixas c
+   where c.organization_id = p_org and c.status = 'fechado' and c.data < v_data
+   order by c.data desc limit 1;
+
+  select min(c.data) into v_aberto_antes
+    from public.clinica_caixas c
+   where c.organization_id = p_org and c.status = 'aberto' and c.data < v_hoje;
+
+  select coalesce(jsonb_agg(h order by h.data desc), '[]'::jsonb) into v_historico
+    from (
+      select c.data, c.status, c.diferenca_cents,
+             (c.resumo -> 'recebido' ->> 'total')::bigint as recebido_cents
+        from public.clinica_caixas c
+       where c.organization_id = p_org
+       order by c.data desc
+       limit 31
+    ) h;
+
+  return jsonb_build_object(
+    'hoje', v_hoje,
+    'data', v_data,
+    'caixa', v_caixa,
+    'movimentos', v_movs,
+    'resumo', public.fn_clinica_caixa_resumo(p_org, v_data),
+    'ultimo_fechado', v_ultimo,
+    'caixa_aberto_anterior', v_aberto_antes,
+    'historico', v_historico
+  );
+end;
+$$;
+
+revoke execute on function public.fn_clinica_caixa_dia(uuid, date) from public, anon;
+grant execute on function public.fn_clinica_caixa_dia(uuid, date) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. Escrita
+-- ---------------------------------------------------------------------------
+
+-- Abre o caixa de hoje. Idempotente: se já existe, devolve o existente.
+create or replace function public.fn_clinica_caixa_abrir(p_org uuid, p_abertura_cents bigint)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_tz text;
+  v_hoje date;
+  v_id uuid;
+  v_status text;
+  v_ultimo bigint;
+  v_abertura bigint;
+  v_origem text;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+
+  select coalesce(nullif(o.timezone, ''), 'America/Sao_Paulo') into v_tz
+    from public.organizations o where o.id = p_org;
+  v_hoje := (now() at time zone v_tz)::date;
+
+  select c.id, c.status into v_id, v_status
+    from public.clinica_caixas c where c.organization_id = p_org and c.data = v_hoje;
+  if v_id is not null then
+    return jsonb_build_object('id', v_id, 'data', v_hoje, 'status', v_status, 'ja_existia', true);
+  end if;
+
+  if exists (select 1 from public.clinica_caixas c
+              where c.organization_id = p_org and c.status = 'aberto' and c.data < v_hoje) then
+    raise exception 'clinica_caixa_anterior_aberto' using errcode = '55000';
+  end if;
+
+  select c.contado_cents into v_ultimo
+    from public.clinica_caixas c
+   where c.organization_id = p_org and c.status = 'fechado'
+   order by c.data desc limit 1;
+
+  if v_ultimo is not null then
+    v_abertura := v_ultimo;
+    v_origem := 'fechamento_anterior';
+  else
+    if p_abertura_cents is null or p_abertura_cents < 0 or p_abertura_cents > 100000000 then
+      raise exception 'clinica_caixa_abertura_obrigatoria' using errcode = '22023';
+    end if;
+    v_abertura := p_abertura_cents;
+    v_origem := 'informada';
+  end if;
+
+  insert into public.clinica_caixas (organization_id, data, abertura_cents, abertura_origem, aberto_por)
+  values (p_org, v_hoje, v_abertura, v_origem, auth.uid())
+  on conflict (organization_id, data) do nothing
+  returning id into v_id;
+
+  if v_id is null then  -- outra pessoa abriu no mesmo instante
+    select c.id into v_id from public.clinica_caixas c where c.organization_id = p_org and c.data = v_hoje;
+    return jsonb_build_object('id', v_id, 'data', v_hoje, 'status', 'aberto', 'ja_existia', true);
+  end if;
+
+  return jsonb_build_object('id', v_id, 'data', v_hoje, 'status', 'aberto', 'ja_existia', false,
+                            'abertura_cents', v_abertura, 'abertura_origem', v_origem);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_caixa_abrir(uuid, bigint) from public, anon;
+grant execute on function public.fn_clinica_caixa_abrir(uuid, bigint) to authenticated;
+
+create or replace function public.fn_clinica_caixa_movimentar(
+  p_org uuid,
+  p_caixa uuid,
+  p_tipo text,
+  p_valor_cents bigint,
+  p_descricao text,
+  p_responsavel text,
+  p_destino text
+)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_status text;
+  v_id uuid;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+
+  select c.status into v_status from public.clinica_caixas c
+   where c.id = p_caixa and c.organization_id = p_org
+   for update;
+  if v_status is null then
+    raise exception 'clinica_caixa_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v_status <> 'aberto' then
+    raise exception 'clinica_caixa_fechado' using errcode = '55000';
+  end if;
+
+  if p_tipo is null or p_tipo not in ('entrada', 'saida', 'sangria') then
+    raise exception 'clinica_caixa_movimento_invalido' using errcode = '22023';
+  end if;
+  if p_valor_cents is null or p_valor_cents <= 0 or p_valor_cents > 100000000 then
+    raise exception 'clinica_caixa_valor_invalido' using errcode = '22023';
+  end if;
+  if p_tipo = 'sangria' and (char_length(btrim(coalesce(p_responsavel, ''))) < 2
+                             or p_destino is null or p_destino not in ('gestor', 'deposito')) then
+    raise exception 'clinica_caixa_sangria_incompleta' using errcode = '22023';
+  end if;
+  if p_tipo = 'saida' and char_length(btrim(coalesce(p_descricao, ''))) < 2 then
+    raise exception 'clinica_caixa_saida_sem_descricao' using errcode = '22023';
+  end if;
+
+  insert into public.clinica_caixa_movimentos
+    (organization_id, caixa_id, tipo, valor_cents, descricao, responsavel, destino, criado_por)
+  values
+    (p_org, p_caixa, p_tipo, p_valor_cents, nullif(btrim(coalesce(p_descricao, '')), ''),
+     case when p_tipo = 'sangria' then btrim(p_responsavel) end,
+     case when p_tipo = 'sangria' then p_destino end,
+     auth.uid())
+  returning id into v_id;
+  return v_id;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_caixa_movimentar(uuid, uuid, text, bigint, text, text, text) from public, anon;
+grant execute on function public.fn_clinica_caixa_movimentar(uuid, uuid, text, bigint, text, text, text) to authenticated;
+
+create or replace function public.fn_clinica_caixa_movimento_excluir(p_org uuid, p_movimento uuid)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_status text;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+
+  select c.status into v_status
+    from public.clinica_caixa_movimentos m
+    join public.clinica_caixas c on c.id = m.caixa_id
+   where m.id = p_movimento and m.organization_id = p_org and m.excluido_em is null
+   for update of c;
+  if v_status is null then
+    raise exception 'clinica_caixa_movimento_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v_status <> 'aberto' then
+    raise exception 'clinica_caixa_fechado' using errcode = '55000';
+  end if;
+
+  update public.clinica_caixa_movimentos
+     set excluido_em = now(), excluido_por = auth.uid()
+   where id = p_movimento;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_caixa_movimento_excluir(uuid, uuid) from public, anon;
+grant execute on function public.fn_clinica_caixa_movimento_excluir(uuid, uuid) to authenticated;
+
+create or replace function public.fn_clinica_caixa_fechar(
+  p_org uuid,
+  p_caixa uuid,
+  p_contado_cents bigint,
+  p_justificativa text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_cx record;
+  v_resumo jsonb;
+  v_esperado bigint;
+  v_diferenca bigint;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'agent');
+
+  select c.id, c.data, c.status into v_cx
+    from public.clinica_caixas c
+   where c.id = p_caixa and c.organization_id = p_org
+   for update;
+  if v_cx.id is null then
+    raise exception 'clinica_caixa_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v_cx.status <> 'aberto' then
+    raise exception 'clinica_caixa_fechado' using errcode = '55000';
+  end if;
+  if p_contado_cents is null or p_contado_cents < 0 or p_contado_cents > 100000000 then
+    raise exception 'clinica_caixa_valor_invalido' using errcode = '22023';
+  end if;
+
+  v_resumo := public.fn_clinica_caixa_resumo(p_org, v_cx.data);
+  v_esperado := (v_resumo ->> 'esperado_gaveta_cents')::bigint;
+  v_diferenca := p_contado_cents - v_esperado;
+
+  if v_diferenca <> 0 and char_length(btrim(coalesce(p_justificativa, ''))) < 5 then
+    raise exception 'clinica_caixa_justificativa_obrigatoria' using errcode = '22023';
+  end if;
+
+  update public.clinica_caixas
+     set status = 'fechado',
+         fechado_por = auth.uid(),
+         fechado_em = now(),
+         contado_cents = p_contado_cents,
+         esperado_cents = v_esperado,
+         diferenca_cents = v_diferenca,
+         justificativa = nullif(btrim(coalesce(p_justificativa, '')), ''),
+         resumo = v_resumo
+   where id = p_caixa;
+
+  return jsonb_build_object('id', p_caixa, 'data', v_cx.data, 'esperado_cents', v_esperado,
+                            'contado_cents', p_contado_cents, 'diferenca_cents', v_diferenca);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_caixa_fechar(uuid, uuid, bigint, text) from public, anon;
+grant execute on function public.fn_clinica_caixa_fechar(uuid, uuid, bigint, text) to authenticated;
+
+create or replace function public.fn_clinica_caixa_reabrir(p_org uuid, p_caixa uuid, p_motivo text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_cx record;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+
+  select c.id, c.data, c.status into v_cx
+    from public.clinica_caixas c
+   where c.id = p_caixa and c.organization_id = p_org
+   for update;
+  if v_cx.id is null then
+    raise exception 'clinica_caixa_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if v_cx.status <> 'fechado' then
+    raise exception 'clinica_caixa_ja_aberto' using errcode = '55000';
+  end if;
+  if char_length(btrim(coalesce(p_motivo, ''))) < 5 then
+    raise exception 'clinica_caixa_motivo_obrigatorio' using errcode = '22023';
+  end if;
+  if exists (select 1 from public.clinica_caixas c
+              where c.organization_id = p_org and c.data > v_cx.data) then
+    raise exception 'clinica_caixa_tem_posterior' using errcode = '55000';
+  end if;
+
+  update public.clinica_caixas
+     set status = 'aberto',
+         fechado_por = null, fechado_em = null,
+         contado_cents = null, esperado_cents = null, diferenca_cents = null,
+         justificativa = null, resumo = null,
+         reaberturas = reaberturas + 1,
+         reaberto_por = auth.uid(), reaberto_em = now(),
+         reabertura_motivo = btrim(p_motivo)
+   where id = p_caixa;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_caixa_reabrir(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_clinica_caixa_reabrir(uuid, uuid, text) to authenticated;
+
+-- ---- Conferência financeira das vendas (migration 0261) ----
+-- 0261 — Conferência financeira das vendas (substitui a planilha do financeiro).
+--
+-- O que nasce:
+--   1. `clinica_financeiro_membros`: quem é da EQUIPE FINANCEIRA da unidade.
+--      É uma capacidade, não um papel novo: o financeiro entra na unidade com o
+--      papel que o dono quiser (o normal é "leitor") e, por estar nesta lista,
+--      confere as vendas — sem poder vender, cancelar ou mexer na agenda.
+--      Quem gerencia a lista: o dono (admin).
+--   2. `clinica_conferencias`: a situação de CADA PAGAMENTO de venda — uma linha
+--      do extrato é um pagamento (Pix + cartão = 2 linhas), porque é o que bate
+--      com o extrato do banco e da maquininha. Sem linha = pendente.
+--        pendente → conferido               (financeiro; referência opcional, ex. NSU)
+--        pendente/conferido → divergente    (financeiro; motivo obrigatório)
+--        divergente → respondido            (gerente da unidade; resposta obrigatória)
+--        respondido → divergente            (financeiro discorda; novo motivo)
+--        divergente/respondido → conferido  (financeiro resolve)
+--        conferido → pendente               (financeiro desfaz; motivo obrigatório)
+--   3. `clinica_conferencia_eventos`: a trilha de auditoria — um evento por ação,
+--      com quem, quando, de/para e o texto. SÓ INSERE: um gatilho recusa UPDATE e
+--      DELETE até para o dono do banco. É o que responde "quem conferiu isto?".
+--   4. Aviso na Central (kind `clinica_conferencia`): divergência apontada avisa a
+--      unidade; resposta do gerente avisa o financeiro; conferir resolve os avisos.
+--   5. `fn_clinica_extrato_vendas(org, de, ate)`: o extrato linha a linha (venda,
+--      cliente, vendedor, itens, forma, parcelas, valor, situação da conferência).
+--
+-- Acesso (conferido no banco por `fn_clinica_financeiro_acesso`):
+--   ver o extrato ........ gerente, dono, equipe financeira
+--   conferir/divergir/desfazer ... dono, equipe financeira
+--   responder divergência .. gerente, dono
+--   gerenciar a equipe ...... dono
+
+-- O kind `clinica_conferencia` entrou no bloco ÚNICO de agent_inbox_items_kind_check
+-- acima (#159), não aqui.
+
+-- ---------------------------------------------------------------------------
+-- 2. Tabelas
+-- ---------------------------------------------------------------------------
+create table if not exists public.clinica_financeiro_membros (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  criado_por uuid references auth.users(id) on delete set null,
+  criado_em timestamptz not null default now(),
+  primary key (organization_id, user_id)
+);
+
+comment on table public.clinica_financeiro_membros is
+  'Equipe financeira da unidade (capacidade de conferir vendas). Escrita só por fn_clinica_financeiro_membro_definir. Migration 0261.';
+
+create table if not exists public.clinica_conferencias (
+  pagamento_id uuid primary key references public.clinica_venda_pagamentos(id) on delete cascade,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  venda_id uuid not null references public.clinica_vendas(id) on delete cascade,
+  status text not null check (status in ('pendente', 'conferido', 'divergente', 'respondido')),
+  referencia text check (referencia is null or char_length(referencia) <= 120),
+  motivo text check (motivo is null or char_length(motivo) <= 1000),
+  resposta text check (resposta is null or char_length(resposta) <= 1000),
+  atualizado_por uuid references auth.users(id) on delete set null,
+  atualizado_em timestamptz not null default now()
+);
+
+comment on table public.clinica_conferencias is
+  'Situação da conferência financeira de cada pagamento de venda. Sem linha = pendente. Migration 0261.';
+
+create index if not exists idx_clinica_conferencias_org_status
+  on public.clinica_conferencias (organization_id, status);
+
+create table if not exists public.clinica_conferencia_eventos (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  pagamento_id uuid not null references public.clinica_venda_pagamentos(id) on delete cascade,
+  acao text not null check (acao in ('conferir', 'divergir', 'responder', 'desfazer')),
+  status_de text not null,
+  status_para text not null,
+  texto text check (texto is null or char_length(texto) <= 1000),
+  ator uuid references auth.users(id) on delete set null,
+  ator_nome text,
+  criado_em timestamptz not null default now()
+);
+
+comment on table public.clinica_conferencia_eventos is
+  'Trilha de auditoria da conferência financeira. Só insere (gatilho recusa update/delete). Migration 0261.';
+
+create index if not exists idx_clinica_conferencia_eventos_pag
+  on public.clinica_conferencia_eventos (pagamento_id, criado_em);
+
+-- Trilha imutável: nem o dono do banco reescreve a história pela aplicação.
+create or replace function public.fn_clinica_conferencia_evento_imutavel()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+begin
+  -- A cascata de exclusão da org/venda (on delete cascade) continua possível:
+  -- só a alteração/remoção DIRETA de um evento é recusada.
+  if tg_op = 'DELETE' and pg_trigger_depth() > 1 then
+    return old;
+  end if;
+  raise exception 'clinica_conferencia_evento_imutavel' using errcode = '42501';
+end;
+$$;
+
+revoke execute on function public.fn_clinica_conferencia_evento_imutavel() from public, anon, authenticated;
+
+drop trigger if exists trg_clinica_conferencia_evento_imutavel on public.clinica_conferencia_eventos;
+create trigger trg_clinica_conferencia_evento_imutavel
+  before update or delete on public.clinica_conferencia_eventos
+  for each row execute function public.fn_clinica_conferencia_evento_imutavel();
+
+alter table public.clinica_financeiro_membros enable row level security;
+alter table public.clinica_conferencias enable row level security;
+alter table public.clinica_conferencia_eventos enable row level security;
+
+drop policy if exists clinica_financeiro_membros_select on public.clinica_financeiro_membros;
+create policy clinica_financeiro_membros_select on public.clinica_financeiro_membros for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+drop policy if exists clinica_conferencias_select on public.clinica_conferencias;
+create policy clinica_conferencias_select on public.clinica_conferencias for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+drop policy if exists clinica_conferencia_eventos_select on public.clinica_conferencia_eventos;
+create policy clinica_conferencia_eventos_select on public.clinica_conferencia_eventos for select
+  using (organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes')));
+
+revoke all on public.clinica_financeiro_membros from anon;
+revoke all on public.clinica_conferencias from anon;
+revoke all on public.clinica_conferencia_eventos from anon;
+revoke insert, update, delete on public.clinica_financeiro_membros from authenticated;
+revoke insert, update, delete on public.clinica_conferencias from authenticated;
+revoke insert, update, delete on public.clinica_conferencia_eventos from authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 3. Acesso
+-- ---------------------------------------------------------------------------
+
+-- Devolve o que a pessoa pode fazer na conferência desta unidade:
+-- {ver, conferir, responder, gerenciar_equipe, financeiro}. Sem sessão ou sem
+-- módulo: tudo false. Interna (definer) — as funções abaixo usam; a tela
+-- pergunta por `fn_clinica_financeiro_minhas_permissoes`.
+create or replace function public.fn_clinica_financeiro_acesso(p_org uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_papel text;
+  v_fin boolean;
+begin
+  if auth.uid() is null or not exists (
+    select 1 from public.organization_modules
+     where organization_id = p_org and module = 'clinica_pacotes' and status = 'active'
+  ) then
+    return jsonb_build_object('ver', false, 'conferir', false, 'responder', false,
+                              'gerenciar_equipe', false, 'financeiro', false);
+  end if;
+
+  -- coalesce para '': quem não é da unidade tem papel NULL, e `NULL in (...)`
+  -- daria NULL — que um `if not ...` deixaria passar. Aqui tudo é true/false.
+  v_papel := coalesce(case when public.fn_is_platform_admin() then 'admin' else public.fn_user_role_in_org(p_org) end, '');
+  v_fin := v_papel <> '' and exists (
+    select 1 from public.clinica_financeiro_membros m
+     where m.organization_id = p_org and m.user_id = auth.uid()
+  );
+
+  return jsonb_build_object(
+    'ver',              v_fin or v_papel in ('manager', 'admin'),
+    'conferir',         v_fin or v_papel = 'admin',
+    'responder',        v_papel in ('manager', 'admin'),
+    'gerenciar_equipe', v_papel = 'admin',
+    'financeiro',       v_fin
+  );
+end;
+$$;
+
+revoke execute on function public.fn_clinica_financeiro_acesso(uuid) from public, anon, authenticated;
+
+create or replace function public.fn_clinica_financeiro_minhas_permissoes(p_org uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path to 'public'
+as $$
+  select public.fn_clinica_financeiro_acesso(p_org);
+$$;
+
+revoke execute on function public.fn_clinica_financeiro_minhas_permissoes(uuid) from public, anon;
+grant execute on function public.fn_clinica_financeiro_minhas_permissoes(uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 4. Extrato linha a linha
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_extrato_vendas(p_org uuid, p_de date, p_ate date)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_tz text;
+  v_ini timestamptz;
+  v_fim timestamptz;
+  v_linhas jsonb;
+begin
+  if not (public.fn_clinica_financeiro_acesso(p_org) ->> 'ver')::boolean then
+    raise exception 'clinica_sem_permissao' using errcode = '42501';
+  end if;
+  if p_de is null or p_ate is null or p_ate < p_de or p_ate - p_de > 92 then
+    raise exception 'clinica_extrato_periodo_invalido' using errcode = '22023';
+  end if;
+
+  select coalesce(nullif(o.timezone, ''), 'America/Sao_Paulo') into v_tz
+    from public.organizations o where o.id = p_org;
+  v_ini := p_de::timestamp at time zone v_tz;
+  v_fim := (p_ate + 1)::timestamp at time zone v_tz;
+
+  with vendas as (
+    select v.id, v.created_at, v.status, v.subtotal_cents, v.desconto_cents, v.total_cents,
+           v.contact_id, v.vendedor_user_id, v.cancelamento_motivo
+      from public.clinica_vendas v
+     where v.organization_id = p_org
+       and v.created_at >= v_ini and v.created_at < v_fim
+  ),
+  vendedores as (
+    select distinct on (u) u, public.fn_estoque_nome_do_usuario(u) as nome
+      from (select vendedor_user_id as u from vendas where vendedor_user_id is not null) x
+  ),
+  itens as (
+    select i.venda_id,
+           string_agg(i.descricao || case when i.quantidade > 1 then ' ×' || i.quantidade else '' end, ' + '
+                      order by i.posicao) as descricao,
+           coalesce(sum(i.total_cents) filter (where i.tipo = 'pacote'), 0) as servicos_cents,
+           coalesce(sum(i.total_cents) filter (where i.tipo = 'produto'), 0) as produtos_cents
+      from public.clinica_venda_itens i
+     where i.venda_id in (select id from vendas)
+     group by i.venda_id
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'pagamento_id',        p.id,
+           'venda_id',            v.id,
+           'criado_em',           v.created_at,
+           'data',                (v.created_at at time zone v_tz)::date,
+           'venda_status',        v.status,
+           'cancelamento_motivo', v.cancelamento_motivo,
+           'cliente',             coalesce(nullif(btrim(c.name), ''), nullif(btrim(c.display_name), ''), c.phone_number, 'Sem nome'),
+           'cliente_telefone',    c.phone_number,
+           'vendedor',            vd.nome,
+           'itens',               coalesce(it.descricao, '—'),
+           'servicos_cents',      coalesce(it.servicos_cents, 0),
+           'produtos_cents',      coalesce(it.produtos_cents, 0),
+           'venda_subtotal_cents', v.subtotal_cents,
+           'venda_desconto_cents', v.desconto_cents,
+           'venda_total_cents',   v.total_cents,
+           'forma',               p.forma,
+           'parcelas',            p.parcelas,
+           'valor_cents',         p.valor_cents,
+           'primeiro_vencimento', p.primeiro_vencimento,
+           'observacao',          p.observacao,
+           'conferencia_status',  coalesce(cf.status, 'pendente'),
+           'referencia',          cf.referencia,
+           'motivo',              cf.motivo,
+           'resposta',            cf.resposta,
+           'atualizado_por',      case when cf.atualizado_por is not null then public.fn_estoque_nome_do_usuario(cf.atualizado_por) end,
+           'atualizado_em',       cf.atualizado_em
+         ) order by v.created_at desc, p.posicao), '[]'::jsonb)
+    into v_linhas
+    from vendas v
+    join public.clinica_venda_pagamentos p on p.venda_id = v.id
+    left join public.contacts c on c.id = v.contact_id
+    left join vendedores vd on vd.u = v.vendedor_user_id
+    left join itens it on it.venda_id = v.id
+    left join public.clinica_conferencias cf on cf.pagamento_id = p.id;
+
+  return jsonb_build_object(
+    'de', p_de,
+    'ate', p_ate,
+    'permissoes', public.fn_clinica_financeiro_acesso(p_org),
+    'linhas', v_linhas
+  );
+end;
+$$;
+
+revoke execute on function public.fn_clinica_extrato_vendas(uuid, date, date) from public, anon;
+grant execute on function public.fn_clinica_extrato_vendas(uuid, date, date) to authenticated;
+
+-- Histórico de um pagamento (trilha de auditoria), mais antigo primeiro.
+create or replace function public.fn_clinica_conferencia_historico(p_org uuid, p_pagamento uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $$
+begin
+  if not (public.fn_clinica_financeiro_acesso(p_org) ->> 'ver')::boolean then
+    raise exception 'clinica_sem_permissao' using errcode = '42501';
+  end if;
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'id', e.id, 'acao', e.acao, 'status_de', e.status_de, 'status_para', e.status_para,
+             'texto', e.texto, 'ator_nome', e.ator_nome, 'criado_em', e.criado_em
+           ) order by e.criado_em), '[]'::jsonb)
+      from public.clinica_conferencia_eventos e
+     where e.organization_id = p_org and e.pagamento_id = p_pagamento
+  );
+end;
+$$;
+
+revoke execute on function public.fn_clinica_conferencia_historico(uuid, uuid) from public, anon;
+grant execute on function public.fn_clinica_conferencia_historico(uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 5. Ações (uma função, uma transação por chamada)
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_conferencia_acao(
+  p_org uuid,
+  p_pagamentos uuid[],
+  p_acao text,
+  p_texto text
+)
+returns integer
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_acesso jsonb := public.fn_clinica_financeiro_acesso(p_org);
+  v_texto text := nullif(btrim(coalesce(p_texto, '')), '');
+  v_nome text := public.fn_estoque_nome_do_usuario(auth.uid());
+  v_pag record;
+  v_de text;
+  v_para text;
+  v_n integer := 0;
+begin
+  if p_acao is null or p_acao not in ('conferir', 'divergir', 'responder', 'desfazer') then
+    raise exception 'clinica_conferencia_acao_invalida' using errcode = '22023';
+  end if;
+  if p_acao = 'responder' then
+    if not (v_acesso ->> 'responder')::boolean then
+      raise exception 'clinica_sem_permissao' using errcode = '42501';
+    end if;
+  elsif not (v_acesso ->> 'conferir')::boolean then
+    raise exception 'clinica_sem_permissao' using errcode = '42501';
+  end if;
+
+  if p_pagamentos is null or cardinality(p_pagamentos) = 0 or cardinality(p_pagamentos) > 500 then
+    raise exception 'clinica_conferencia_sem_linhas' using errcode = '22023';
+  end if;
+  if p_acao <> 'conferir' and cardinality(p_pagamentos) > 1 then
+    raise exception 'clinica_conferencia_uma_por_vez' using errcode = '22023';
+  end if;
+  if p_acao in ('divergir', 'responder', 'desfazer') and char_length(coalesce(v_texto, '')) < 5 then
+    raise exception 'clinica_conferencia_texto_obrigatorio' using errcode = '22023';
+  end if;
+  if char_length(coalesce(v_texto, '')) > 1000 then
+    raise exception 'clinica_conferencia_texto_longo' using errcode = '22023';
+  end if;
+
+  for v_pag in
+    select p.id, p.venda_id, p.forma, p.valor_cents,
+           coalesce(cf.status, 'pendente') as status,
+           coalesce(nullif(btrim(c.name), ''), nullif(btrim(c.display_name), ''), c.phone_number, 'cliente') as cliente
+      from public.clinica_venda_pagamentos p
+      join public.clinica_vendas v on v.id = p.venda_id
+      left join public.contacts c on c.id = v.contact_id
+      left join public.clinica_conferencias cf on cf.pagamento_id = p.id
+     where p.organization_id = p_org and p.id = any (p_pagamentos)
+     order by p.id
+     for update of p
+  loop
+    v_de := v_pag.status;
+    v_para := case p_acao
+      when 'conferir'  then case when v_de in ('pendente', 'divergente', 'respondido') then 'conferido' end
+      when 'divergir'  then case when v_de in ('pendente', 'conferido', 'respondido') then 'divergente' end
+      when 'responder' then case when v_de = 'divergente' then 'respondido' end
+      when 'desfazer'  then case when v_de = 'conferido' then 'pendente' end
+    end;
+
+    if v_para is null then
+      -- Em lote (conferir), linha já conferida é pulada em silêncio; ação
+      -- individual numa situação que não permite é erro.
+      if p_acao = 'conferir' and v_de = 'conferido' then
+        continue;
+      end if;
+      raise exception 'clinica_conferencia_transicao_invalida' using errcode = '55000';
+    end if;
+
+    insert into public.clinica_conferencias as cf
+      (pagamento_id, organization_id, venda_id, status, referencia, motivo, resposta, atualizado_por, atualizado_em)
+    values (v_pag.id, p_org, v_pag.venda_id, v_para,
+            case when p_acao = 'conferir' then v_texto end,
+            case when p_acao = 'divergir' then v_texto end,
+            null, auth.uid(), now())
+    on conflict (pagamento_id) do update
+      set status = excluded.status,
+          referencia = case when p_acao = 'conferir' then coalesce(excluded.referencia, cf.referencia) else cf.referencia end,
+          motivo = case when p_acao = 'divergir' then excluded.motivo else cf.motivo end,
+          resposta = case when p_acao = 'responder' then v_texto
+                          when p_acao = 'divergir' then null
+                          else cf.resposta end,
+          atualizado_por = excluded.atualizado_por,
+          atualizado_em = excluded.atualizado_em;
+
+    insert into public.clinica_conferencia_eventos
+      (organization_id, pagamento_id, acao, status_de, status_para, texto, ator, ator_nome)
+    values (p_org, v_pag.id, p_acao, v_de, v_para, v_texto, auth.uid(), v_nome);
+
+    -- Central: o aviso que vale é o do passo atual.
+    update public.agent_inbox_items
+       set status = 'resolved'
+     where organization_id = p_org and ref_kind = 'clinica_conferencia'
+       and ref_id = v_pag.id and status <> 'resolved';
+
+    if p_acao = 'divergir' then
+      insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
+      values (p_org, 'clinica_conferencia', 'warn',
+              'Financeiro apontou divergência: ' || v_pag.cliente || ' — R$ ' ||
+                replace(to_char(v_pag.valor_cents / 100.0, 'FM999999990.00'), '.', ','),
+              v_texto || E'\n\nO gerente precisa responder em Conferência de vendas.',
+              'clinica_conferencia', v_pag.id);
+    elsif p_acao = 'responder' then
+      insert into public.agent_inbox_items (organization_id, kind, severity, title, body, ref_kind, ref_id)
+      values (p_org, 'clinica_conferencia', 'info',
+              'Gerente respondeu a divergência: ' || v_pag.cliente,
+              v_texto || E'\n\nO financeiro confere de novo em Conferência de vendas.',
+              'clinica_conferencia', v_pag.id);
+    end if;
+
+    v_n := v_n + 1;
+  end loop;
+
+  if v_n = 0 and p_acao <> 'conferir' then
+    raise exception 'clinica_conferencia_nao_encontrada' using errcode = 'P0002';
+  end if;
+  return v_n;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_conferencia_acao(uuid, uuid[], text, text) from public, anon;
+grant execute on function public.fn_clinica_conferencia_acao(uuid, uuid[], text, text) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 6. Equipe financeira (dono)
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_financeiro_equipe(p_org uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path to 'public'
+as $$
+begin
+  if not (public.fn_clinica_financeiro_acesso(p_org) ->> 'gerenciar_equipe')::boolean then
+    raise exception 'clinica_sem_permissao' using errcode = '42501';
+  end if;
+  return (
+    select coalesce(jsonb_agg(jsonb_build_object(
+             'user_id', uo.user_id,
+             'nome', public.fn_estoque_nome_do_usuario(uo.user_id),
+             'papel', uo.role,
+             'financeiro', m.user_id is not null
+           ) order by public.fn_estoque_nome_do_usuario(uo.user_id)), '[]'::jsonb)
+      from public.user_organizations uo
+      left join public.clinica_financeiro_membros m
+        on m.organization_id = uo.organization_id and m.user_id = uo.user_id
+     where uo.organization_id = p_org and uo.accepted_at is not null
+  );
+end;
+$$;
+
+revoke execute on function public.fn_clinica_financeiro_equipe(uuid) from public, anon;
+grant execute on function public.fn_clinica_financeiro_equipe(uuid) to authenticated;
+
+create or replace function public.fn_clinica_financeiro_membro_definir(p_org uuid, p_user uuid, p_financeiro boolean)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  if not (public.fn_clinica_financeiro_acesso(p_org) ->> 'gerenciar_equipe')::boolean then
+    raise exception 'clinica_sem_permissao' using errcode = '42501';
+  end if;
+  if not exists (select 1 from public.user_organizations
+                  where organization_id = p_org and user_id = p_user and accepted_at is not null) then
+    raise exception 'clinica_financeiro_nao_e_membro' using errcode = 'P0002';
+  end if;
+
+  if p_financeiro then
+    insert into public.clinica_financeiro_membros (organization_id, user_id, criado_por)
+    values (p_org, p_user, auth.uid())
+    on conflict do nothing;
+  else
+    delete from public.clinica_financeiro_membros
+     where organization_id = p_org and user_id = p_user;
+  end if;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_financeiro_membro_definir(uuid, uuid, boolean) from public, anon;
+grant execute on function public.fn_clinica_financeiro_membro_definir(uuid, uuid, boolean) to authenticated;
+
+-- ---- E-mail marketing: conexão com a Brevo (migration 0262) ----
+-- 0262 — E-mail marketing: conexão com a Brevo (lead da Brevo entra no CRM com tag).
+--
+-- Desenho (combinado com o dono do produto em 17/12 e 24/12):
+--   * A Brevo é dona da comunicação: formulários, modelos, sequências e regras
+--     automáticas ficam LÁ. O CRM não dispara e-mail em massa.
+--   * Brevo → CRM: quem entra numa lista escolhida vira contato + lead no funil e
+--     etapa escolhidos, com a TAG da lista. Duas vias que se completam:
+--       - aviso em tempo real (webhook de marketing da Brevo, criado pelo CRM na
+--         conexão) — ele só PEDE uma sincronização (`sync_pedido_em`); e
+--       - consulta periódica (`GET /v3/contacts?modifiedSince=`, cron a cada minuto,
+--         trabalha só quando há pedido ou a cada 10 min) — rede de segurança para
+--         aviso perdido ou plano sem webhook.
+--   * Descadastro, bounce e spam marcam o consentimento de marketing do contato
+--     como revogado (`contacts.consent.marketing.revoked_at`).
+--
+-- O que nasce:
+--   1. `email_marketing_conexoes`: uma por unidade e provedor. Chave cifrada
+--      (`credential_encrypted`, mesmo cofre do webhook genérico), funil/etapa de
+--      entrada, quais atributos da Brevo são nome e WhatsApp, cursor da consulta,
+--      dados do webhook criado na Brevo (token guardado só como hash).
+--   2. `email_marketing_listas`: as listas da conta, com a tag que cada uma dá e se
+--      está ativa (só listas ativas trazem lead).
+--   3. `email_marketing_contatos`: vínculo contato da Brevo ↔ contato/lead do CRM
+--      (idempotência: o mesmo contato nunca vira dois leads).
+--   4. Kind `email_marketing_falha` na Central: chave recusada ou sincronização
+--      parada avisam o dono.
+--
+-- Acesso: nenhuma das três tabelas é lida ou escrita pelo navegador. As rotas
+-- conferem o papel (`requireRole`) e usam o service role com filtro de org — a chave
+-- cifrada nunca sai do servidor.
+
+-- (1. Kind `email_marketing_falha`: aplicado no bloco único de agent_inbox_items_kind_check acima.)
+
+-- ---------------------------------------------------------------------------
+-- 2. Tabelas
+-- ---------------------------------------------------------------------------
+create table if not exists public.email_marketing_conexoes (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  provider text not null check (provider in ('brevo')),
+  credential_encrypted bytea not null,
+  credential_last4 text,
+  conta_email text,
+  conta_nome text,
+  status text not null default 'healthy' check (status in ('healthy', 'error', 'invalid')),
+  last_error text,
+  falhas_seguidas integer not null default 0 check (falhas_seguidas >= 0),
+  pipeline_id uuid references public.crm_pipelines(id) on delete set null,
+  stage_id uuid references public.crm_stages(id) on delete set null,
+  campo_nome text check (campo_nome is null or char_length(campo_nome) between 1 and 100),
+  campo_telefone text check (campo_telefone is null or char_length(campo_telefone) between 1 and 100),
+  cursor_em timestamptz,
+  cursor_offset integer not null default 0 check (cursor_offset >= 0),
+  sync_pedido_em timestamptz,
+  last_sync_at timestamptz,
+  last_sync_stats jsonb not null default '{}'::jsonb,
+  webhook_id text,
+  webhook_path_token text unique,
+  webhook_token_hash text,
+  created_by_user_id uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (organization_id, provider)
+);
+
+comment on table public.email_marketing_conexoes is
+  'Conexão da unidade com a plataforma de e-mail marketing (Brevo). Chave cifrada; só o servidor lê. Migration 0262.';
+
+create or replace trigger trg_email_marketing_conexoes_updated_at
+  before update on public.email_marketing_conexoes
+  for each row execute function public.fn_set_updated_at();
+
+create table if not exists public.email_marketing_listas (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  conexao_id uuid not null references public.email_marketing_conexoes(id) on delete cascade,
+  lista_externa_id bigint not null,
+  nome text not null check (char_length(nome) between 1 and 200),
+  tag text not null check (char_length(tag) between 1 and 60),
+  ativa boolean not null default false,
+  inscritos integer,
+  atualizado_em timestamptz not null default now(),
+  unique (conexao_id, lista_externa_id)
+);
+
+comment on table public.email_marketing_listas is
+  'Listas da conta de e-mail marketing: a tag que cada uma dá ao lead e se traz lead (ativa). Migration 0262.';
+
+create table if not exists public.email_marketing_contatos (
+  conexao_id uuid not null references public.email_marketing_conexoes(id) on delete cascade,
+  contato_externo_id bigint not null,
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  email text,
+  contact_id uuid references public.contacts(id) on delete set null,
+  lead_id uuid references public.crm_leads(id) on delete set null,
+  listas bigint[] not null default '{}'::bigint[],
+  modificado_em timestamptz,
+  sincronizado_em timestamptz not null default now(),
+  primary key (conexao_id, contato_externo_id)
+);
+
+comment on table public.email_marketing_contatos is
+  'Vínculo contato da plataforma de e-mail ↔ contato/lead do CRM (o mesmo contato nunca vira dois leads). Migration 0262.';
+
+create index if not exists idx_email_marketing_contatos_email
+  on public.email_marketing_contatos (organization_id, lower(email));
+
+create index if not exists idx_email_marketing_conexoes_fila
+  on public.email_marketing_conexoes (last_sync_at nulls first)
+  where status <> 'invalid';
+
+alter table public.email_marketing_conexoes enable row level security;
+alter table public.email_marketing_listas enable row level security;
+alter table public.email_marketing_contatos enable row level security;
+
+-- Só o service role (rotas com `requireRole` e o cron). Sem policy para
+-- `authenticated`: o navegador não lê nem escreve, nem com a anon key.
+revoke all on public.email_marketing_conexoes from anon, authenticated;
+revoke all on public.email_marketing_listas from anon, authenticated;
+revoke all on public.email_marketing_contatos from anon, authenticated;
+
+
+-- ---- fn_saude_das_clinicas rápida: fila por tipo, uma vez só (migration 0263) ----
+create or replace function public.fn_saude_das_clinicas(
+  p_tipos_acionaveis text[] default '{}'
+)
+returns table (
+  organization_id uuid,
+  display_name text,
+  slug text,
+  status text,
+  suspended_at timestamptz,
+  onboarded_at timestamptz,
+  canais_total int,
+  canais_working int,
+  agentes_publicados int,
+  credenciais_ia_ativas int,
+  mensagens_falhas_24h int,
+  fila_pendente_desde timestamptz,
+  eventos_mortos_7d int,
+  avisos_abertos int,
+  ultima_mensagem_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  -- Fila parada: calculada UMA vez, só para os tipos pedidos, pelo índice
+  -- event_log_pendente_por_tipo_idx (event_type, created_at) where pending.
+  -- Lista vazia (gate do cadastro) = nenhuma leitura.
+  with fila as (
+    select e.organization_id, min(e.created_at) as mais_antiga
+    from unnest(coalesce(p_tipos_acionaveis, '{}'::text[])) as t(tipo)
+    join public.event_log e on e.event_type = t.tipo and e.status = 'pending'
+    group by e.organization_id
+  )
+  select
+    o.id,
+    o.display_name,
+    o.slug::text,
+    o.status,
+    o.suspended_at,
+    o.onboarded_at,
+    coalesce(canais.total, 0)::int,
+    coalesce(canais.working, 0)::int,
+    coalesce(agentes.publicados, 0)::int,
+    coalesce(cred.ativas, 0)::int,
+    coalesce(msgs.falhas, 0)::int,
+    fila.mais_antiga,
+    coalesce(mortos.total, 0)::int,
+    coalesce(avisos.abertos, 0)::int,
+    conv.ultima
+  from public.organizations o
+  left join lateral (
+    select count(*) as total,
+           count(*) filter (where cs.status = 'WORKING') as working
+    from public.channel_sessions cs
+    where cs.organization_id = o.id
+  ) canais on true
+  left join lateral (
+    select count(*) as publicados
+    from public.ai_agents a
+    where a.organization_id = o.id
+      and a.published_version_id is not null
+  ) agentes on true
+  left join lateral (
+    select count(*) as ativas
+    from public.ai_provider_credentials c
+    where c.organization_id = o.id
+      and c.is_active
+      and c.validated_at is not null
+  ) cred on true
+  left join lateral (
+    select count(*) as falhas
+    from public.messages m
+    where m.organization_id = o.id
+      and m.status = 'failed'
+      and m.created_at > now() - interval '24 hours'
+  ) msgs on true
+  left join fila on fila.organization_id = o.id
+  left join lateral (
+    select count(*) as total
+    from public.event_log e
+    where e.organization_id = o.id
+      and e.status = 'dead'
+      and e.created_at > now() - interval '7 days'
+  ) mortos on true
+  left join lateral (
+    select count(*) as abertos
+    from public.agent_inbox_items i
+    where i.organization_id = o.id
+      and i.status = 'open'
+  ) avisos on true
+  left join lateral (
+    select max(c.last_message_at) as ultima
+    from public.conversations c
+    where c.organization_id = o.id
+  ) conv on true
+  where o.redacted_at is null
+  order by o.display_name;
+$$;
+
+revoke execute on function public.fn_saude_das_clinicas(text[]) from public, anon, authenticated;
+grant  execute on function public.fn_saude_das_clinicas(text[]) to service_role;
+
+-- ---- Tela de Tags: contar, renomear, juntar e apagar (migration 0264) ----
+-- Troca dentro de um array, sem repetir e mantendo a ordem da primeira aparição.
+create or replace function public.fn_tags_trocar(p_tags text[], p_de text, p_para text)
+returns text[]
+language sql
+immutable
+set search_path = public
+as $$
+  select coalesce(array_agg(s.t order by s.primeira), '{}'::text[])
+    from (
+      select u.t, min(u.ord) as primeira
+        from unnest(
+               case when p_para is null then array_remove(p_tags, p_de)
+                    else array_replace(p_tags, p_de, p_para) end
+             ) with ordinality as u(t, ord)
+       where u.t is not null
+       group by u.t
+    ) s;
+$$;
+
+create or replace function public.fn_tags_em_uso(p_org uuid)
+returns table (tag text, contatos int, negocios int, conversas int)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  with todas as (
+    select x as tag, 1 as c, 0 as n, 0 as v
+      from public.contacts ct, unnest(ct.tags) as x
+     where ct.organization_id = p_org and cardinality(ct.tags) > 0
+    union all
+    select x, 0, 1, 0
+      from public.crm_leads l, unnest(l.tags) as x
+     where l.organization_id = p_org and cardinality(l.tags) > 0
+    union all
+    select x, 0, 0, 1
+      from public.conversations cv, unnest(cv.tags) as x
+     where cv.organization_id = p_org and cardinality(cv.tags) > 0
+  )
+  select tag, sum(c)::int, sum(n)::int, sum(v)::int
+    from todas
+   where tag is not null
+   group by tag
+   order by tag;
+$$;
+
+create or replace function public.fn_tags_substituir(
+  p_org uuid,
+  p_de text,
+  p_para text,
+  p_lote int default 1000
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_lote int := least(greatest(coalesce(p_lote, 1000), 1), 5000);
+  v_contatos int;
+  v_negocios int;
+  v_conversas int;
+begin
+  if p_org is null or p_de is null or btrim(p_de) = '' then
+    raise exception 'tag de origem obrigatória' using errcode = '22023';
+  end if;
+  if p_para is not null and (btrim(p_para) = '' or p_para = p_de or char_length(p_para) > 80) then
+    raise exception 'tag de destino inválida' using errcode = '22023';
+  end if;
+
+  update public.contacts c
+     set tags = public.fn_tags_trocar(c.tags, p_de, p_para)
+   where c.id in (
+     select id from public.contacts
+      where organization_id = p_org and tags @> array[p_de]
+      limit v_lote);
+  get diagnostics v_contatos = row_count;
+
+  update public.crm_leads l
+     set tags = public.fn_tags_trocar(l.tags, p_de, p_para)
+   where l.id in (
+     select id from public.crm_leads
+      where organization_id = p_org and tags @> array[p_de]
+      limit v_lote);
+  get diagnostics v_negocios = row_count;
+
+  update public.conversations cv
+     set tags = public.fn_tags_trocar(cv.tags, p_de, p_para)
+   where cv.id in (
+     select id from public.conversations
+      where organization_id = p_org and tags @> array[p_de]
+      limit v_lote);
+  get diagnostics v_conversas = row_count;
+
+  if p_para is not null and char_length(p_para) <= 60 then
+    update public.email_marketing_listas
+       set tag = p_para
+     where organization_id = p_org and tag = p_de;
+  end if;
+
+  return jsonb_build_object('contatos', v_contatos, 'negocios', v_negocios, 'conversas', v_conversas);
+end;
+$$;
+
+revoke execute on function public.fn_tags_trocar(text[], text, text) from public, anon, authenticated;
+revoke execute on function public.fn_tags_em_uso(uuid) from public, anon, authenticated;
+revoke execute on function public.fn_tags_substituir(uuid, text, text, int) from public, anon, authenticated;
+grant  execute on function public.fn_tags_trocar(text[], text, text) to service_role;
+grant  execute on function public.fn_tags_em_uso(uuid) to service_role;
+grant  execute on function public.fn_tags_substituir(uuid, text, text, int) to service_role;
+
+
+-- ---- Resgate: quem parou e em que caso, só leitura (migration 0265) ----
+create or replace function public.fn_resgate_classificar(p_org uuid)
+returns table (
+  contact_id uuid,
+  grupo text,
+  referencia timestamptz,
+  ultima_da_pessoa timestamptz,
+  ultima_da_clinica timestamptz,
+  negocio text
+)
+language sql
+stable
+set search_path = public
+as $$
+  with conv as (
+    select v.contact_id,
+           max(v.last_inbound_at) as entrada,
+           max(v.last_outbound_at) as saida,
+           coalesce(bool_or(v.bot_silenced_until > now()), false) as humano
+      from public.conversations v
+     where v.organization_id = p_org and not v.is_group and v.contact_id is not null
+     group by v.contact_id
+  ),
+  agenda as (
+    select a.contact_id,
+           bool_or(a.status = 'completed') as veio,
+           bool_or(a.status = 'completed' and not t.avaliacao) as fez_sessao,
+           bool_or(a.status in ('pending', 'confirmed') and a.starts_at > now()) as futura,
+           max(a.starts_at) filter (where t.avaliacao and a.status in ('cancelled', 'no_show')) as caiu,
+           max(a.starts_at) filter (where a.status in ('pending', 'confirmed') and a.starts_at <= now()) as vencida
+      from public.calendar_appointments a
+      left join public.calendar_event_types et
+        on et.id = a.event_type_id and et.organization_id = a.organization_id
+      cross join lateral (
+        select (coalesce(et.name, '') || ' ' || coalesce(a.title, '')) ~* '\mavalia' as avaliacao
+      ) t
+     where a.organization_id = p_org and a.contact_id is not null
+     group by a.contact_id
+  ),
+  negocios as (
+    select l.contact_id,
+           bool_or(l.status = 'won') as ganho,
+           bool_or(l.status = 'open') as aberto,
+           bool_or(l.status = 'open'
+                   and (s.slug = 'avaliacao_nao_compareceu' or s.name ~* 'avalia.*n[ãÃa]o compareceu')) as faltou
+      from public.crm_leads l
+      left join public.crm_stages s on s.id = l.stage_id and s.organization_id = l.organization_id
+     where l.organization_id = p_org and l.contact_id is not null
+     group by l.contact_id
+  ),
+  vendas as (
+    select distinct v.contact_id
+      from public.clinica_vendas v
+     where v.organization_id = p_org and v.status = 'confirmada'
+  ),
+  campanha as (
+    select distinct r.contact_id
+      from public.whatsapp_campaign_recipients r
+     where r.organization_id = p_org and r.status = 'sent'
+  ),
+  em_fluxo as (
+    select e.contact_id
+      from public.followup_enrollments e
+     where e.organization_id = p_org
+       and e.status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual')
+  ),
+  base as (
+    select c.id,
+           c.created_at,
+           conv.entrada,
+           conv.saida,
+           agenda.caiu,
+           agenda.vencida,
+           coalesce(agenda.veio, false) as veio,
+           coalesce(agenda.futura, false) as futura,
+           coalesce(negocios.faltou, false) as faltou,
+           c.is_blocked or c.is_anonymized as bloqueado,
+           c.force_human or coalesce(conv.humano, false) as humano,
+           c.became_customer_at is not null
+             or coalesce(negocios.ganho, false)
+             or coalesce(agenda.fez_sessao, false)
+             or vendas.contact_id is not null as cliente,
+           campanha.contact_id is not null as campanha,
+           em_fluxo.contact_id is not null as em_fluxo,
+           case when negocios.contact_id is null then 'sem_negocio'
+                when negocios.aberto then 'aberto'
+                else 'fechado' end as negocio
+      from public.contacts c
+      left join conv on conv.contact_id = c.id
+      left join agenda on agenda.contact_id = c.id
+      left join negocios on negocios.contact_id = c.id
+      left join vendas on vendas.contact_id = c.id
+      left join campanha on campanha.contact_id = c.id
+      left join em_fluxo on em_fluxo.contact_id = c.id
+     where c.organization_id = p_org and c.is_merged_into is null
+  ),
+  classificado as (
+    select b.*,
+           case
+             when b.bloqueado then 'bloqueado'
+             when b.cliente then 'cliente'
+             when b.futura then 'horario_futuro'
+             when b.humano then 'atendimento_humano'
+             when b.em_fluxo then 'em_fluxo'
+             when b.entrada is not null and (b.saida is null or b.entrada > b.saida) then 'esperando'
+             when b.saida > now() - interval '1 day' then 'recente'
+             when not b.veio and b.vencida is not null and (b.caiu is null or b.vencida > b.caiu) then 'confirmar'
+             when not b.veio and (b.caiu is not null or b.faltou) then 'avaliacao'
+             when b.saida is null then 'sem_conversa'
+             when b.entrada is not null then 'parou'
+             when b.campanha then 'so_campanha'
+             else 'nunca'
+           end as grupo
+      from base b
+  )
+  select k.id,
+         k.grupo,
+         coalesce(
+           case k.grupo
+             when 'avaliacao' then k.caiu
+             when 'confirmar' then k.vencida
+             when 'parou' then k.entrada
+             when 'esperando' then k.entrada
+           end,
+           k.saida, k.entrada, k.created_at),
+         k.entrada,
+         k.saida,
+         k.negocio
+    from classificado k;
+$$;
+
+create or replace function public.fn_resgate_resumo(p_org uuid)
+returns table (grupo text, pessoas int, ultimos_30_dias int, sem_negocio int)
+language sql
+stable
+set search_path = public
+as $$
+  select k.grupo,
+         count(*)::int,
+         (count(*) filter (where k.referencia >= now() - interval '30 days'))::int,
+         (count(*) filter (where k.negocio = 'sem_negocio'))::int
+    from public.fn_resgate_classificar(p_org) k
+   group by k.grupo;
+$$;
+
+create or replace function public.fn_resgate_pessoas(
+  p_org uuid,
+  p_grupo text,
+  p_limite int default 50,
+  p_antes_de timestamptz default null,
+  p_antes_id uuid default null
+)
+returns table (
+  contact_id uuid,
+  display_name text,
+  name text,
+  phone_number text,
+  conversation_id uuid,
+  referencia timestamptz,
+  ultima_da_pessoa timestamptz,
+  ultima_da_clinica timestamptz,
+  negocio text
+)
+language sql
+stable
+set search_path = public
+as $$
+  with pagina as (
+    select k.*
+      from public.fn_resgate_classificar(p_org) k
+     where k.grupo = p_grupo
+       -- Só os grupos que a tela lista; "de fora" sai apenas como contagem.
+       and p_grupo in ('avaliacao', 'parou', 'nunca', 'esperando', 'confirmar')
+       and (p_antes_de is null or (k.referencia, k.contact_id) < (p_antes_de, p_antes_id))
+     order by k.referencia desc, k.contact_id desc
+     limit least(greatest(p_limite, 1), 101)
+  )
+  select p.contact_id, c.display_name, c.name, c.phone_number, v.id,
+         p.referencia, p.ultima_da_pessoa, p.ultima_da_clinica, p.negocio
+    from pagina p
+    join public.contacts c on c.id = p.contact_id and c.organization_id = p_org
+    left join lateral (
+      select cv.id
+        from public.conversations cv
+       where cv.organization_id = p_org and cv.contact_id = p.contact_id and not cv.is_group
+       order by cv.last_message_at desc nulls last
+       limit 1
+    ) v on true
+   order by p.referencia desc, p.contact_id desc;
+$$;
+
+revoke execute on function public.fn_resgate_classificar(uuid) from public, anon, authenticated;
+revoke execute on function public.fn_resgate_resumo(uuid) from public, anon, authenticated;
+revoke execute on function public.fn_resgate_pessoas(uuid, text, int, timestamptz, uuid) from public, anon, authenticated;
+grant  execute on function public.fn_resgate_classificar(uuid) to service_role;
+grant  execute on function public.fn_resgate_resumo(uuid) to service_role;
+grant  execute on function public.fn_resgate_pessoas(uuid, text, int, timestamptz, uuid) to service_role;
+
+-- ---- Resgate: mensagens, volume e envio (migration 0267) ----
+-- Consumo das últimas 24 h por número: sem isto seria varrer a tabela de mensagens.
+create index if not exists idx_messages_modelo_por_canal
+  on public.messages (channel_session_id, created_at)
+  where direction = 'outbound' and type = 'template';
+
+create table if not exists public.resgate_config (
+  organization_id uuid primary key references public.organizations(id) on delete cascade,
+  channel_session_id uuid references public.channel_sessions(id) on delete set null,
+  velocidade text not null default 'normal',
+  volume_manual int,
+  limite_informado int,
+  custo_mensagem_centavos numeric(8,2),
+  sem_mensagem_pct int not null default 10,
+  humano_parado_dias int,
+  assuntos text[] not null default '{}',
+  assunto_padrao text not null default 'seu atendimento',
+  pausado_em timestamptz,
+  pausa_motivo text,
+  pausa_detalhe text,
+  retomado_em timestamptz,
+  freios_dispensados text[] not null default '{}',
+  primeiro_envio_em timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint resgate_config_velocidade_check check (velocidade in ('cuidadosa', 'normal', 'rapida')),
+  constraint resgate_config_numeros_check check (
+    (volume_manual is null or volume_manual > 0)
+    and (limite_informado is null or limite_informado > 0)
+    and (custo_mensagem_centavos is null or custo_mensagem_centavos >= 0)
+    and sem_mensagem_pct between 0 and 50
+    and (humano_parado_dias is null or humano_parado_dias >= 7)
+  )
+);
+
+create table if not exists public.resgate_casos (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  caso text not null,
+  ativo boolean not null default false,
+  ativado_em timestamptz,
+  ativado_por uuid references auth.users(id) on delete set null,
+  updated_at timestamptz not null default now(),
+  primary key (organization_id, caso),
+  constraint resgate_casos_caso_check check (caso in ('avaliacao', 'parou', 'nunca'))
+);
+
+create table if not exists public.resgate_mensagens (
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  caso text not null,
+  passo int not null,
+  texto text not null,
+  botoes text[] not null default '{}',
+  -- Passo 1: dias depois de a pessoa parar. Passos 2 e 3: dias depois da anterior.
+  espera_dias int not null,
+  template_name text,
+  template_language text not null default 'pt_BR',
+  updated_at timestamptz not null default now(),
+  primary key (organization_id, caso, passo),
+  constraint resgate_mensagens_caso_check check (caso in ('avaliacao', 'parou', 'nunca')),
+  constraint resgate_mensagens_passo_check check (passo between 1 and 3),
+  constraint resgate_mensagens_espera_check check (espera_dias between 1 and 60)
+);
+
+create table if not exists public.resgate_entradas (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  contact_id uuid not null references public.contacts(id) on delete cascade,
+  caso text not null,
+  grupo text not null,
+  status text not null default 'ativa',
+  passo int not null default 0,
+  proximo_em timestamptz,
+  motivo_fim text,
+  referencia timestamptz not null,
+  lead_antigo boolean not null default false,
+  veio_de_humano boolean not null default false,
+  entrou_em timestamptz not null default now(),
+  terminou_em timestamptz,
+  constraint resgate_entradas_caso_check check (caso in ('avaliacao', 'parou', 'nunca')),
+  constraint resgate_entradas_grupo_check check (grupo in ('mensagem', 'sem_mensagem')),
+  constraint resgate_entradas_status_check check (status in ('ativa', 'terminada')),
+  constraint resgate_entradas_motivo_fim_check check (motivo_fim in (
+    'respondeu', 'saiu', 'marcou', 'comprou', 'assumida', 'entrou_em_fluxo', 'completou',
+    'sem_mensagem', 'falha_envio', 'caso_desligado', 'contato_unido')),
+  constraint resgate_entradas_fim_check check (
+    (status = 'ativa') = (terminou_em is null) and (status = 'ativa') = (motivo_fim is null)),
+  constraint resgate_entradas_controle_check check (grupo = 'mensagem' or status = 'terminada')
+);
+create unique index if not exists resgate_entradas_uma_ativa
+  on public.resgate_entradas (organization_id, contact_id) where status = 'ativa';
+create index if not exists idx_resgate_entradas_contato
+  on public.resgate_entradas (contact_id);
+create index if not exists idx_resgate_entradas_vencidas
+  on public.resgate_entradas (organization_id, proximo_em) where status = 'ativa';
+
+create table if not exists public.resgate_envios (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  entrada_id uuid not null references public.resgate_entradas(id) on delete cascade,
+  contact_id uuid not null references public.contacts(id) on delete cascade,
+  channel_session_id uuid not null references public.channel_sessions(id) on delete cascade,
+  passo int not null,
+  status text not null default 'reservado',
+  message_id uuid references public.messages(id) on delete set null,
+  erro text,
+  reservado_em timestamptz not null default now(),
+  enviado_em timestamptz,
+  constraint resgate_envios_passo_check check (passo between 1 and 3),
+  constraint resgate_envios_status_check check (status in ('reservado', 'enviado', 'incerto', 'falhou')),
+  constraint resgate_envios_uma_vez unique (entrada_id, passo)
+);
+create index if not exists idx_resgate_envios_org on public.resgate_envios (organization_id, reservado_em);
+create index if not exists idx_resgate_envios_contato on public.resgate_envios (contact_id);
+create index if not exists idx_resgate_envios_canal on public.resgate_envios (channel_session_id, reservado_em);
+create index if not exists idx_resgate_envios_mensagem on public.resgate_envios (message_id) where message_id is not null;
+
+-- Leitura por membro da organização; escrita só pelo servidor (sem policy de escrita).
+do $$
+declare t text;
+begin
+  foreach t in array array['resgate_config', 'resgate_casos', 'resgate_mensagens', 'resgate_entradas', 'resgate_envios'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('drop policy if exists tenant_isolation_%s_select on public.%I', t, t);
+    execute format(
+      'create policy tenant_isolation_%s_select on public.%I for select using (organization_id in (select public.fn_user_org_ids()) or public.fn_is_platform_admin())',
+      t, t);
+    execute format('revoke all on public.%I from anon', t);
+    execute format('revoke insert, update, delete, truncate on public.%I from authenticated', t);
+    execute format('grant select on public.%I to authenticated', t);
+    execute format('grant all on public.%I to service_role', t);
+  end loop;
+end $$;
+
+-- União de contatos aponta a entrada para quem fica. Se os dois estavam ativos, a que
+-- chega é encerrada em vez de derrubar a união inteira pelo índice único.
+create or replace function public.fn_resgate_contato_unido()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.contact_id is distinct from old.contact_id and new.status = 'ativa'
+     and exists (select 1 from public.resgate_entradas e
+                  where e.organization_id = new.organization_id and e.contact_id = new.contact_id
+                    and e.status = 'ativa' and e.id <> new.id) then
+    new.status := 'terminada';
+    new.motivo_fim := 'contato_unido';
+    new.terminou_em := now();
+    new.proximo_em := null;
+  end if;
+  return new;
+end;
+$$;
+drop trigger if exists trg_resgate_contato_unido on public.resgate_entradas;
+create trigger trg_resgate_contato_unido before update of contact_id on public.resgate_entradas
+  for each row execute function public.fn_resgate_contato_unido();
+
+create or replace function public.fn_resgate_classificar_com(p_org uuid, p_humano_dias int)
+returns table (
+  contact_id uuid,
+  grupo text,
+  referencia timestamptz,
+  ultima_da_pessoa timestamptz,
+  ultima_da_clinica timestamptz,
+  negocio text
+)
+language sql
+stable
+set search_path = public
+as $$
+  with conv as (
+    select v.contact_id,
+           max(v.last_inbound_at) as entrada,
+           max(v.last_outbound_at) as saida,
+           coalesce(bool_or(v.bot_silenced_until > now()), false) as humano
+      from public.conversations v
+     where v.organization_id = p_org and not v.is_group and v.contact_id is not null
+     group by v.contact_id
+  ),
+  agenda as (
+    select a.contact_id,
+           bool_or(a.status = 'completed') as veio,
+           bool_or(a.status = 'completed' and not t.avaliacao) as fez_sessao,
+           bool_or(a.status in ('pending', 'confirmed') and a.starts_at > now()) as futura,
+           max(a.starts_at) filter (where t.avaliacao and a.status in ('cancelled', 'no_show')) as caiu,
+           max(a.starts_at) filter (where a.status in ('pending', 'confirmed') and a.starts_at <= now()) as vencida
+      from public.calendar_appointments a
+      left join public.calendar_event_types et
+        on et.id = a.event_type_id and et.organization_id = a.organization_id
+      cross join lateral (
+        select (coalesce(et.name, '') || ' ' || coalesce(a.title, '')) ~* '\mavalia' as avaliacao
+      ) t
+     where a.organization_id = p_org and a.contact_id is not null
+     group by a.contact_id
+  ),
+  negocios as (
+    select l.contact_id,
+           bool_or(l.status = 'won') as ganho,
+           bool_or(l.status = 'open') as aberto,
+           bool_or(l.status = 'open'
+                   and (s.slug = 'avaliacao_nao_compareceu' or s.name ~* 'avalia.*n[ãÃa]o compareceu')) as faltou
+      from public.crm_leads l
+      left join public.crm_stages s on s.id = l.stage_id and s.organization_id = l.organization_id
+     where l.organization_id = p_org and l.contact_id is not null
+     group by l.contact_id
+  ),
+  vendas as (
+    select distinct v.contact_id
+      from public.clinica_vendas v
+     where v.organization_id = p_org and v.status = 'confirmada'
+  ),
+  campanha as (
+    select distinct r.contact_id
+      from public.whatsapp_campaign_recipients r
+     where r.organization_id = p_org and r.status = 'sent'
+  ),
+  em_fluxo as (
+    select e.contact_id
+      from public.followup_enrollments e
+     where e.organization_id = p_org
+       and e.status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual')
+  ),
+  resgate as (
+    select r.contact_id, bool_or(r.status = 'ativa') as ativo
+      from public.resgate_entradas r
+     where r.organization_id = p_org
+       and (r.status = 'ativa' or coalesce(r.terminou_em, r.entrou_em) > now() - interval '90 days')
+     group by r.contact_id
+  ),
+  base as (
+    select c.id,
+           c.created_at,
+           conv.entrada,
+           conv.saida,
+           agenda.caiu,
+           agenda.vencida,
+           coalesce(agenda.veio, false) as veio,
+           coalesce(agenda.futura, false) as futura,
+           coalesce(negocios.faltou, false) as faltou,
+           c.is_blocked or c.is_anonymized as bloqueado,
+           (c.force_human or coalesce(conv.humano, false))
+             and not (p_humano_dias is not null
+                      and coalesce(greatest(conv.entrada, conv.saida), '-infinity'::timestamptz)
+                          < now() - make_interval(days => p_humano_dias)) as humano,
+           c.became_customer_at is not null
+             or coalesce(negocios.ganho, false)
+             or coalesce(agenda.fez_sessao, false)
+             or vendas.contact_id is not null as cliente,
+           campanha.contact_id is not null as campanha,
+           em_fluxo.contact_id is not null as em_fluxo,
+           coalesce(resgate.ativo, false) as em_resgate,
+           resgate.contact_id is not null as resgatado,
+           case when negocios.contact_id is null then 'sem_negocio'
+                when negocios.aberto then 'aberto'
+                else 'fechado' end as negocio
+      from public.contacts c
+      left join conv on conv.contact_id = c.id
+      left join agenda on agenda.contact_id = c.id
+      left join negocios on negocios.contact_id = c.id
+      left join vendas on vendas.contact_id = c.id
+      left join campanha on campanha.contact_id = c.id
+      left join em_fluxo on em_fluxo.contact_id = c.id
+      left join resgate on resgate.contact_id = c.id
+     where c.organization_id = p_org and c.is_merged_into is null
+  ),
+  classificado as (
+    select b.*,
+           case
+             when b.bloqueado then 'bloqueado'
+             when b.cliente then 'cliente'
+             when b.futura then 'horario_futuro'
+             when b.humano then 'atendimento_humano'
+             when b.em_fluxo then 'em_fluxo'
+             when b.em_resgate then 'em_resgate'
+             when b.entrada is not null and (b.saida is null or b.entrada > b.saida) then 'esperando'
+             when b.saida > now() - interval '1 day' then 'recente'
+             when not b.veio and b.vencida is not null and (b.caiu is null or b.vencida > b.caiu) then 'confirmar'
+             when b.resgatado then 'resgatado_recente'
+             when not b.veio and (b.caiu is not null or b.faltou) then 'avaliacao'
+             when b.saida is null then 'sem_conversa'
+             when b.entrada is not null then 'parou'
+             when b.campanha then 'so_campanha'
+             else 'nunca'
+           end as grupo
+      from base b
+  )
+  select k.id,
+         k.grupo,
+         coalesce(
+           case k.grupo
+             when 'avaliacao' then k.caiu
+             when 'confirmar' then k.vencida
+             when 'parou' then k.entrada
+             when 'esperando' then k.entrada
+           end,
+           k.saida, k.entrada, k.created_at),
+         k.entrada,
+         k.saida,
+         k.negocio
+    from classificado k;
+$$;
+
+-- A assinatura de sempre: a lista da tela e a fila de envio leem a MESMA regra.
+create or replace function public.fn_resgate_classificar(p_org uuid)
+returns table (
+  contact_id uuid,
+  grupo text,
+  referencia timestamptz,
+  ultima_da_pessoa timestamptz,
+  ultima_da_clinica timestamptz,
+  negocio text
+)
+language sql
+stable
+set search_path = public
+as $$
+  select * from public.fn_resgate_classificar_com(
+    p_org, (select c.humano_parado_dias from public.resgate_config c where c.organization_id = p_org));
+$$;
+
+create or replace function public.fn_resgate_limite_da_meta(p_nivel text)
+returns int
+language sql
+immutable
+set search_path = public
+as $$
+  select case
+    when upper(p_nivel) = 'TIER_UNLIMITED' then 1000000000
+    when upper(p_nivel) ~ '^TIER_[0-9]{1,6}K?$' then
+      (substring(p_nivel from '[0-9]+'))::int * case when upper(p_nivel) like '%K' then 1000 else 1 end
+  end;
+$$;
+
+create or replace function public.fn_resgate_pode_enviar(p_org uuid)
+returns boolean
+language sql
+stable
+set search_path = public
+as $$
+  select exists (
+    select 1
+      from public.resgate_config c
+      join public.organizations o on o.id = c.organization_id
+      join public.channel_sessions s on s.id = c.channel_session_id and s.organization_id = c.organization_id
+     where c.organization_id = p_org
+       and c.pausado_em is null
+       and o.settings #>> '{resgate,habilitado}' = 'true'
+       and o.settings #>> '{resgate,envio}' = 'true'
+       and s.status = 'WORKING' and s.archived_at is null and s.meta_phone_number_id is not null);
+$$;
+
+create or replace function public.fn_resgate_capacidade(p_org uuid)
+returns jsonb
+language plpgsql
+stable
+set search_path = public
+as $$
+declare
+  c public.resgate_config;
+  s public.channel_sessions;
+  v_sessoes uuid[];
+  v_limite int;
+  v_origem text;
+  v_outros int;
+  v_campanhas int;
+  v_meus int;
+  v_livre int;
+  v_pct int;
+  v_teto int;
+  v_inicial boolean;
+begin
+  select * into c from public.resgate_config where organization_id = p_org;
+  if c.channel_session_id is null then return null; end if;
+  select * into s from public.channel_sessions where id = c.channel_session_id and organization_id = p_org;
+  if not found then return null; end if;
+
+  v_limite := public.fn_resgate_limite_da_meta(s.meta_messaging_limit);
+  v_origem := 'meta';
+  if v_limite is null then
+    v_limite := coalesce(c.limite_informado, 250);
+    v_origem := case when c.limite_informado is null then 'padrao' else 'informado' end;
+  end if;
+
+  -- Quem divide o limite. A Meta conta por conta empresarial e não informa qual é a de cada
+  -- número; todos os números oficiais da clínica, e os da mesma conta do WhatsApp, contam juntos.
+  select coalesce(array_agg(x.id), '{}') into v_sessoes
+    from public.channel_sessions x
+   where x.meta_phone_number_id is not null
+     and (x.organization_id = p_org or x.meta_waba_id = s.meta_waba_id);
+
+  select count(distinct q.contact_id) into v_outros from (
+    select m.contact_id
+      from public.messages m
+     where m.channel_session_id = any (v_sessoes)
+       and m.direction = 'outbound' and m.type = 'template'
+       and m.created_at > now() - interval '24 hours'
+       and (m.status <> 'failed' or m.external_id is not null)
+       and not exists (select 1 from public.resgate_envios e where e.message_id = m.id and e.organization_id = p_org)
+    union all
+    select e.contact_id
+      from public.resgate_envios e
+     where e.channel_session_id = any (v_sessoes) and e.organization_id <> p_org
+       and e.status <> 'falhou' and e.reservado_em > now() - interval '24 hours'
+  ) q;
+
+  select count(*) into v_campanhas
+    from public.whatsapp_campaigns w
+    join public.whatsapp_campaign_recipients r on r.campaign_id = w.id and r.status in ('pending', 'sending')
+   where w.channel_session_id = any (v_sessoes) and w.status in ('queued', 'running');
+
+  select count(distinct e.contact_id) into v_meus
+    from public.resgate_envios e
+   where e.organization_id = p_org and e.channel_session_id = any (v_sessoes)
+     and e.status <> 'falhou' and e.reservado_em > now() - interval '24 hours';
+
+  v_livre := greatest(v_limite - v_outros - v_campanhas, 0);
+  v_pct := case upper(coalesce(s.meta_quality_rating, '')) when 'RED' then 0 when 'YELLOW' then 40 else 80 end;
+  v_teto := case
+    when v_pct = 0 then 0
+    when c.volume_manual is not null then least(c.volume_manual, v_livre)
+    when v_limite >= 1000000000 and v_pct = 80 then v_livre
+    else floor(v_livre * (v_pct / 100.0))::int end;
+  v_inicial := c.primeiro_envio_em is null or c.primeiro_envio_em > now() - interval '24 hours';
+  if v_inicial then v_teto := least(v_teto, 100); end if;
+
+  return jsonb_build_object(
+    'limite', v_limite, 'sem_limite', v_limite >= 1000000000, 'origem_do_limite', v_origem,
+    'usados_por_outros', v_outros, 'reservado_campanhas', v_campanhas, 'livre', v_livre,
+    'percentual', v_pct, 'nota', upper(s.meta_quality_rating), 'teto', v_teto,
+    'usados_pelo_resgate', v_meus, 'disponivel', greatest(v_teto - v_meus, 0), 'lote_inicial', v_inicial);
+end;
+$$;
+
+-- Quem pode entrar agora: o caso, o prazo, telefone e conversa no número escolhido.
+create or replace function public.fn_resgate_elegiveis(p_org uuid)
+returns table (contact_id uuid, caso text, referencia timestamptz, entra_em timestamptz)
+language sql
+stable
+set search_path = public
+as $$
+  select k.contact_id, k.grupo, k.referencia, k.referencia + make_interval(days => coalesce(m.espera_dias, 1))
+    from public.fn_resgate_classificar(p_org) k
+    join public.resgate_config cfg on cfg.organization_id = p_org
+    join public.contacts c on c.id = k.contact_id and c.organization_id = p_org and c.phone_number is not null
+    left join public.resgate_mensagens m on m.organization_id = p_org and m.caso = k.grupo and m.passo = 1
+   where k.grupo in ('avaliacao', 'parou', 'nunca')
+     and k.referencia + make_interval(days => coalesce(m.espera_dias, 1)) <= now()
+     and exists (select 1 from public.conversations v
+                  where v.organization_id = p_org and v.contact_id = k.contact_id
+                    and v.channel_session_id = cfg.channel_session_id and not v.is_group);
+$$;
+
+-- Números da tela: a fila por caso, o que está andando e quem voltaria do atendimento humano.
+create or replace function public.fn_resgate_fila(p_org uuid)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'prontos', (select coalesce(jsonb_object_agg(q.caso, q.n), '{}'::jsonb)
+                  from (select e.caso, count(*) as n from public.fn_resgate_elegiveis(p_org) e group by e.caso) q),
+    'andando', (select coalesce(jsonb_object_agg(q.caso, q.n), '{}'::jsonb)
+                  from (select r.caso, count(*) as n from public.resgate_entradas r
+                         where r.organization_id = p_org and r.status = 'ativa' group by r.caso) q),
+    'humano_parado', (select count(*)
+                        from public.fn_resgate_classificar_com(p_org, null) a
+                        join public.fn_resgate_classificar_com(p_org, 7) b on b.contact_id = a.contact_id
+                       where a.grupo = 'atendimento_humano' and b.grupo in ('avaliacao', 'parou', 'nunca')));
+$$;
+
+-- Por que uma entrada ativa deve parar. `p_ids` nulo = todas as da clínica.
+create or replace function public.fn_resgate_motivos(p_org uuid, p_ids uuid[])
+returns table (entrada_id uuid, motivo text)
+language sql
+stable
+set search_path = public
+as $$
+  select q.id, q.motivo
+    from (
+      select e.id,
+        case
+          when c.is_blocked or c.is_anonymized then 'saiu'
+          when c.is_merged_into is not null then 'contato_unido'
+          when c.became_customer_at is not null
+            or exists (select 1 from public.crm_leads l where l.organization_id = p_org and l.contact_id = e.contact_id and l.status = 'won')
+            or exists (select 1 from public.clinica_vendas v where v.organization_id = p_org and v.contact_id = e.contact_id and v.status = 'confirmada')
+            then 'comprou'
+          when exists (select 1 from public.calendar_appointments a
+                        where a.organization_id = p_org and a.contact_id = e.contact_id
+                          and ((a.status in ('pending', 'confirmed') and a.starts_at > now())
+                               or (a.created_at > e.entrou_em and a.status <> 'cancelled')))
+            then 'marcou'
+          when exists (select 1 from public.conversations v
+                        where v.organization_id = p_org and v.contact_id = e.contact_id and not v.is_group
+                          and v.last_inbound_at > e.entrou_em)
+            then 'respondeu'
+          when (not e.veio_de_humano and (c.force_human or exists (
+                  select 1 from public.conversations v
+                   where v.organization_id = p_org and v.contact_id = e.contact_id and not v.is_group
+                     and v.bot_silenced_until > now())))
+            or exists (select 1 from public.conversations v
+                        where v.organization_id = p_org and v.contact_id = e.contact_id and not v.is_group
+                          and ((v.assigned_to_user_id is not null and v.assigned_at > e.entrou_em)
+                               or (v.last_outbound_at > e.entrou_em and exists (
+                                    select 1 from public.messages m
+                                     where m.conversation_id = v.id and m.sent_at > e.entrou_em
+                                       and m.direction = 'outbound'
+                                       and (m.sent_via = 'user'
+                                            or (m.sent_via = 'external_device' and m.type <> 'template'))))))
+            then 'assumida'
+          when exists (select 1 from public.followup_enrollments f
+                        where f.organization_id = p_org and f.contact_id = e.contact_id
+                          and f.status in ('active', 'waiting_reply', 'paused_handoff', 'paused_manual'))
+            then 'entrou_em_fluxo'
+          when not exists (select 1 from public.resgate_casos k
+                            where k.organization_id = p_org and k.caso = e.caso and k.ativo)
+            then 'caso_desligado'
+        end as motivo
+        from public.resgate_entradas e
+        join public.contacts c on c.id = e.contact_id
+       where e.organization_id = p_org and e.status = 'ativa'
+         and (p_ids is null or e.id = any (p_ids))
+    ) q
+   where q.motivo is not null;
+$$;
+
+create or replace function public.fn_resgate_encerrar(p_org uuid, p_ids uuid[] default null)
+returns int
+language plpgsql
+set search_path = public
+as $$
+declare v_n int;
+begin
+  update public.resgate_entradas e
+     set status = 'terminada', motivo_fim = m.motivo, terminou_em = now(), proximo_em = null
+    from public.fn_resgate_motivos(p_org, p_ids) m
+   where e.id = m.entrada_id and e.status = 'ativa';
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+
+-- Reserva sem desfecho (o processo caiu no meio): pode ter saído, então não repete — segue o prazo.
+create or replace function public.fn_resgate_recuperar(p_org uuid)
+returns int
+language plpgsql
+set search_path = public
+as $$
+declare v_n int;
+begin
+  with presas as (
+    update public.resgate_envios
+       set status = 'incerto', erro = 'sem_confirmacao'
+     where organization_id = p_org and status = 'reservado' and reservado_em < now() - interval '10 minutes'
+    returning entrada_id, passo
+  )
+  update public.resgate_entradas e
+     set status = case when p.passo = 3 then 'terminada' else 'ativa' end,
+         motivo_fim = case when p.passo = 3 then 'completou' end,
+         terminou_em = case when p.passo = 3 then now() end,
+         proximo_em = case when p.passo < 3 then now() + make_interval(days => coalesce(
+           (select m.espera_dias from public.resgate_mensagens m
+             where m.organization_id = p_org and m.caso = e.caso and m.passo = p.passo + 1), 2)) end
+    from presas p
+   where e.id = p.entrada_id and e.status = 'ativa';
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+
+-- Traz gente nova, só o que cabe agora. Quem já está no meio da sequência tem a vez.
+create or replace function public.fn_resgate_entrar(p_org uuid, p_vagas int)
+returns int
+language plpgsql
+set search_path = public
+as $$
+declare
+  c public.resgate_config;
+  v_vagas int;
+  v_n int;
+begin
+  perform pg_advisory_xact_lock(hashtext('resgate_capacidade'));
+  if not public.fn_resgate_pode_enviar(p_org) then return 0; end if;
+  select * into c from public.resgate_config where organization_id = p_org;
+  v_vagas := least(p_vagas, (public.fn_resgate_capacidade(p_org) ->> 'disponivel')::int)
+    - (select count(*) from public.resgate_entradas e
+        where e.organization_id = p_org and e.status = 'ativa' and e.proximo_em <= now());
+  if v_vagas <= 0 then return 0; end if;
+
+  insert into public.resgate_entradas
+    (organization_id, contact_id, caso, grupo, status, motivo_fim, terminou_em, proximo_em,
+     referencia, lead_antigo, veio_de_humano)
+  select p_org, f.contact_id, f.caso,
+         case when f.controle then 'sem_mensagem' else 'mensagem' end,
+         case when f.controle then 'terminada' else 'ativa' end,
+         case when f.controle then 'sem_mensagem' end,
+         case when f.controle then now() end,
+         case when f.controle then null else now() end,
+         f.referencia,
+         f.entra_em <= f.ativado_em,
+         f.humano
+    from (
+      select s.*, sum(case when s.controle then 0 else 1 end) over (order by s.referencia desc, s.contact_id) as vez
+        from (
+          select e.*, k.ativado_em,
+                 (('x' || substr(md5(e.contact_id::text), 1, 8))::bit(32)::bigint % 100) < c.sem_mensagem_pct as controle,
+                 ct.force_human or exists (
+                   select 1 from public.conversations v
+                    where v.organization_id = p_org and v.contact_id = e.contact_id and not v.is_group
+                      and v.bot_silenced_until > now()) as humano
+            from public.fn_resgate_elegiveis(p_org) e
+            join public.resgate_casos k on k.organization_id = p_org and k.caso = e.caso and k.ativo
+            join public.contacts ct on ct.id = e.contact_id
+        ) s
+    ) f
+   where f.vez <= v_vagas
+  on conflict do nothing;
+  get diagnostics v_n = row_count;
+  return v_n;
+end;
+$$;
+
+-- Reserva o próximo lote. O que volta daqui já foi conferido e está gravado como reservado.
+create or replace function public.fn_resgate_reservar(p_org uuid, p_limite int)
+returns jsonb
+language plpgsql
+set search_path = public
+as $$
+declare
+  c public.resgate_config;
+  v_cabe int;
+  v_ids uuid[];
+  v_saida jsonb;
+begin
+  perform pg_advisory_xact_lock(hashtext('resgate_capacidade'));
+  if not public.fn_resgate_pode_enviar(p_org) then return '[]'::jsonb; end if;
+  select * into c from public.resgate_config where organization_id = p_org;
+  v_cabe := least(p_limite, (public.fn_resgate_capacidade(p_org) ->> 'disponivel')::int);
+  if v_cabe <= 0 then return '[]'::jsonb; end if;
+
+  select array_agg(q.id) into v_ids from (
+    select e.id
+      from public.resgate_entradas e
+     where e.organization_id = p_org and e.status = 'ativa' and e.grupo = 'mensagem'
+       and e.proximo_em <= now() and e.passo < 3
+     order by (e.passo > 0) desc, e.referencia desc, e.id
+     limit v_cabe
+     for update skip locked
+  ) q;
+  if v_ids is null then return '[]'::jsonb; end if;
+
+  perform public.fn_resgate_encerrar(p_org, v_ids);
+
+  with vez as (
+    update public.resgate_entradas e
+       set passo = e.passo + 1, proximo_em = null
+     where e.id = any (v_ids) and e.status = 'ativa'
+    returning e.id, e.contact_id, e.caso, e.passo
+  ),
+  reservas as (
+    insert into public.resgate_envios (organization_id, entrada_id, contact_id, channel_session_id, passo)
+    select p_org, vez.id, vez.contact_id, c.channel_session_id, vez.passo from vez
+    on conflict (entrada_id, passo) do nothing
+    returning id, entrada_id
+  )
+  select coalesce(jsonb_agg(jsonb_build_object(
+           'envio_id', r.id, 'entrada_id', vez.id, 'contact_id', vez.contact_id,
+           'caso', vez.caso, 'passo', vez.passo,
+           'display_name', ct.display_name, 'name', ct.name)), '[]'::jsonb)
+    into v_saida
+    from reservas r
+    join vez on vez.id = r.entrada_id
+    join public.contacts ct on ct.id = vez.contact_id;
+  return v_saida;
+end;
+$$;
+
+create or replace function public.fn_resgate_registrar(p_org uuid, p_envio uuid, p_saiu boolean, p_message_id uuid, p_erro text)
+returns void
+language plpgsql
+set search_path = public
+as $$
+declare v public.resgate_envios;
+begin
+  update public.resgate_envios
+     set status = case when p_saiu then 'enviado' else 'falhou' end,
+         message_id = p_message_id,
+         erro = left(p_erro, 500),
+         enviado_em = case when p_saiu then now() end
+   where id = p_envio and organization_id = p_org and status in ('reservado', 'incerto')
+  returning * into v;
+  if not found then return; end if;
+
+  if not p_saiu then
+    update public.resgate_entradas
+       set status = 'terminada', motivo_fim = 'falha_envio', terminou_em = now(), proximo_em = null
+     where id = v.entrada_id and status = 'ativa';
+    return;
+  end if;
+
+  update public.resgate_config set primeiro_envio_em = coalesce(primeiro_envio_em, now()) where organization_id = p_org;
+  update public.resgate_entradas e
+     set status = case when v.passo = 3 then 'terminada' else 'ativa' end,
+         motivo_fim = case when v.passo = 3 then 'completou' end,
+         terminou_em = case when v.passo = 3 then now() end,
+         proximo_em = case when v.passo < 3 then now() + make_interval(days => coalesce(
+           (select m.espera_dias from public.resgate_mensagens m
+             where m.organization_id = p_org and m.caso = e.caso and m.passo = v.passo + 1), 2)) end
+   where e.id = v.entrada_id and e.status = 'ativa';
+end;
+$$;
+
+-- A Meta recusou o MODELO, não a pessoa: ela volta para a fila no mesmo passo.
+create or replace function public.fn_resgate_devolver(p_org uuid, p_envio uuid)
+returns void
+language plpgsql
+set search_path = public
+as $$
+declare v public.resgate_envios;
+begin
+  delete from public.resgate_envios
+   where id = p_envio and organization_id = p_org and status = 'reservado'
+  returning * into v;
+  if not found then return; end if;
+  update public.resgate_entradas set passo = v.passo - 1, proximo_em = now()
+   where id = v.entrada_id and status = 'ativa' and passo = v.passo;
+end;
+$$;
+
+-- O que os freios medem, desde a última retomada: cobrança recusada e pedidos para sair.
+create or replace function public.fn_resgate_saude(p_org uuid, p_desde timestamptz default null)
+returns jsonb
+language sql
+stable
+set search_path = public
+as $$
+  with enviados as (
+    select e.contact_id, e.message_id, e.enviado_em
+      from public.resgate_envios e
+     where e.organization_id = p_org and e.status = 'enviado'
+       and (p_desde is null or e.enviado_em >= p_desde)
+  )
+  select jsonb_build_object(
+    'aceitas', (select count(distinct contact_id) from enviados),
+    'saidas', (select count(distinct x.contact_id) from enviados x
+                 join public.contacts c on c.id = x.contact_id where c.is_blocked),
+    'cobrancas_recusadas', (select count(*)
+                              from (select message_id from enviados where message_id is not null
+                                     order by enviado_em desc limit 5) u
+                              join public.messages m on m.id = u.message_id
+                             where m.status = 'failed' and m.metadata ->> 'failure_code' = '131042'));
+$$;
+
+do $$
+declare f text;
+begin
+  foreach f in array array[
+    'fn_resgate_contato_unido()', 'fn_resgate_classificar_com(uuid, int)', 'fn_resgate_classificar(uuid)',
+    'fn_resgate_limite_da_meta(text)', 'fn_resgate_pode_enviar(uuid)', 'fn_resgate_capacidade(uuid)',
+    'fn_resgate_elegiveis(uuid)', 'fn_resgate_fila(uuid)', 'fn_resgate_motivos(uuid, uuid[])',
+    'fn_resgate_encerrar(uuid, uuid[])', 'fn_resgate_recuperar(uuid)', 'fn_resgate_entrar(uuid, int)',
+    'fn_resgate_reservar(uuid, int)', 'fn_resgate_registrar(uuid, uuid, boolean, uuid, text)',
+    'fn_resgate_devolver(uuid, uuid)', 'fn_resgate_saude(uuid, timestamptz)'
+  ] loop
+    execute format('revoke execute on function public.%s from public, anon, authenticated', f);
+    execute format('grant execute on function public.%s to service_role', f);
+  end loop;
+end $$;
+
+-- ---- Resgate: categoria de cada mensagem na Meta (migration 0268) ----
+alter table public.resgate_mensagens add column if not exists categoria text not null default 'UTILITY';
+alter table public.resgate_mensagens drop constraint if exists resgate_mensagens_categoria_check;
+alter table public.resgate_mensagens add constraint resgate_mensagens_categoria_check
+  check (categoria in ('UTILITY', 'MARKETING'));
+
+-- `custo_mensagem_centavos` segue sendo o preço de marketing.
+alter table public.resgate_config add column if not exists custo_utilidade_centavos numeric(8,2);
+alter table public.resgate_config drop constraint if exists resgate_config_custo_utilidade_check;
+alter table public.resgate_config add constraint resgate_config_custo_utilidade_check
+  check (custo_utilidade_centavos is null or custo_utilidade_centavos >= 0);
+
+create or replace function public.fn_resgate_elegiveis(p_org uuid)
+returns table (contact_id uuid, caso text, referencia timestamptz, entra_em timestamptz)
+language sql
+stable
+set search_path = public
+as $$
+  select k.contact_id, k.grupo, k.referencia, k.referencia + make_interval(days => coalesce(m.espera_dias, 1))
+    from public.fn_resgate_classificar(p_org) k
+    join public.resgate_config cfg on cfg.organization_id = p_org
+    join public.contacts c on c.id = k.contact_id and c.organization_id = p_org and c.phone_number is not null
+    left join public.resgate_mensagens m on m.organization_id = p_org and m.caso = k.grupo and m.passo = 1
+   where k.grupo in ('avaliacao', 'parou', 'nunca')
+     and k.referencia + make_interval(days => coalesce(m.espera_dias, 1)) <= now()
+     and exists (select 1 from public.conversations v
+                  where v.organization_id = p_org and v.contact_id = k.contact_id
+                    and v.channel_session_id = cfg.channel_session_id and not v.is_group)
+     and (k.grupo <> 'avaliacao'
+          or not exists (select 1 from public.resgate_mensagens t
+                          where t.organization_id = p_org and t.caso = 'avaliacao' and t.texto ~ '\{(data|hora)\}')
+          or exists (select 1 from public.calendar_appointments a
+                      where a.organization_id = p_org and a.contact_id = k.contact_id
+                        and a.starts_at = k.referencia and a.status in ('cancelled', 'no_show')));
+$$;
+
+revoke execute on function public.fn_resgate_elegiveis(uuid) from public, anon, authenticated;
+grant  execute on function public.fn_resgate_elegiveis(uuid) to service_role;
+
+
+notify pgrst, 'reload schema';
+
 -- ---- tabela publicada no Realtime não é acessível por anon (migration 0235) ----
 --
 -- Assinatura `anon` em `postgres_changes` fazia o `realtime.apply_rls` rodar a
@@ -27689,6 +30378,521 @@ revoke execute on function public.fn_clinica_sessao_registrar(uuid, jsonb) from 
 grant execute on function public.fn_clinica_sessao_registrar(uuid, jsonb) to authenticated;
 
 notify pgrst, 'reload schema';
+
+-- ---- Migração de pacotes de outro sistema: Zandu/Uno (migration 0266) ----
+-- ---------------------------------------------------------------------------
+-- Área de preparação
+-- ---------------------------------------------------------------------------
+create table if not exists public.clinica_migracao_lotes (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  sistema text not null check (sistema in ('zandu', 'uno')),
+  status text not null default 'conferencia' check (status in ('conferencia', 'gravado', 'desfeito')),
+  arquivo_nome text not null check (char_length(arquivo_nome) between 1 and 200),
+  capturado_em timestamptz not null,
+  totais_origem jsonb not null default '{}'::jsonb,
+  validade_meses integer not null default 12 check (validade_meses between 1 and 60),
+  criado_por uuid references auth.users(id) on delete set null,
+  created_at timestamptz not null default now(),
+  gravado_em timestamptz,
+  gravado_por uuid references auth.users(id) on delete set null,
+  desfeito_em timestamptz,
+  desfeito_por uuid references auth.users(id) on delete set null,
+  desfeito_motivo text,
+  constraint clinica_migracao_lotes_gravado_tem_data check ((status = 'conferencia') = (gravado_em is null)),
+  constraint clinica_migracao_lotes_desfeito_tem_motivo
+    check ((status = 'desfeito') = (desfeito_em is not null and desfeito_motivo is not null))
+);
+
+comment on table public.clinica_migracao_lotes is
+  'Lote de migração de pacotes de outro sistema (Zandu/Uno): conferencia → gravado → desfeito. Escrita só por função. Migration 0266.';
+
+create index if not exists idx_clinica_migracao_lotes_org on public.clinica_migracao_lotes (organization_id, created_at desc);
+
+create table if not exists public.clinica_migracao_itens (
+  id uuid primary key default gen_random_uuid(),
+  organization_id uuid not null references public.organizations(id) on delete cascade,
+  lote_id uuid not null references public.clinica_migracao_lotes(id) on delete cascade,
+  posicao integer not null,
+  origem_ref text not null check (char_length(origem_ref) between 1 and 200),
+  cliente jsonb not null,
+  pacote jsonb not null,
+  contrato jsonb,
+  contact_id uuid references public.contacts(id),
+  contato_por text check (contato_por in ('telefone', 'manual')),
+  bloqueios text[] not null default '{}',
+  avisos text[] not null default '{}',
+  pacote_id uuid,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint clinica_migracao_itens_ref_unica unique (lote_id, origem_ref),
+  constraint clinica_migracao_itens_contato_coerente check ((contact_id is null) = (contato_por is null))
+);
+
+comment on table public.clinica_migracao_itens is
+  'Pacote do sistema de origem na área de preparação: como veio + contato/serviço resolvidos + bloqueios/avisos. Migration 0266.';
+
+create index if not exists idx_clinica_migracao_itens_lote on public.clinica_migracao_itens (lote_id, posicao);
+
+-- ---------------------------------------------------------------------------
+-- Pacote do cliente: origem
+-- ---------------------------------------------------------------------------
+alter table public.clinica_pacotes_cliente alter column venda_id drop not null;
+alter table public.clinica_pacotes_cliente alter column venda_item_id drop not null;
+alter table public.clinica_pacotes_cliente add column if not exists origem text not null default 'venda';
+alter table public.clinica_pacotes_cliente add column if not exists origem_sistema text;
+alter table public.clinica_pacotes_cliente add column if not exists origem_ref text;
+alter table public.clinica_pacotes_cliente
+  add column if not exists migracao_lote_id uuid references public.clinica_migracao_lotes(id);
+
+alter table public.clinica_pacotes_cliente drop constraint if exists clinica_pacotes_cliente_origem_coerente;
+alter table public.clinica_pacotes_cliente add constraint clinica_pacotes_cliente_origem_coerente check (
+  (origem = 'venda'
+     and venda_id is not null and venda_item_id is not null
+     and origem_sistema is null and origem_ref is null and migracao_lote_id is null)
+  or (origem = 'migracao'
+     and venda_id is null and venda_item_id is null
+     and origem_sistema in ('zandu', 'uno') and origem_ref is not null and migracao_lote_id is not null)
+);
+
+create unique index if not exists uq_clinica_pacotes_cliente_origem
+  on public.clinica_pacotes_cliente (organization_id, origem_sistema, origem_ref)
+  where origem = 'migracao' and status <> 'cancelado';
+
+alter table public.clinica_migracao_itens drop constraint if exists clinica_migracao_itens_pacote_fk;
+alter table public.clinica_migracao_itens
+  add constraint clinica_migracao_itens_pacote_fk foreign key (pacote_id) references public.clinica_pacotes_cliente(id);
+
+-- Guarda (0232) + as colunas de origem também são identidade (imutáveis).
+create or replace function public.fn_clinica_pacote_guarda()
+returns trigger
+language plpgsql
+set search_path to 'public'
+as $$
+begin
+  if new.organization_id is distinct from old.organization_id
+     or new.contact_id is distinct from old.contact_id
+     or new.venda_id is distinct from old.venda_id
+     or new.venda_item_id is distinct from old.venda_item_id
+     or new.origem is distinct from old.origem
+     or new.origem_sistema is distinct from old.origem_sistema
+     or new.origem_ref is distinct from old.origem_ref
+     or new.migracao_lote_id is distinct from old.migracao_lote_id
+     or new.snapshot is distinct from old.snapshot
+     or new.ativado_em is distinct from old.ativado_em
+     or new.congelavel is distinct from old.congelavel
+     or new.max_congelamento_dias is distinct from old.max_congelamento_dias
+     or new.created_at is distinct from old.created_at
+     or new.expira_em < old.expira_em
+     or new.dias_congelados < old.dias_congelados then
+    raise exception 'clinica_pacote_imutavel' using errcode = '55000';
+  end if;
+  if new.status is distinct from old.status and not (
+       (old.status = 'ativo' and new.status in ('congelado', 'cancelado'))
+    or (old.status = 'congelado' and new.status in ('ativo', 'cancelado'))
+  ) then
+    raise exception 'clinica_pacote_transicao_invalida' using errcode = '55000';
+  end if;
+  return new;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_pacote_guarda() from public, anon;
+
+-- ---------------------------------------------------------------------------
+-- RLS: área de preparação só para gerente+ (tem texto de contrato e telefone).
+-- ---------------------------------------------------------------------------
+alter table public.clinica_migracao_lotes enable row level security;
+alter table public.clinica_migracao_itens enable row level security;
+
+drop policy if exists clinica_migracao_lotes_select on public.clinica_migracao_lotes;
+create policy clinica_migracao_lotes_select on public.clinica_migracao_lotes for select
+  using (
+    organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes'))
+    and (public.fn_is_platform_admin() or public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+drop policy if exists clinica_migracao_itens_select on public.clinica_migracao_itens;
+create policy clinica_migracao_itens_select on public.clinica_migracao_itens for select
+  using (
+    organization_id in (select public.fn_orgs_com_modulo('clinica_pacotes'))
+    and (public.fn_is_platform_admin() or public.fn_role_at_least(organization_id, 'manager'))
+  );
+
+revoke all on public.clinica_migracao_lotes from anon;
+revoke all on public.clinica_migracao_itens from anon;
+revoke insert, update, delete on public.clinica_migracao_lotes from authenticated;
+revoke insert, update, delete on public.clinica_migracao_itens from authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Resolução e conferência de UM item (contato, serviços, saldo, avisos).
+-- Chamada pela preparação e de novo antes de gravar (o banco pode ter mudado).
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_migracao_conferir_item(p_item uuid)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  it public.clinica_migracao_itens%rowtype;
+  v_sistema text;
+  v_bloq text[] := '{}';
+  v_avisos text[] := '{}';
+  v_contato uuid;
+  v_contato_por text;
+  v_n integer;
+  v_srv jsonb;
+  v_nome text;
+  v_comprado integer;
+  v_ajustes integer;
+  v_consumido integer;
+  v_agendado integer;
+  v_a_agendar integer;
+  v_saldo_total integer := 0;
+  v_vistos text[] := '{}';
+begin
+  select * into it from public.clinica_migracao_itens where id = p_item for update;
+  if not found then
+    raise exception 'clinica_migracao_item_nao_encontrado' using errcode = 'P0002';
+  end if;
+  select sistema into v_sistema from public.clinica_migracao_lotes where id = it.lote_id;
+
+  -- Contato: escolhido à mão vale (se ainda existe e não foi fundido); senão pelo celular.
+  v_contato := null;
+  v_contato_por := null;
+  if it.contato_por = 'manual' and exists (
+       select 1 from public.contacts c
+        where c.id = it.contact_id and c.organization_id = it.organization_id and c.is_merged_into is null) then
+    v_contato := it.contact_id;
+    v_contato_por := 'manual';
+  else
+    select count(*), min(c.id::text)::uuid
+      into v_n, v_contato
+      from public.contacts c
+     where c.organization_id = it.organization_id
+       and c.is_merged_into is null
+       and c.phone_number = any (public.fn_telefone_variantes(it.cliente ->> 'telefone'));
+    if v_n = 0 then
+      v_contato := null;
+      v_bloq := array_append(v_bloq, 'sem_contato');
+    elsif v_n > 1 then
+      v_contato := null;
+      v_bloq := array_append(v_bloq, 'contato_ambiguo');
+    else
+      v_contato_por := 'telefone';
+    end if;
+  end if;
+
+  -- Serviços: nome igual a um tipo de agendamento da clínica; conta fechada.
+  if jsonb_typeof(it.pacote -> 'servicos') <> 'array' or jsonb_array_length(it.pacote -> 'servicos') = 0 then
+    v_bloq := array_append(v_bloq, 'sem_servicos');
+  else
+    for v_srv in select * from jsonb_array_elements(it.pacote -> 'servicos') loop
+      v_nome := btrim(coalesce(v_srv ->> 'servico', ''));
+      v_comprado := coalesce((v_srv ->> 'comprado')::integer, 0);
+      v_ajustes := coalesce((v_srv ->> 'ajustes')::integer, 0);
+      v_consumido := coalesce((v_srv ->> 'consumido')::integer, 0);
+      v_agendado := coalesce((v_srv ->> 'agendado')::integer, 0);
+      v_a_agendar := coalesce((v_srv ->> 'a_agendar')::integer, 0);
+      if lower(v_nome) = any (v_vistos) then
+        v_bloq := array_append(v_bloq, 'servico_repetido:' || v_nome);
+      end if;
+      v_vistos := array_append(v_vistos, lower(v_nome));
+      if not exists (
+           select 1 from public.calendar_event_types t
+            where t.organization_id = it.organization_id and lower(btrim(t.name)) = lower(v_nome)) then
+        v_bloq := array_append(v_bloq, 'servico_desconhecido:' || v_nome);
+      end if;
+      if v_comprado <= 0 or v_consumido < 0 or v_agendado < 0 or v_a_agendar < 0
+         or v_comprado + v_ajustes - v_consumido <> v_agendado + v_a_agendar then
+        v_bloq := array_append(v_bloq, 'saldo_divergente:' || v_nome);
+      end if;
+      v_saldo_total := v_saldo_total + greatest(v_comprado + v_ajustes - v_consumido, 0);
+    end loop;
+    if v_saldo_total = 0 then
+      v_bloq := array_append(v_bloq, 'sem_saldo');
+    end if;
+  end if;
+
+  if it.pacote_id is null and exists (
+       select 1 from public.clinica_pacotes_cliente p
+        where p.organization_id = it.organization_id and p.origem = 'migracao'
+          and p.origem_sistema = v_sistema and p.origem_ref = it.origem_ref and p.status <> 'cancelado') then
+    v_bloq := array_append(v_bloq, 'ja_migrado');
+  end if;
+
+  if it.contrato is null or jsonb_typeof(it.contrato) <> 'object' then
+    v_avisos := array_append(v_avisos, 'sem_contrato');
+  else
+    if nullif(it.contrato #>> '{assinatura,assinado_em}', '') is null then
+      v_avisos := array_append(v_avisos, 'contrato_nao_assinado');
+    end if;
+    if coalesce((it.contrato ->> 'outros_contratos')::integer, 0) > 0 then
+      v_avisos := array_append(v_avisos, 'contratos_duplicados');
+    end if;
+  end if;
+
+  update public.clinica_migracao_itens
+     set contact_id = v_contato, contato_por = v_contato_por, bloqueios = v_bloq, avisos = v_avisos, updated_at = now()
+   where id = p_item;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_migracao_conferir_item(uuid) from public, anon, authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Preparar: recebe o arquivo (formato deskcomm.migracao.v1) e cria o lote.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_migracao_preparar(p_org uuid, p_dados jsonb)
+returns uuid
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  v_lote uuid;
+  v_item jsonb;
+  v_pos integer := 0;
+  v_id uuid;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  if p_dados ->> 'formato' is distinct from 'deskcomm.migracao.v1'
+     or p_dados ->> 'sistema' not in ('zandu', 'uno')
+     or jsonb_typeof(p_dados -> 'itens') <> 'array'
+     or jsonb_array_length(p_dados -> 'itens') = 0
+     or jsonb_array_length(p_dados -> 'itens') > 5000
+     or nullif(p_dados ->> 'capturado_em', '') is null then
+    raise exception 'clinica_migracao_arquivo_invalido' using errcode = '22023';
+  end if;
+
+  insert into public.clinica_migracao_lotes (organization_id, sistema, arquivo_nome, capturado_em, totais_origem, validade_meses, criado_por)
+  values (p_org, p_dados ->> 'sistema', left(coalesce(nullif(btrim(p_dados ->> 'arquivo_nome'), ''), 'arquivo'), 200),
+          (p_dados ->> 'capturado_em')::timestamptz, coalesce(p_dados -> 'totais_origem', '{}'::jsonb),
+          coalesce((p_dados ->> 'validade_meses')::integer, 12), auth.uid())
+  returning id into v_lote;
+
+  for v_item in select * from jsonb_array_elements(p_dados -> 'itens') loop
+    v_pos := v_pos + 1;
+    if nullif(btrim(v_item ->> 'origem_ref'), '') is null
+       or jsonb_typeof(v_item -> 'cliente') <> 'object'
+       or jsonb_typeof(v_item -> 'pacote') <> 'object' then
+      raise exception 'clinica_migracao_arquivo_invalido' using errcode = '22023';
+    end if;
+    insert into public.clinica_migracao_itens (organization_id, lote_id, posicao, origem_ref, cliente, pacote, contrato)
+    values (p_org, v_lote, v_pos, btrim(v_item ->> 'origem_ref'), v_item -> 'cliente', v_item -> 'pacote',
+            case when jsonb_typeof(v_item -> 'contrato') = 'object' then v_item -> 'contrato' end)
+    returning id into v_id;
+    perform public.fn_clinica_migracao_conferir_item(v_id);
+  end loop;
+  return v_lote;
+end;
+$$;
+
+revoke execute on function public.fn_clinica_migracao_preparar(uuid, jsonb) from public, anon;
+grant execute on function public.fn_clinica_migracao_preparar(uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Escolher o contato à mão (duplicado, celular diferente…) e reconferir.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_migracao_definir_contato(p_org uuid, p_item uuid, p_contato uuid)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  if not exists (
+       select 1 from public.clinica_migracao_itens i
+         join public.clinica_migracao_lotes l on l.id = i.lote_id
+        where i.id = p_item and i.organization_id = p_org and l.status = 'conferencia' and i.pacote_id is null) then
+    raise exception 'clinica_migracao_item_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if not exists (
+       select 1 from public.contacts c where c.id = p_contato and c.organization_id = p_org and c.is_merged_into is null) then
+    raise exception 'clinica_migracao_contato_invalido' using errcode = '23514';
+  end if;
+  update public.clinica_migracao_itens set contact_id = p_contato, contato_por = 'manual', updated_at = now() where id = p_item;
+  perform public.fn_clinica_migracao_conferir_item(p_item);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_migracao_definir_contato(uuid, uuid, uuid) from public, anon;
+grant execute on function public.fn_clinica_migracao_definir_contato(uuid, uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Gravar: tudo numa transação. Reconfere cada item; grava só os sem bloqueio.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_migracao_gravar(p_org uuid, p_lote uuid)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  l public.clinica_migracao_lotes%rowtype;
+  it public.clinica_migracao_itens%rowtype;
+  v_srv jsonb;
+  v_pacote uuid;
+  v_saldo uuid;
+  v_tipo uuid;
+  v_pos integer;
+  v_comprado integer;
+  v_ajustes integer;
+  v_consumido integer;
+  v_compra timestamptz;
+  v_expira timestamptz;
+  v_gravados integer := 0;
+  v_pulados integer := 0;
+  v_sessoes integer := 0;
+  v_rotulo text;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  select * into l from public.clinica_migracao_lotes where id = p_lote and organization_id = p_org for update;
+  if not found then
+    raise exception 'clinica_migracao_lote_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if l.status <> 'conferencia' then
+    raise exception 'clinica_migracao_lote_estado_invalido' using errcode = '55000';
+  end if;
+  v_rotulo := case l.sistema when 'zandu' then 'Zandu' else 'Uno' end;
+  v_expira := now() + make_interval(months => l.validade_meses);
+
+  for it in select * from public.clinica_migracao_itens where lote_id = p_lote and pacote_id is null order by posicao loop
+    perform public.fn_clinica_migracao_conferir_item(it.id);
+    select * into it from public.clinica_migracao_itens where id = it.id;
+    if cardinality(it.bloqueios) > 0 then
+      v_pulados := v_pulados + 1;
+      continue;
+    end if;
+
+    v_compra := least(coalesce(nullif(it.pacote ->> 'compra_em', '')::timestamptz, now()), now());
+    insert into public.clinica_pacotes_cliente (
+      organization_id, contact_id, origem, origem_sistema, origem_ref, migracao_lote_id,
+      nome, status, ativado_em, expira_em, congelavel, snapshot)
+    values (
+      p_org, it.contact_id, 'migracao', l.sistema, it.origem_ref, p_lote,
+      left(coalesce(nullif(btrim(it.pacote ->> 'nome'), ''), 'Pacote migrado do ' || v_rotulo), 200),
+      'ativo', v_compra, greatest(v_expira, v_compra + interval '1 day'), false,
+      jsonb_build_object(
+        'origem', 'migracao', 'sistema', l.sistema, 'origem_ref', it.origem_ref, 'lote_id', p_lote,
+        'capturado_em', l.capturado_em, 'validade_meses', l.validade_meses,
+        'cliente', it.cliente, 'pacote', it.pacote, 'contrato', it.contrato, 'avisos', to_jsonb(it.avisos)))
+    returning id into v_pacote;
+
+    v_pos := 0;
+    for v_srv in select * from jsonb_array_elements(it.pacote -> 'servicos') loop
+      v_comprado := (v_srv ->> 'comprado')::integer;
+      v_ajustes := coalesce((v_srv ->> 'ajustes')::integer, 0);
+      v_consumido := coalesce((v_srv ->> 'consumido')::integer, 0);
+      select t.id into v_tipo from public.calendar_event_types t
+       where t.organization_id = p_org and lower(btrim(t.name)) = lower(btrim(v_srv ->> 'servico'))
+       order by t.created_at limit 1;
+      insert into public.clinica_pacote_saldos (organization_id, pacote_id, event_type_id, servico_nome, quantidade_contratada, valor_unitario_cents, posicao)
+      values (p_org, v_pacote, v_tipo, btrim(v_srv ->> 'servico'), v_comprado,
+              greatest(coalesce((v_srv ->> 'valor_unitario_cents')::bigint, 0), 0), v_pos)
+      returning id into v_saldo;
+      v_pos := v_pos + 1;
+
+      insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, criado_por)
+      values (p_org, v_pacote, v_saldo, 'compra', v_comprado,
+              'Comprado no ' || v_rotulo || ' em ' || to_char(v_compra at time zone 'America/Sao_Paulo', 'DD/MM/YYYY') || ' (migração)', auth.uid());
+      if v_ajustes <> 0 then
+        insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, criado_por)
+        values (p_org, v_pacote, v_saldo, 'ajuste', v_ajustes, 'Ajuste feito no ' || v_rotulo || ' antes da migração', auth.uid());
+      end if;
+      if v_consumido > 0 then
+        insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, criado_por)
+        values (p_org, v_pacote, v_saldo, 'consumo', -v_consumido, 'Consumido no ' || v_rotulo || ' antes da migração', auth.uid());
+      end if;
+      v_sessoes := v_sessoes + v_comprado + v_ajustes - v_consumido;
+    end loop;
+
+    insert into public.clinica_pacote_eventos (organization_id, pacote_id, tipo, motivo, payload, ator_user_id)
+    values (p_org, v_pacote, 'ativado', 'Migrado do ' || v_rotulo,
+            jsonb_build_object('origem', 'migracao', 'sistema', l.sistema, 'origem_ref', it.origem_ref, 'lote_id', p_lote,
+                               'avisos', to_jsonb(it.avisos)), auth.uid());
+    update public.clinica_migracao_itens set pacote_id = v_pacote, updated_at = now() where id = it.id;
+    v_gravados := v_gravados + 1;
+  end loop;
+
+  update public.clinica_migracao_lotes set status = 'gravado', gravado_em = now(), gravado_por = auth.uid() where id = p_lote;
+  return jsonb_build_object('gravados', v_gravados, 'pulados', v_pulados, 'sessoes', v_sessoes);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_migracao_gravar(uuid, uuid) from public, anon;
+grant execute on function public.fn_clinica_migracao_gravar(uuid, uuid) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- Desfazer: cancela os pacotes do lote — só se nenhum foi usado depois.
+-- ---------------------------------------------------------------------------
+create or replace function public.fn_clinica_migracao_desfazer(p_org uuid, p_lote uuid, p_motivo text)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'public'
+as $$
+declare
+  l public.clinica_migracao_lotes%rowtype;
+  v_pacote uuid;
+  r record;
+  v_cancelados integer := 0;
+begin
+  perform public.fn_clinica_exigir_acesso(p_org, 'manager');
+  perform public.fn_clinica_pacote_exigir_motivo(p_motivo);
+  select * into l from public.clinica_migracao_lotes where id = p_lote and organization_id = p_org for update;
+  if not found then
+    raise exception 'clinica_migracao_lote_nao_encontrado' using errcode = 'P0002';
+  end if;
+  if l.status <> 'gravado' then
+    raise exception 'clinica_migracao_lote_estado_invalido' using errcode = '55000';
+  end if;
+
+  -- Usado depois da gravação = qualquer movimento além dos da migração, ou
+  -- pacote já mexido (congelado, cancelado à parte).
+  if exists (
+       select 1 from public.clinica_pacote_movimentos m
+         join public.clinica_pacotes_cliente p on p.id = m.pacote_id
+        where p.migracao_lote_id = p_lote
+          and (m.sessao_id is not null or m.created_at > l.gravado_em))
+     or exists (
+       select 1 from public.clinica_pacote_eventos e
+         join public.clinica_pacotes_cliente p on p.id = e.pacote_id
+        where p.migracao_lote_id = p_lote and e.tipo <> 'ativado')
+     or exists (
+       select 1 from public.clinica_pacotes_cliente p
+        where p.migracao_lote_id = p_lote and p.status <> 'ativo') then
+    raise exception 'clinica_migracao_pacote_em_uso' using errcode = '55000';
+  end if;
+
+  for v_pacote in
+    select id from public.clinica_pacotes_cliente where migracao_lote_id = p_lote and status <> 'cancelado' for update
+  loop
+    for r in select saldo_id, saldo from public.clinica_pacote_saldos_atuais where pacote_id = v_pacote and saldo > 0 loop
+      insert into public.clinica_pacote_movimentos (organization_id, pacote_id, saldo_id, tipo, quantidade, motivo, criado_por)
+      values (p_org, v_pacote, r.saldo_id, 'cancelamento', -r.saldo, 'Migração desfeita: ' || btrim(p_motivo), auth.uid());
+    end loop;
+    update public.clinica_pacotes_cliente
+       set status = 'cancelado', congelado_desde = null, cancelado_em = now(),
+           cancelado_motivo = 'Migração desfeita: ' || btrim(p_motivo), updated_at = now()
+     where id = v_pacote;
+    insert into public.clinica_pacote_eventos (organization_id, pacote_id, tipo, motivo, payload, ator_user_id)
+    values (p_org, v_pacote, 'cancelado', 'Migração desfeita: ' || btrim(p_motivo),
+            jsonb_build_object('origem', 'migracao', 'lote_id', p_lote), auth.uid());
+    v_cancelados := v_cancelados + 1;
+  end loop;
+
+  update public.clinica_migracao_lotes
+     set status = 'desfeito', desfeito_em = now(), desfeito_por = auth.uid(), desfeito_motivo = btrim(p_motivo)
+   where id = p_lote;
+  return jsonb_build_object('cancelados', v_cancelados);
+end;
+$$;
+
+revoke execute on function public.fn_clinica_migracao_desfazer(uuid, uuid, text) from public, anon;
+grant execute on function public.fn_clinica_migracao_desfazer(uuid, uuid, text) to authenticated;
 
 -- ---- VARREDURA anon: função nova nasce exposta em quem ATUALIZA (migration 0116) ----
 --

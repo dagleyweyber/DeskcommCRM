@@ -3,7 +3,33 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import { apiClient } from "@/lib/api/client";
-import type { CriarLancamentoInput, Categoria, ContaBancaria, Lancamento } from "@/lib/financeiro";
+import type {
+  Categoria,
+  ConsolidadoRedeBruto,
+  ContaBancaria,
+  CriarLancamentoInput,
+  CriarRecorrenciaInput,
+  FluxoCaixa,
+  Lancamento,
+  LinhaImportacao,
+  Recorrencia,
+  RedeVisivel,
+  Regime,
+  ResumoAnual,
+  SalvarCategoriaInput,
+  SalvarContaInput,
+  SalvarOrcamentoInput,
+  TransferirInput,
+  UnidadeDaRede,
+} from "@/lib/financeiro";
+
+const BASE = "/api/v1/financeiro";
+
+/** Toda escrita mexe em totais de outras telas: invalida o módulo inteiro. */
+function useInvalidarFinanceiro() {
+  const qc = useQueryClient();
+  return () => qc.invalidateQueries({ queryKey: ["financeiro"] });
+}
 
 export function useLancamentos(filtros?: { status?: string; mes?: string }) {
   const params = new URLSearchParams();
@@ -13,65 +39,198 @@ export function useLancamentos(filtros?: { status?: string; mes?: string }) {
 
   return useQuery({
     queryKey: ["financeiro", "lancamentos", qs] as const,
-    queryFn: () =>
-      apiClient.get<{ data: Lancamento[] }>(
-        `/api/v1/financeiro/lancamentos${qs ? `?${qs}` : ""}`,
-      ),
+    queryFn: () => apiClient.get<{ data: Lancamento[] }>(`${BASE}/lancamentos${qs ? `?${qs}` : ""}`),
     staleTime: 15_000,
   });
 }
 
-export function useCategorias() {
+export function useCategorias(todas = false) {
   return useQuery({
-    queryKey: ["financeiro", "categorias"] as const,
-    queryFn: () => apiClient.get<{ data: Categoria[] }>("/api/v1/financeiro/categorias"),
+    queryKey: ["financeiro", "categorias", todas] as const,
+    queryFn: () => apiClient.get<{ data: Categoria[] }>(`${BASE}/categorias${todas ? "?todas=1" : ""}`),
     staleTime: 60_000,
   });
 }
 
-export function useContas() {
+export function useContas(todas = false) {
   return useQuery({
-    queryKey: ["financeiro", "contas"] as const,
-    queryFn: () => apiClient.get<{ data: ContaBancaria[] }>("/api/v1/financeiro/contas"),
+    queryKey: ["financeiro", "contas", todas] as const,
+    queryFn: () => apiClient.get<{ data: ContaBancaria[] }>(`${BASE}/contas${todas ? "?todas=1" : ""}`),
     staleTime: 60_000,
+  });
+}
+
+export function useRecorrencias() {
+  return useQuery({
+    queryKey: ["financeiro", "recorrencias"] as const,
+    queryFn: () => apiClient.get<{ data: Recorrencia[] }>(`${BASE}/recorrencias`),
+    staleTime: 60_000,
+  });
+}
+
+export function useResumoAnual(ano: number, regime: Regime) {
+  return useQuery({
+    queryKey: ["financeiro", "resumo", ano, regime] as const,
+    queryFn: () => apiClient.get<{ data: ResumoAnual }>(`${BASE}/relatorios/resumo?ano=${ano}&regime=${regime}`),
+    staleTime: 30_000,
+  });
+}
+
+export function useFluxoCaixa(inicio: string, fim: string) {
+  return useQuery({
+    queryKey: ["financeiro", "fluxo", inicio, fim] as const,
+    queryFn: () => apiClient.get<{ data: FluxoCaixa }>(`${BASE}/relatorios/fluxo?inicio=${inicio}&fim=${fim}`),
+    staleTime: 30_000,
+    enabled: Boolean(inicio && fim && fim >= inicio),
+  });
+}
+
+function useEscrita<TInput, TOutput>(
+  enviar: (input: TInput) => Promise<TOutput>,
+  sucesso: string | null,
+  falha: string,
+) {
+  const invalidar = useInvalidarFinanceiro();
+  return useMutation({
+    mutationFn: enviar,
+    onSuccess: () => {
+      void invalidar();
+      if (sucesso) toast.success(sucesso);
+    },
+    onError: (err: Error) => toast.error(falha, { description: err.message }),
   });
 }
 
 export function useCriarLancamento() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (input: CriarLancamentoInput) =>
-      apiClient.post<{ data: { id: string } }>("/api/v1/financeiro/lancamentos", input),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["financeiro", "lancamentos"] });
-      toast.success("Lançamento criado");
-    },
-    onError: (err: Error) => toast.error("Erro ao criar lançamento", { description: err.message }),
-  });
+  return useEscrita(
+    (input: CriarLancamentoInput) => apiClient.post<{ data: { id: string } }>(`${BASE}/lancamentos`, input),
+    "Lançamento criado",
+    "Erro ao criar lançamento",
+  );
 }
 
 export function usePagarLancamento() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, data_pagamento }: { id: string; data_pagamento?: string }) =>
-      apiClient.post(`/api/v1/financeiro/lancamentos/${id}/pagar`, { data_pagamento }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["financeiro", "lancamentos"] });
-      toast.success("Lançamento marcado como pago");
-    },
-    onError: (err: Error) => toast.error("Erro ao pagar", { description: err.message }),
-  });
+  return useEscrita(
+    ({ id, data_pagamento }: { id: string; data_pagamento?: string }) =>
+      apiClient.post(`${BASE}/lancamentos/${id}/pagar`, { data_pagamento }),
+    "Lançamento marcado como pago",
+    "Erro ao pagar",
+  );
 }
 
 export function useEstornarLancamento() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, motivo }: { id: string; motivo: string }) =>
-      apiClient.post(`/api/v1/financeiro/lancamentos/${id}/estornar`, { motivo }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["financeiro", "lancamentos"] });
-      toast.success("Estorno registrado");
-    },
-    onError: (err: Error) => toast.error("Erro ao estornar", { description: err.message }),
+  return useEscrita(
+    ({ id, motivo }: { id: string; motivo: string }) =>
+      apiClient.post(`${BASE}/lancamentos/${id}/estornar`, { motivo }),
+    "Estorno registrado",
+    "Erro ao estornar",
+  );
+}
+
+/** Outras empresas da rede da org ativa (vazio = a org não está em rede). */
+export function useUnidadesDaRede() {
+  return useQuery({
+    queryKey: ["financeiro", "unidades-da-rede"] as const,
+    queryFn: () => apiClient.get<{ data: UnidadeDaRede[] }>(`${BASE}/unidades-da-rede`),
+    staleTime: 5 * 60_000,
   });
+}
+
+export function useRedesVisiveis() {
+  return useQuery({
+    queryKey: ["financeiro", "redes-visiveis"] as const,
+    queryFn: () => apiClient.get<{ data: RedeVisivel[] }>(`${BASE}/rede`),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useConsolidadoRede(redeId: string | null, ano: number, regime: Regime) {
+  return useQuery({
+    queryKey: ["financeiro", "consolidado", redeId, ano, regime] as const,
+    queryFn: () =>
+      apiClient.get<{ data: ConsolidadoRedeBruto }>(`${BASE}/rede/${redeId}?ano=${ano}&regime=${regime}`),
+    enabled: Boolean(redeId),
+    staleTime: 60_000,
+  });
+}
+
+export function useMarcarIntercompany() {
+  return useEscrita(
+    ({ id, contraparte_org_id }: { id: string; contraparte_org_id: string | null }) =>
+      apiClient.post(`${BASE}/lancamentos/${id}/intercompany`, { contraparte_org_id }),
+    "Lançamento atualizado",
+    "Erro ao marcar como da rede",
+  );
+}
+
+export function useTransferir() {
+  return useEscrita(
+    (input: TransferirInput) =>
+      apiClient.post<{ data: { saida_id: string; entrada_id: string; duplicado: boolean } }>(
+        `${BASE}/transferencias`,
+        input,
+      ),
+    "Transferência registrada",
+    "Erro ao transferir",
+  );
+}
+
+export function useDesfazerTransferencia() {
+  return useEscrita(
+    ({ id, motivo }: { id: string; motivo: string }) =>
+      apiClient.post<{ data: { desfeitas: number } }>(`${BASE}/lancamentos/${id}/desfazer-transferencia`, { motivo }),
+    "Transferência desfeita",
+    "Erro ao desfazer",
+  );
+}
+
+export function useSalvarConta() {
+  return useEscrita(
+    (input: SalvarContaInput) => apiClient.post(`${BASE}/contas`, input),
+    "Conta salva",
+    "Erro ao salvar conta",
+  );
+}
+
+export function useSalvarCategoria() {
+  return useEscrita(
+    (input: SalvarCategoriaInput) => apiClient.post(`${BASE}/categorias`, input),
+    "Categoria salva",
+    "Erro ao salvar categoria",
+  );
+}
+
+export function useCriarRecorrencia() {
+  return useEscrita(
+    (input: CriarRecorrenciaInput) => apiClient.post(`${BASE}/recorrencias`, input),
+    "Recorrência criada — os lançamentos deste mês e do próximo já foram gerados",
+    "Erro ao criar recorrência",
+  );
+}
+
+export function useDesativarRecorrencia() {
+  return useEscrita(
+    (id: string) => apiClient.post(`${BASE}/recorrencias/${id}/desativar`, {}),
+    "Recorrência desativada",
+    "Erro ao desativar recorrência",
+  );
+}
+
+export function useSalvarOrcamento() {
+  return useEscrita(
+    (input: SalvarOrcamentoInput) => apiClient.post(`${BASE}/orcamento`, input),
+    null,
+    "Erro ao salvar orçamento",
+  );
+}
+
+export function useImportar() {
+  return useEscrita(
+    (linhas: LinhaImportacao[]) =>
+      apiClient.post<{
+        data: { importados: number; duplicados: number; erros: Array<{ linha: number; motivo: string }> };
+      }>(`${BASE}/importar`, { linhas }, { timeoutMs: 120_000 }),
+    null,
+    "Erro ao importar",
+  );
 }
