@@ -123,7 +123,8 @@ async function handle(req: NextRequest): Promise<Response> {
           .from("channel_sessions")
           .update({
             meta_quality_rating: saude.qualidade.nota,
-            meta_messaging_limit: saude.qualidade.limite,
+            // Sem resposta sobre o limite, o último valor conhecido continua valendo.
+            ...(saude.qualidade.limite ? { meta_messaging_limit: saude.qualidade.limite } : {}),
             meta_quality_updated_at: new Date().toISOString(),
           })
           .eq("id", s.id)

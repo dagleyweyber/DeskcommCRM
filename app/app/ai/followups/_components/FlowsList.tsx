@@ -19,6 +19,8 @@ function formatUpdatedAt(iso: string): string {
     day: "2-digit",
     month: "2-digit",
     year: "numeric",
+    // Sem fuso fixo, servidor (UTC) e navegador escreviam dias diferentes e a tela dava erro.
+    timeZone: "America/Sao_Paulo",
   });
 }
 

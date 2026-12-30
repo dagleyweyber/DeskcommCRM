@@ -5,17 +5,22 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { X, Plus } from "@/lib/ui/icons";
 import { useUpdateContact } from "@/hooks/contacts/useUpdateContact";
+import { useConversationTagVocabulary } from "@/hooks/inbox/useConversationTags";
 
 interface Props {
   contactId: string;
+  orgId: string;
   tags: string[];
 }
 
 /** Edita as tags do CONTATO (distinto de ConversationTagsEditor, que edita as
- * tags da conversa) — aberto pelo botão "Tag" do painel do Inbox. */
-export function ContactTagsEditor({ contactId, tags }: Props) {
+ * tags da conversa) — aberto pelo botão "Tag" do painel do Inbox. Sugere as
+ * tags criadas em Configurações → Tags (mesmo vocabulário da conversa). */
+export function ContactTagsEditor({ contactId, orgId, tags }: Props) {
   const [draft, setDraft] = useState("");
   const mutation = useUpdateContact(contactId);
+  const { data: vocabulary } = useConversationTagVocabulary(orgId);
+  const suggestions = (vocabulary ?? []).filter((t) => !tags.includes(t)).slice(0, 8);
 
   function apply(next: string[]) {
     mutation.mutate({ tags: next });
@@ -82,6 +87,22 @@ export function ContactTagsEditor({ contactId, tags }: Props) {
           <Plus size={12} weight="regular" aria-hidden />
         </Button>
       </div>
+
+      {suggestions.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {suggestions.map((t) => (
+            <button
+              key={t}
+              type="button"
+              onClick={() => add(t)}
+              disabled={mutation.isPending || tags.length >= 20}
+              className="rounded-full border border-dashed border-border px-2 py-0.5 text-[10px] text-muted-foreground hover:border-solid hover:text-foreground disabled:opacity-50"
+            >
+              + {t}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -132,6 +132,8 @@ export {
   Megaphone,
   // agenda externa (Belle)
   CalendarCheck,
+  // e-mail marketing (Brevo)
+  EnvelopeSimple,
   // botões de mensagem de modelo no inbox
   ArrowSquareOut,
   ArrowBendUpLeft,
@@ -142,4 +144,6 @@ export {
   Bank,
   Target,
   TrendUp,
+  // caixa do dia da clínica
+  CashRegister,
 } from "@phosphor-icons/react/dist/ssr";

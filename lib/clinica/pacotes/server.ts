@@ -38,7 +38,7 @@ export const MENSAGENS_PACOTE: Record<string, string> = {
 };
 
 const COLUNAS =
-  "id, contact_id, venda_id, contrato_id, nome, status, ativado_em, expira_em, congelavel, max_congelamento_dias, congelado_desde, dias_congelados, contacts(name, display_name, phone_number)";
+  "id, contact_id, venda_id, contrato_id, origem, origem_sistema, originais_migracao:snapshot->contrato->arquivos, nome, status, ativado_em, expira_em, congelavel, max_congelamento_dias, congelado_desde, dias_congelados, contacts(name, display_name, phone_number)";
 
 type LinhaPacote = Omit<PacoteDoCliente, "contato_nome" | "situacao" | "saldos" | "saldo_total" | "contratado_total"> & {
   contacts: { name: string | null; display_name: string | null; phone_number: string | null } | null;

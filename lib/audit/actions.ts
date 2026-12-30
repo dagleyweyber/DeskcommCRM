@@ -82,6 +82,9 @@ export type AuditAction =
   | "contact.blocked"
   | "ai.handoff_triggered"
   | "ai.reactivated_by_agent"
+  // Botão "Responder com IA" do inbox: a pessoa pediu ao agente que respondesse
+  // agora a última mensagem do cliente (lib/escalacao/responder-com-ia.ts).
+  | "ai.reply_requested_by_user"
   | "conversation.usable_for_rag_toggled"
   | "rag.conversations_batch_run"
   | "lgpd.redact_received"
@@ -280,6 +283,14 @@ export type AuditAction =
   | "campaign.resumed"
   | "campaign.paused"
   | "campaign.cancelled"
+  // Resgate (0267). O despachante é service role e não passa por rota autenticada.
+  | "resgate.config_updated"
+  | "resgate.messages_updated"
+  | "resgate.templates_created"
+  | "resgate.case_activated"
+  | "resgate.case_deactivated"
+  | "resgate.paused"
+  | "resgate.resumed"
   // Automações recorrentes por gatilho de dado (1ª: lembrete de
   // agendamento) — `created` nasce `draft`; `activated`/`paused` são as
   // únicas transições depois disso, o despachante (cron) é service role e
@@ -337,6 +348,31 @@ export type AuditAction =
   // Venda da clínica (migration 0229). Aprovar desconto e cancelar são ações
   // sensíveis (spec §10): metadata leva o motivo. CPF nunca entra em metadata.
   | "clinica_venda.created"
+  // Meta de vendas do mês da unidade (painel de vendas, migration 0259).
+  | "clinica_meta.defined"
+  // Caixa diário (migration 0260). Reabrir é sensível: metadata leva o motivo.
+  | "clinica_caixa.opened"
+  | "clinica_caixa.movement_added"
+  | "clinica_caixa.movement_removed"
+  | "clinica_caixa.closed"
+  | "clinica_caixa.reopened"
+  // Conferência financeira (migration 0261). A trilha detalhada (de/para, texto)
+  // fica em clinica_conferencia_eventos; aqui vai o registro da ação.
+  | "clinica_conferencia.checked"
+  | "clinica_conferencia.divergence_raised"
+  | "clinica_conferencia.divergence_answered"
+  | "clinica_conferencia.unchecked"
+  | "clinica_financeiro.member_set"
+  // E-mail marketing / Brevo (migration 0262).
+  | "email_marketing.connected"
+  | "email_marketing.configured"
+  | "email_marketing.disconnected"
+  | "email_marketing.sync_requested"
+  // Tela de Tags (migration 0264): troca em massa, sem evento de tag nova.
+  | "tags.created"
+  | "tags.renamed"
+  | "tags.merged"
+  | "tags.deleted"
   | "clinica_venda.discount_approved"
   | "clinica_venda.cancelled"
   // Contrato da clínica (migration 0230). `downloaded` existe porque o PDF tem
@@ -355,6 +391,13 @@ export type AuditAction =
   | "clinica_pacote.unfrozen"
   | "clinica_pacote.extended"
   | "clinica_pacote.balance_adjusted"
+  // Migração de pacotes de outro sistema (migration 0266): o lote guarda o
+  // arquivo e o estado; o audit guarda quem importou, gravou ou desfez.
+  | "clinica_migracao.prepared"
+  | "clinica_migracao.contact_set"
+  | "clinica_migracao.recorded"
+  | "clinica_migracao.undone"
+  | "clinica_pacote.migrated_contract_downloaded"
   // Sessões (migration 0233). A confirmação pelo WhatsApp é do cliente (sem
   // usuário): fica na própria sessão (evidência) e no livro-razão.
   | "clinica_sessao.registered"

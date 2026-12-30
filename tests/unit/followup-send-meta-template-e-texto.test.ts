@@ -47,8 +47,9 @@ function job(payload: Record<string, unknown>): JobRow {
 
 const COMPONENTS = [{ type: "BODY", text: "Oi {{1}}, voltamos a falar?" }];
 
-function fakePool(opts: { modelo?: { status: string } | null } = {}) {
+function fakePool(opts: { modelo?: { status: string } | null; segue?: boolean } = {}) {
   const query = vi.fn(async (sql: string) => {
+    if (/from followup_enrollments e/.test(sql)) return { rows: [{ segue: opts.segue ?? true }] };
     if (/from conversations\b/.test(sql) && /channel_archived_at|channel_session_id/.test(sql) && !/join contacts/.test(sql)) {
       return { rows: [{ id: "conversa-1", channel_session_id: "canal-1", channel_archived_at: null }] };
     }
@@ -93,6 +94,21 @@ describe("followup_turn — send_text", () => {
     const completeFollowupTurn = vi.fn(async () => undefined);
     const run = criarHandler({ completeFollowupTurn } as never);
     await expect(run(job({ purpose: "send_text", text: "Oi" }), pool, ctx)).rejects.toThrow(/envio não concluiu/i);
+    expect(completeFollowupTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("followup_turn — fluxo encerrado enquanto o job esperava na fila", () => {
+  it("⭐ quem respondeu ou saiu do fluxo NÃO recebe a mensagem que já estava na fila", async () => {
+    sendTurnMessage.mockReset().mockResolvedValue(enviado);
+    const { pool } = fakePool({ segue: false });
+    const completeFollowupTurn = vi.fn(async () => undefined);
+    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const run = criarHandler({ completeFollowupTurn, log } as never);
+
+    await run(job({ purpose: "send_text", text: "Oi" }), pool, ctx);
+
+    expect(sendTurnMessage).not.toHaveBeenCalled();
     expect(completeFollowupTurn).not.toHaveBeenCalled();
   });
 });

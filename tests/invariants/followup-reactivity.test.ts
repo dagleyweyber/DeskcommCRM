@@ -77,7 +77,7 @@ function reactivityDb(): ReactivityAdminClient {
     },
     async loadLiveEnrollmentsForContact(orgId, contactId): Promise<LiveEnrollmentRef[]> {
       const { rows } = await pool.query(
-        `select e.id, e.status, e.current_node_id, e.steps_taken, e.pointer_id,
+        `select e.id, e.status, e.current_node_id, e.steps_taken, e.started_at, e.pointer_id,
                 p.handoff_policy, p.trigger_config
          from followup_enrollments e
          join followup_flow_pointers p on p.id = e.pointer_id
@@ -675,6 +675,74 @@ describe("applyReactivityEvent — inbound wake (waiting_reply, sem cancel_on_re
     const after = await getEnrollment(enrollmentId);
     expect(after.status).toBe("waiting_reply");
     expect(after.outcome).toBeNull();
+  });
+});
+
+// ---- 2b. resposta durante a ESPERA entre duas mensagens (status active) ----
+
+describe("applyReactivityEvent — resposta no meio da espera", () => {
+  async function esperando(triggerConfig: unknown) {
+    const org = nextOrgId();
+    await seedOrg(org);
+    const contactId = await seedContact(org);
+    const { pointerId, versionId } = await seedFlow(org, SIMPLE_GRAPH, { triggerConfig });
+    const enrollmentId = await seedEnrollment({ org, pointerId, versionId, contactId, currentNodeId: "w1" });
+    return { org, contactId, enrollmentId };
+  }
+  const emMinutos = (m: number) => new Date(Date.now() + m * 60_000).toISOString();
+
+  it("⭐ cancel_on_reply=true: quem responde na espera sai, e a próxima mensagem não é agendada", async () => {
+    const { org, contactId, enrollmentId } = await esperando({ kind: "manual", cancel_on_reply: true });
+    const row = eventRow({
+      organization_id: org,
+      event_type: "message.received",
+      payload: { contact_id: contactId },
+      created_at: emMinutos(1),
+    });
+    expect(await applyReactivityEvent(reactivityDb(), () => new Date(), row)).toEqual({ matched: true, reacted: 1 });
+    const after = await getEnrollment(enrollmentId);
+    expect(after.status).toBe("cancelled");
+    expect(after.outcome).toBe("replied");
+    expect(after.next_eval_at).toBeNull();
+  });
+
+  it("a mensagem ANTERIOR à entrada no fluxo não o cancela", async () => {
+    const { org, contactId, enrollmentId } = await esperando({ kind: "manual", cancel_on_reply: true });
+    const row = eventRow({
+      organization_id: org,
+      event_type: "message.received",
+      payload: { contact_id: contactId },
+      created_at: emMinutos(-10),
+    });
+    await applyReactivityEvent(reactivityDb(), () => new Date(), row);
+    expect((await getEnrollment(enrollmentId)).status).toBe("active");
+  });
+
+  it("sem cancel_on_reply, a espera segue o relógio", async () => {
+    const { org, contactId, enrollmentId } = await esperando({ kind: "manual" });
+    const antes = await getEnrollment(enrollmentId);
+    const row = eventRow({
+      organization_id: org,
+      event_type: "message.received",
+      payload: { contact_id: contactId },
+      created_at: emMinutos(1),
+    });
+    await applyReactivityEvent(reactivityDb(), () => new Date(), row);
+    const depois = await getEnrollment(enrollmentId);
+    expect(depois.status).toBe("active");
+    expect(depois.next_eval_at).toEqual(antes.next_eval_at);
+  });
+
+  it("⭐ escrita atrasada do motor não ressuscita quem já foi cancelado", async () => {
+    const { org, enrollmentId } = await esperando({ kind: "manual", cancel_on_reply: true });
+    await pool.query(`update followup_enrollments set status = 'cancelled', next_eval_at = null where id = $1`, [
+      enrollmentId,
+    ]);
+    await createPgAdminClient(pool).updateEnrollment(enrollmentId, org, {
+      status: "active",
+      next_eval_at: new Date().toISOString(),
+    });
+    expect((await getEnrollment(enrollmentId)).status).toBe("cancelled");
   });
 });
 

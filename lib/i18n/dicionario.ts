@@ -68,6 +68,11 @@ export const DICIONARIO: Traducoes = {
   Lembrar: { es: "Recordar" },
   Fechar: { es: "Cerrar" },
   "Devolver ao automático": { es: "Devolver al automático" },
+  "Responder com IA": { es: "Responder con IA" },
+  "Acionando IA...": { es: "Activando IA..." },
+  "Esta conversa está com outra pessoa. Passar para a IA responder?": {
+    es: "Esta conversación está con otra persona. ¿Pasar a la IA para responder?",
+  },
   Aberta: { es: "Abierta" },
   Fechada: { es: "Cerrada" },
   "Em atendimento": { es: "En atención" },

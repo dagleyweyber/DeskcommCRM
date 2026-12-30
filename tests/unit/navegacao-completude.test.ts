@@ -42,6 +42,7 @@ const NAV_ALLOWLIST: Record<string, string> = {
     "um sistema de agenda dentro de Integrações: a porta é o cartão do Belle em /app/integrations (era item próprio do menu até virar Integrações)",
   "/app/integrations/uno": "um sistema de agenda dentro de Integrações: a porta é o cartão do Uno em /app/integrations",
   "/app/integrations/zandu": "um sistema de agenda dentro de Integrações: a porta é o cartão do Zandu em /app/integrations",
+  "/app/integrations/brevo": "e-mail marketing dentro de Integrações: a porta é o cartão da Brevo em /app/integrations",
   "/app/settings/canal-oficial":
     "redirect para /app/connections?aba=oficial desde o PR #105 — conectar canal passou a ter um lugar só. Conexões é a porta; a aba é navegação interna dela",
   "/app/settings/templates":

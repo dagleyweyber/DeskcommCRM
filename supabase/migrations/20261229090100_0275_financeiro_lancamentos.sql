@@ -1,4 +1,4 @@
--- 0268 — Módulo Financeiro, Fase 1: lançamentos (ledger append-only) + anexos.
+-- 0275 (era 0268; renumerada em 2026-12-30 por colisão com 0268_resgate_categoria — já rodada, conteúdo intocado) — Módulo Financeiro, Fase 1: lançamentos (ledger append-only) + anexos.
 --
 -- Spec: Claude Doc "Spec Técnica F1" §1.3, §1.4.
 --

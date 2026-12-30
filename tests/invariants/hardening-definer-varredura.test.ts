@@ -94,6 +94,55 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
       "sessão, módulo, papel e org (fn_clinica_exigir_acesso). Migration 0255.",
   },
   {
+    fn: "fn_clinica_meta_definir(uuid,date,bigint,bigint)",
+    razao:
+      "PUT /api/v1/clinica/vendas/meta chama com a sessão do usuário. Grava a meta do mês da " +
+      "unidade (upsert); confere sessão, módulo, papel ≥ gerente e org (fn_clinica_exigir_acesso). " +
+      "Migration 0259.",
+  },
+  {
+    fn: "fn_clinica_caixa_abrir(uuid,bigint)",
+    razao:
+      "POST /api/v1/clinica/caixa/abrir chama com a sessão do usuário. Abre o caixa de hoje da unidade (atendente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_caixa_movimentar(uuid,uuid,text,bigint,text,text,text)",
+    razao:
+      "POST /api/v1/clinica/caixa/[id]/movimentos chama com a sessão do usuário. Lança entrada, saída ou sangria no caixa aberto (atendente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_caixa_movimento_excluir(uuid,uuid)",
+    razao:
+      "DELETE /api/v1/clinica/caixa/movimentos/[id] chama com a sessão do usuário. Exclusão lógica de movimento do caixa aberto (atendente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_caixa_fechar(uuid,uuid,bigint,text)",
+    razao:
+      "POST /api/v1/clinica/caixa/[id]/fechar chama com a sessão do usuário. Fecha o caixa com a contagem e congela o resumo (atendente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_caixa_reabrir(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/caixa/[id]/reabrir chama com a sessão do usuário. Reabre o último caixa fechado, com motivo (gerente+). Confere sessão, módulo, papel e org " +
+      "(fn_clinica_exigir_acesso). Migration 0260.",
+  },
+  {
+    fn: "fn_clinica_conferencia_acao(uuid,uuid[],text,text)",
+    razao:
+      "POST /api/v1/clinica/conferencia chama com a sessão do usuário: conferir em lote, apontar divergência, responder, desfazer; grava a trilha de auditoria e o aviso da Central. Confere sessão, módulo e a capacidade (fn_clinica_financeiro_acesso: equipe financeira, " +
+      "gerente ou dono). Migration 0261.",
+  },
+  {
+    fn: "fn_clinica_financeiro_membro_definir(uuid,uuid,boolean)",
+    razao:
+      "PUT /api/v1/clinica/conferencia/equipe chama com a sessão do dono: põe/tira alguém da equipe financeira. Confere sessão, módulo e a capacidade (fn_clinica_financeiro_acesso: equipe financeira, " +
+      "gerente ou dono). Migration 0261.",
+  },
+  {
     fn: "fn_clinica_aprovar_desconto_venda(uuid,uuid,text)",
     razao:
       "POST /api/v1/clinica/vendas/[id]/aprovar com a sessão do usuário. Confere " +
@@ -154,6 +203,30 @@ const AUTHENTICATED_PERMITIDO: readonly Excecao[] = [
     razao:
       "POST /api/v1/clinica/pacotes/saldos/[id]/ajustar com a sessão do usuário. Gerente+, motivo; " +
       "grava movimento 'ajuste' e recusa saldo negativo (R-PAC-09). Migration 0232.",
+  },
+  {
+    fn: "fn_clinica_migracao_preparar(uuid,jsonb)",
+    razao:
+      "POST /api/v1/clinica/migracao/lotes com a sessão do usuário. Gerente+ com o módulo; cria o lote em " +
+      "conferência (área de preparação), não cria pacote. Migration 0266.",
+  },
+  {
+    fn: "fn_clinica_migracao_definir_contato(uuid,uuid,uuid)",
+    razao:
+      "POST /api/v1/clinica/migracao/itens/[id]/contato com a sessão do usuário. Gerente+; contato da " +
+      "própria org, lote em conferência. Migration 0266.",
+  },
+  {
+    fn: "fn_clinica_migracao_gravar(uuid,uuid)",
+    razao:
+      "POST /api/v1/clinica/migracao/lotes/[id]/gravar com a sessão do usuário. Gerente+; reconfere cada " +
+      "item e grava os pacotes de origem 'migracao' numa transação. Migration 0266.",
+  },
+  {
+    fn: "fn_clinica_migracao_desfazer(uuid,uuid,text)",
+    razao:
+      "POST /api/v1/clinica/migracao/lotes/[id]/desfazer com a sessão do usuário. Gerente+, motivo; " +
+      "cancela (não apaga) e recusa pacote já usado. Migration 0266.",
   },
   {
     fn: "fn_estoque_entrada(uuid,jsonb)",

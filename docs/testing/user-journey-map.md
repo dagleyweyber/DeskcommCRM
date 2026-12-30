@@ -556,3 +556,14 @@ O que continua fora: o app contra um Supabase real (o ensaio usou Postgres em co
 uma sessão de WhatsApp pareada de verdade (foi um marcador no volume), e o `install.sh`
 completo da época (exige projeto Supabase). Segue valendo a régua de `vps-fresh-onboarding`:
 o CI prova que os scripts fazem o que dizem, não que a máquina de alguém mudou de estado.
+
+## Resgate — mensagens e envio (migration 0267)
+
+| Caso | O que prova | Cobertura |
+|---|---|---|
+| R1 `[P0]` | Clínica nova: nada é enviado sem as chaves da clínica, os 3 modelos aprovados, o preço informado e o caso ligado | `tests/unit/resgate-tela.test.tsx` + `tests/invariants/resgate-envio.test.ts` |
+| R2 `[P0]` | Pausar segura até a mensagem já agendada; retomar continua do mesmo passo | `tests/invariants/resgate-envio.test.ts` |
+| R3 `[P0]` | Quem respondeu, marcou, comprou, saiu ou foi atendido não recebe a próxima | `tests/invariants/resgate-envio.test.ts` |
+| R5 `[P0]` | A clínica escolhe utilidade ou marketing por mensagem; se a Meta mudar para marketing, nada sai até alguém aceitar | `tests/unit/resgate-tela.test.tsx` + `tests/invariants/resgate-envio.test.ts` |
+| R4 | Fila de 10.000 pessoas para no volume que a Meta libera e ninguém se perde | `tests/invariants/resgate-envio.test.ts` |
+| R5 | Cadastro dos modelos na Meta e envio real, de ponta a ponta | **NÃO COBERTO** — depende de autorização da clínica e de um contato de teste |

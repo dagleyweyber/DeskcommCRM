@@ -15,6 +15,7 @@ import { cifrarCpfBytes, hashCpf } from "@/lib/contacts/cpf";
 import { rotuloDoContato } from "@/lib/contacts/rotulo-do-contato";
 
 import type { StatusVenda, Venda, VendaCriada, VendaInput, VendaResumo } from "./index";
+import { derivarPainel, normalizarPainel, type MetaInput, type PainelVendas } from "./painel";
 
 type Resultado<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message?: string } };
 
@@ -265,3 +266,41 @@ export async function contextoNovaVenda(
 // Consumidor do event_log: exposto por aqui porque fora do módulo só se importa
 // `index` ou `server` (fronteira do ADR-0002, regra do ESLint).
 export { clinicaVendaLeadGanhoHandler } from "./lead-ganho.handler";
+
+// ---------------------------------------------------------------------------
+// Painel + meta do mês (migration 0259)
+// ---------------------------------------------------------------------------
+
+export const MENSAGENS_META: Record<string, string> = {
+  clinica_meta_mes_invalido: "Mês inválido.",
+  clinica_meta_valor_invalido: "Informe uma meta maior que zero.",
+  clinica_meta_ticket_invalido: "A meta de ticket médio precisa ser maior que zero.",
+  clinica_sem_permissao: "Só o gerente pode definir a meta.",
+  clinica_modulo_inativo: "Módulo não contratado.",
+};
+
+/** O painel inteiro numa chamada; a RLS da sessão limita o que entra na conta. */
+export async function lerPainelVendas(
+  sb: SupabaseClient,
+  orgId: string,
+): Promise<Resultado<PainelVendas | null>> {
+  const { data, error } = await sb.rpc("fn_clinica_painel_vendas", { p_org: orgId });
+  if (error) return { ok: false, error };
+  const bruto = normalizarPainel(data);
+  return { ok: true, data: bruto ? derivarPainel(bruto) : null };
+}
+
+export async function definirMeta(
+  sb: SupabaseClient,
+  orgId: string,
+  input: MetaInput,
+): Promise<Resultado<{ mes: string; meta_vendas_cents: number; meta_ticket_cents: number | null }>> {
+  const { data, error } = await sb.rpc("fn_clinica_meta_definir", {
+    p_org: orgId,
+    p_mes: input.mes,
+    p_meta_vendas_cents: input.meta_vendas_cents,
+    p_meta_ticket_cents: input.meta_ticket_cents ?? null,
+  });
+  if (error) return { ok: false, error };
+  return { ok: true, data: data as { mes: string; meta_vendas_cents: number; meta_ticket_cents: number | null } };
+}
