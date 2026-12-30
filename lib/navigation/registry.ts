@@ -65,6 +65,7 @@ export type NavGroupId =
   | "atendimento"
   | "crm"
   | "clinica"
+  | "financeiro"
   | "ia"
   | "canais"
   | "analise"
@@ -124,6 +125,7 @@ export const NAV_GROUPS: NavGroup[] = [
   // Módulos Clínica (ADR-0003): só aparece para org que contratou — grupo sem
   // item visível some do sidebar.
   { id: "clinica", label: "Clínica" },
+  { id: "financeiro", label: "Financeiro" },
   { id: "ia", label: "Agente de IA", hub: { href: "/app/ai", label: "Ver tudo em IA" } },
   { id: "canais", label: "Canais" },
   { id: "analise", label: "Análise" },
@@ -257,7 +259,7 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     label: "Financeiro",
     description: "Lançamentos a pagar e a receber, contas bancárias, plano de contas e fluxo de caixa.",
     icon: CurrencyDollar,
-    group: "clinica",
+    group: "financeiro",
     sidebar: true,
     module: "financeiro",
   },

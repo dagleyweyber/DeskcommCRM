@@ -162,4 +162,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_consolidado_rede(uuid, integer, integer) from public, anon, authenticated;
+revoke execute on function public.fn_fin_consolidado_rede(uuid, integer, integer) from public, anon;
+grant execute on function public.fn_fin_consolidado_rede(uuid, integer, integer) to authenticated;

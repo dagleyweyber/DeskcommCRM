@@ -96,7 +96,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_criar_lancamento(uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.fn_fin_criar_lancamento(uuid, jsonb) from public, anon;
+grant execute on function public.fn_fin_criar_lancamento(uuid, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 2. fn_fin_pagar
@@ -141,7 +142,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_pagar(uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.fn_fin_pagar(uuid, jsonb) from public, anon;
+grant execute on function public.fn_fin_pagar(uuid, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 3. fn_fin_estornar
@@ -219,7 +221,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_estornar(uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.fn_fin_estornar(uuid, jsonb) from public, anon;
+grant execute on function public.fn_fin_estornar(uuid, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 4. fn_fin_transferir
@@ -317,7 +320,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_transferir(uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.fn_fin_transferir(uuid, jsonb) from public, anon;
+grant execute on function public.fn_fin_transferir(uuid, jsonb) to authenticated;
 
 -- Função auxiliar: gera uuid determinístico com sufixo para idempotency de transferência
 create or replace function public.fn_fin_idem_sufixo(p_base uuid, p_sufixo text)
@@ -379,7 +383,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_criar_recorrencia(uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.fn_fin_criar_recorrencia(uuid, jsonb) from public, anon;
+grant execute on function public.fn_fin_criar_recorrencia(uuid, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 6. fn_fin_desativar_recorrencia
@@ -409,4 +414,5 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_desativar_recorrencia(uuid, uuid) from public, anon, authenticated;
+revoke execute on function public.fn_fin_desativar_recorrencia(uuid, uuid) from public, anon;
+grant execute on function public.fn_fin_desativar_recorrencia(uuid, uuid) to authenticated;

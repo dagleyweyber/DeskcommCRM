@@ -151,5 +151,5 @@ begin
 end;
 $$;
 
--- A função não fica exposta ao PostgREST (só chamada internamente ou pelo admin)
-revoke execute on function public.fn_fin_seed_plano_contas(uuid) from public, anon, authenticated;
+revoke execute on function public.fn_fin_seed_plano_contas(uuid) from public, anon;
+grant execute on function public.fn_fin_seed_plano_contas(uuid) to authenticated;

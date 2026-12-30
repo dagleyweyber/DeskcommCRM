@@ -131,7 +131,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_importar_lote(uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.fn_fin_importar_lote(uuid, jsonb) from public, anon;
+grant execute on function public.fn_fin_importar_lote(uuid, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 2. fn_fin_salvar_orcamento
@@ -169,7 +170,8 @@ begin
 end;
 $$;
 
-revoke execute on function public.fn_fin_salvar_orcamento(uuid, jsonb) from public, anon, authenticated;
+revoke execute on function public.fn_fin_salvar_orcamento(uuid, jsonb) from public, anon;
+grant execute on function public.fn_fin_salvar_orcamento(uuid, jsonb) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- 3. fn_fin_gerar_recorrencias_mes
