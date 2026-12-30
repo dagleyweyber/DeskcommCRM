@@ -214,6 +214,7 @@ describe("GET", () => {
     expect(data.modules.map((m: { module: string; status: string }) => [m.module, m.status])).toEqual([
       ["clinica_pacotes", "not_contracted"],
       ["clinica_estoque", "suspended"],
+      ["financeiro", "not_contracted"],
     ]);
   });
 });

@@ -51,6 +51,7 @@ import {
   type TipoLancamento,
 } from "@/lib/financeiro";
 import { formatCentsBRL, parseReaisToCents } from "@/lib/money";
+import { randomId } from "@/lib/random-id";
 
 interface Pode {
   criar: boolean;
@@ -264,7 +265,7 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
     if (!valido || valorCents === null) return;
     criar.mutate(
       {
-        idempotency_key: crypto.randomUUID(),
+        idempotency_key: randomId(),
         tipo,
         descricao: descricao.trim(),
         valor_cents: valorCents,
