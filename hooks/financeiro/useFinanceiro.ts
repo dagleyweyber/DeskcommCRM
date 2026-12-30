@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { apiClient } from "@/lib/api/client";
 import type {
   Categoria,
+  ConsolidadoRedeBruto,
   ContaBancaria,
   CriarLancamentoInput,
   CriarRecorrenciaInput,
@@ -12,12 +13,14 @@ import type {
   Lancamento,
   LinhaImportacao,
   Recorrencia,
+  RedeVisivel,
   Regime,
   ResumoAnual,
   SalvarCategoriaInput,
   SalvarContaInput,
   SalvarOrcamentoInput,
   TransferirInput,
+  UnidadeDaRede,
 } from "@/lib/financeiro";
 
 const BASE = "/api/v1/financeiro";
@@ -121,6 +124,42 @@ export function useEstornarLancamento() {
       apiClient.post(`${BASE}/lancamentos/${id}/estornar`, { motivo }),
     "Estorno registrado",
     "Erro ao estornar",
+  );
+}
+
+/** Outras empresas da rede da org ativa (vazio = a org não está em rede). */
+export function useUnidadesDaRede() {
+  return useQuery({
+    queryKey: ["financeiro", "unidades-da-rede"] as const,
+    queryFn: () => apiClient.get<{ data: UnidadeDaRede[] }>(`${BASE}/unidades-da-rede`),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useRedesVisiveis() {
+  return useQuery({
+    queryKey: ["financeiro", "redes-visiveis"] as const,
+    queryFn: () => apiClient.get<{ data: RedeVisivel[] }>(`${BASE}/rede`),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useConsolidadoRede(redeId: string | null, ano: number, regime: Regime) {
+  return useQuery({
+    queryKey: ["financeiro", "consolidado", redeId, ano, regime] as const,
+    queryFn: () =>
+      apiClient.get<{ data: ConsolidadoRedeBruto }>(`${BASE}/rede/${redeId}?ano=${ano}&regime=${regime}`),
+    enabled: Boolean(redeId),
+    staleTime: 60_000,
+  });
+}
+
+export function useMarcarIntercompany() {
+  return useEscrita(
+    ({ id, contraparte_org_id }: { id: string; contraparte_org_id: string | null }) =>
+      apiClient.post(`${BASE}/lancamentos/${id}/intercompany`, { contraparte_org_id }),
+    "Lançamento atualizado",
+    "Erro ao marcar como da rede",
   );
 }
 

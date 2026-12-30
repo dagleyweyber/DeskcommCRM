@@ -393,4 +393,7 @@ export type AuditAction =
   | "network.renamed"
   | "network.member_added"
   | "network.member_removed"
-  | "network.central_changed";
+  | "network.central_changed"
+  // Financeiro consolidado da rede (migration 0281) — quem vê os números das lojas
+  | "network.finance_access_granted"
+  | "network.finance_access_revoked";

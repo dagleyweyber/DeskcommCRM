@@ -11,6 +11,7 @@ import { createHash } from "node:crypto";
 
 import type {
   Categoria,
+  ConsolidadoRedeBruto,
   ContaBancaria,
   CriarLancamentoInput,
   CriarRecorrenciaInput,
@@ -18,12 +19,14 @@ import type {
   Lancamento,
   LinhaImportacao,
   Recorrencia,
+  RedeVisivel,
   Regime,
   ResumoAnual,
   SalvarCategoriaInput,
   SalvarContaInput,
   SalvarOrcamentoInput,
   TransferirInput,
+  UnidadeDaRede,
 } from "./index";
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message?: string } };
@@ -129,6 +132,35 @@ export function desfazerTransferencia(supabase: SupabaseClient, orgId: string, l
   return rpc<{ desfeitas: number }>(supabase, "fn_fin_desfazer_transferencia", {
     p_org: orgId,
     p_dados: { lancamento_id: lancamentoId, motivo },
+  });
+}
+
+export function marcarIntercompany(
+  supabase: SupabaseClient,
+  orgId: string,
+  lancamentoId: string,
+  contraparteOrgId: string | null,
+) {
+  return rpc<{ id: string; contraparte_org_id: string | null }>(supabase, "fn_fin_marcar_intercompany", {
+    p_org: orgId,
+    p_dados: { lancamento_id: lancamentoId, contraparte_org_id: contraparteOrgId },
+  });
+}
+
+export function unidadesDaRede(supabase: SupabaseClient, orgId: string) {
+  return rpc<UnidadeDaRede[]>(supabase, "fn_fin_unidades_da_rede", { p_org: orgId });
+}
+
+/** Redes cujo consolidado o usuário pode ver (a regra mora no banco). */
+export function redesVisiveis(supabase: SupabaseClient) {
+  return rpc<RedeVisivel[]>(supabase, "fn_fin_redes_visiveis", {});
+}
+
+export function consolidadoRede(supabase: SupabaseClient, redeId: string, ano: number, regime: Regime) {
+  return rpc<ConsolidadoRedeBruto>(supabase, "fn_fin_consolidado_rede", {
+    p_network: redeId,
+    p_ano: ano,
+    p_regime: regime,
   });
 }
 

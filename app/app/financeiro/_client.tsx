@@ -25,8 +25,10 @@ import {
   useDesfazerTransferencia,
   useEstornarLancamento,
   useLancamentos,
+  useMarcarIntercompany,
   usePagarLancamento,
   useTransferir,
+  useUnidadesDaRede,
 } from "@/hooks/financeiro/useFinanceiro";
 import { baixarArquivo, centsParaPlanilha, paraCsv } from "@/lib/financeiro/csv";
 import {
@@ -38,6 +40,7 @@ import {
   type Lancamento,
   type StatusLancamento,
   type TipoLancamento,
+  type UnidadeDaRede,
   pernaDaTransferencia,
   transferenciaDesfazivel,
 } from "@/lib/financeiro";
@@ -54,9 +57,11 @@ type Dialogo =
   | { tipo: "estornar"; lancamento: Lancamento }
   | { tipo: "transferir" }
   | { tipo: "desfazer"; lancamento: Lancamento }
+  | { tipo: "rede"; lancamento: Lancamento }
   | null;
 
 const TODOS = "todos";
+const NENHUMA = "nenhuma";
 
 const COR_STATUS: Record<StatusLancamento, "success" | "warning" | "neutral"> = {
   pago: "success",
@@ -101,6 +106,9 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
     status: filtroStatus === TODOS ? undefined : filtroStatus,
   });
   const [dialogo, setDialogo] = useState<Dialogo>(null);
+  const { data: unidadesData } = useUnidadesDaRede();
+  const unidades = useMemo(() => unidadesData?.data ?? [], [unidadesData]);
+  const nomeUnidade = useMemo(() => new Map(unidades.map((u) => [u.organization_id, u.nome])), [unidades]);
 
   const lancamentos: Lancamento[] = useMemo(() => data?.data ?? [], [data]);
   const totais = useMemo(() => totaisDoMes(lancamentos), [lancamentos]);
@@ -212,6 +220,11 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
                   </TableCell>
                   <TableCell className="max-w-[240px] truncate" title={l.descricao}>
                     {l.descricao}
+                    {l.contraparte_org_id && (
+                      <Badge variant="info" className="ml-1" title="Lançamento entre unidades da rede: sai do consolidado">
+                        rede · {nomeUnidade.get(l.contraparte_org_id) ?? "outra unidade"}
+                      </Badge>
+                    )}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {l.categoria_codigo ? `${l.categoria_codigo} ${l.categoria_nome}` : "—"}
@@ -237,6 +250,14 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
                           Estornar
                         </Button>
                       )}
+                      {pode.gerenciar &&
+                        unidades.length > 0 &&
+                        (l.tipo === "receita" || l.tipo === "despesa") &&
+                        l.status !== "cancelado" && (
+                          <Button size="sm" variant="ghost" onClick={() => setDialogo({ tipo: "rede", lancamento: l })}>
+                            Rede
+                          </Button>
+                        )}
                       {pode.gerenciar && transferenciaDesfazivel(l) && (
                         <Button size="sm" variant="ghost" onClick={() => setDialogo({ tipo: "desfazer", lancamento: l })}>
                           Desfazer
@@ -251,7 +272,10 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
         </div>
       )}
 
-      {dialogo?.tipo === "criar" && <DialogoCriar onClose={() => setDialogo(null)} />}
+      {dialogo?.tipo === "criar" && <DialogoCriar unidades={unidades} onClose={() => setDialogo(null)} />}
+      {dialogo?.tipo === "rede" && (
+        <DialogoRede lancamento={dialogo.lancamento} unidades={unidades} onClose={() => setDialogo(null)} />
+      )}
       {dialogo?.tipo === "pagar" && <DialogoPagar lancamento={dialogo.lancamento} onClose={() => setDialogo(null)} />}
       {dialogo?.tipo === "estornar" && (
         <DialogoEstornar lancamento={dialogo.lancamento} onClose={() => setDialogo(null)} />
@@ -264,7 +288,7 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
   );
 }
 
-function DialogoCriar({ onClose }: { onClose: () => void }) {
+function DialogoCriar({ unidades, onClose }: { unidades: UnidadeDaRede[]; onClose: () => void }) {
   const { data: catData } = useCategorias();
   const { data: contasData } = useContas();
   const criar = useCriarLancamento();
@@ -281,6 +305,7 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
   const [forma, setForma] = useState<FormaPagamento | "">("");
   const [beneficiario, setBeneficiario] = useState("");
   const [status, setStatus] = useState<"pendente" | "pago">("pendente");
+  const [contraparte, setContraparte] = useState(NENHUMA);
 
   const categorias = catData?.data ?? [];
   const contas = contasData?.data ?? [];
@@ -305,6 +330,7 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
         forma_pagamento: forma || null,
         beneficiario: beneficiario.trim() || null,
         status,
+        contraparte_org_id: contraparte === NENHUMA ? null : contraparte,
       },
       { onSuccess: onClose },
     );
@@ -418,6 +444,10 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
             <Label>Beneficiário / Fornecedor</Label>
             <Input value={beneficiario} onChange={(e) => setBeneficiario(e.target.value)} placeholder="Opcional" />
           </div>
+
+          {unidades.length > 0 && (
+            <SeletorContraparte unidades={unidades} value={contraparte} onChange={setContraparte} />
+          )}
         </div>
 
         <DialogFooter>
@@ -687,6 +717,86 @@ function DialogoDesfazer({ lancamento, onClose }: { lancamento: Lancamento; onCl
             onClick={() => desfazer.mutate({ id: lancamento.id, motivo: motivo.trim() }, { onSuccess: onClose })}
           >
             {desfazer.isPending ? "Desfazendo..." : "Desfazer"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SeletorContraparte({
+  unidades,
+  value,
+  onChange,
+}: {
+  unidades: UnidadeDaRede[];
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <div>
+      <Label>Com outra unidade da rede?</Label>
+      <Select value={value} onValueChange={onChange}>
+        <SelectTrigger>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NENHUMA}>Não — cliente ou fornecedor de fora</SelectItem>
+          {unidades.map((u) => (
+            <SelectItem key={u.organization_id} value={u.organization_id}>
+              {u.nome}
+              {u.papel === "franchisor" ? " (central)" : ""}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="mt-1 text-xs text-muted-foreground">
+        Royalties, fundo de marketing, compra da central: marque a outra unidade para o valor sair do consolidado da rede.
+      </p>
+    </div>
+  );
+}
+
+function DialogoRede({
+  lancamento,
+  unidades,
+  onClose,
+}: {
+  lancamento: Lancamento;
+  unidades: UnidadeDaRede[];
+  onClose: () => void;
+}) {
+  const marcar = useMarcarIntercompany();
+  const atual = lancamento.contraparte_org_id ?? NENHUMA;
+  const [contraparte, setContraparte] = useState(atual);
+
+  return (
+    <Dialog open onOpenChange={(aberto) => !aberto && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Lançamento entre unidades da rede</DialogTitle>
+          <DialogDescription>
+            {lancamento.descricao} — {formatCentsBRL(lancamento.valor_cents)}. Muda só a classificação: valor, data e situação
+            continuam iguais.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="py-2">
+          <SeletorContraparte unidades={unidades} value={contraparte} onChange={setContraparte} />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            disabled={marcar.isPending || contraparte === atual}
+            onClick={() =>
+              marcar.mutate(
+                { id: lancamento.id, contraparte_org_id: contraparte === NENHUMA ? null : contraparte },
+                { onSuccess: onClose },
+              )
+            }
+          >
+            {marcar.isPending ? "Salvando..." : "Salvar"}
           </Button>
         </DialogFooter>
       </DialogContent>

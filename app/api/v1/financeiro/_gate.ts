@@ -54,6 +54,10 @@ const MENSAGENS: Record<string, string> = {
   fin_conta_origem_invalida: "A conta de origem não está ativa.",
   fin_conta_destino_invalida: "A conta de destino não está ativa.",
   fin_motivo_curto: "Informe um motivo (mínimo 5 caracteres).",
+  fin_contraparte_invalida: "A outra empresa precisa estar hoje na mesma rede que esta.",
+  fin_lancamento_nao_classificavel: "Só receita ou despesa não cancelada pode ser marcada como da rede.",
+  fin_sem_acesso_consolidado:
+    "Você não tem acesso ao consolidado desta rede. O acesso é dado pelo administrador da plataforma.",
   fin_transferencia_nao_desfazivel:
     "Só transferências feitas aqui podem ser desfeitas. As de sangria voltam excluindo a sangria no caixa.",
 };

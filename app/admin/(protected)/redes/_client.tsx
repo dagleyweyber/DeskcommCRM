@@ -26,8 +26,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useAcaoRede, useAdminRedes, type ConviteDaCentral, type ResultadoDaCentral } from "@/hooks/useAdminRedes";
+import { useAcessosFinanceiroRede, useAlterarAcessoFinanceiroRede } from "@/hooks/useAdminRedeFinanceiro";
 import type { OrgParaRede, RedeAdmin } from "@/lib/rede";
-import { Buildings, Copy, Plus, Storefront, Warning } from "@/lib/ui/icons";
+import { Buildings, Copy, CurrencyDollar, Plus, Storefront, Warning } from "@/lib/ui/icons";
 
 const erroDe = (e: unknown, padrao: string) => (e instanceof Error ? e.message : padrao);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -209,6 +210,8 @@ function CartaoDaRede({
           ))}
         </ul>
       )}
+
+      <AcessoFinanceiro rede={rede} />
 
       {incluindo ? <DialogoIncluir rede={rede} orgs={orgs} redes={redes} onClose={() => setIncluindo(false)} /> : null}
       {renomeando ? <DialogoRenomear rede={rede} onClose={() => setRenomeando(false)} /> : null}
@@ -716,5 +719,118 @@ function DialogoRenomear({ rede, onClose }: { rede: RedeAdmin; onClose: () => vo
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+}
+
+/**
+ * Quem vê o financeiro CONSOLIDADO da rede (migration 0281). Negado por padrão:
+ * estar na rede não mostra os números das outras lojas. Só usuário ativo de
+ * alguma empresa da rede pode receber; se deixar de ser, o acesso para de valer.
+ */
+function AcessoFinanceiro({ rede }: { rede: RedeAdmin }) {
+  const [aberto, setAberto] = useState(false);
+  const [escolhido, setEscolhido] = useState("");
+  const { data, isLoading, isError, error } = useAcessosFinanceiroRede(rede.id, aberto);
+  const alterar = useAlterarAcessoFinanceiroRede(rede.id);
+  const empresas = (e: Array<{ empresa: string; papel: string }>) => e.map((x) => `${x.empresa} (${x.papel})`).join(", ");
+
+  return (
+    <div className="mt-4 rounded-md border border-border">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm"
+        onClick={() => setAberto((a) => !a)}
+        aria-expanded={aberto}
+      >
+        <span className="flex items-center gap-2 font-medium">
+          <CurrencyDollar size={16} aria-hidden />
+          Financeiro consolidado
+        </span>
+        <span className="text-xs text-muted-foreground">{aberto ? "fechar" : "quem vê os números de todas as lojas"}</span>
+      </button>
+      {aberto ? (
+        <div className="space-y-3 border-t border-border px-4 py-3">
+          {isError ? (
+            <p className="text-sm text-destructive">{erroDe(error, "Falha ao carregar.")}</p>
+          ) : isLoading || !data ? (
+            <Skeleton className="h-16 w-full" />
+          ) : (
+            <>
+              {data.com_acesso.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Ninguém tem acesso ainda (além do admin da plataforma).</p>
+              ) : (
+                <ul className="divide-y divide-border">
+                  {data.com_acesso.map((p) => (
+                    <li key={p.user_id} className="flex items-center justify-between gap-3 py-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{p.email}</p>
+                        <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                          {p.ativo ? empresas(p.empresas) : <Badge variant="warning">não é mais usuário da rede — acesso sem efeito</Badge>}
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        disabled={alterar.isPending}
+                        onClick={() =>
+                          alterar.mutate(
+                            { tipo: "tirar", userId: p.user_id },
+                            {
+                              onSuccess: () => toast.success(`Acesso de ${p.email} retirado`),
+                              onError: (e) => toast.error(erroDe(e, "Não foi possível tirar o acesso.")),
+                            },
+                          )
+                        }
+                      >
+                        Tirar acesso
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {data.candidatos.length > 0 ? (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Select value={escolhido} onValueChange={setEscolhido}>
+                    <SelectTrigger className="sm:flex-1">
+                      <SelectValue placeholder="Dar acesso a…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {data.candidatos.map((c) => (
+                        <SelectItem key={c.user_id} value={c.user_id}>
+                          {c.email}
+                          <span className="ml-2 text-xs text-muted-foreground">{empresas(c.empresas)}</span>
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    size="sm"
+                    disabled={!escolhido || alterar.isPending}
+                    onClick={() =>
+                      alterar.mutate(
+                        { tipo: "dar", userId: escolhido },
+                        {
+                          onSuccess: () => {
+                            toast.success("Acesso liberado");
+                            setEscolhido("");
+                          },
+                          onError: (e) => toast.error(erroDe(e, "Não foi possível dar o acesso.")),
+                        },
+                      )
+                    }
+                  >
+                    Dar acesso
+                  </Button>
+                </div>
+              ) : null}
+              <p className="text-xs text-muted-foreground">
+                Quem tem acesso vê receita, despesa e resultado de todas as unidades em Financeiro → Consolidado da rede.
+                Só usuários das empresas desta rede aparecem na lista.
+              </p>
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
   );
 }

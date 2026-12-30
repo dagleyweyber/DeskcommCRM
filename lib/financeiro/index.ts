@@ -63,6 +63,8 @@ export interface Lancamento {
   origem_tipo: string | null;
   origem_id: string | null;
   recorrencia_id: string | null;
+  /** Outra empresa da rede (intercompany) — eliminado no consolidado. */
+  contraparte_org_id?: string | null;
   idempotency_key: string;
   created_by: string | null;
   created_at: string;
@@ -242,9 +244,57 @@ export const criarLancamentoSchema = z.object({
   beneficiario: z.string().max(200).optional().nullable(),
   status: z.enum(["pendente", "pago"]).optional(),
   data_pagamento: dataIso.optional().nullable(),
+  contraparte_org_id: z.string().uuid().optional().nullable(),
 });
 
 export type CriarLancamentoInput = z.infer<typeof criarLancamentoSchema>;
+
+export const marcarIntercompanySchema = z.object({
+  contraparte_org_id: z.string().uuid().nullable(),
+});
+
+/** Outra empresa da rede da org ativa (contraparte possível). */
+export interface UnidadeDaRede {
+  organization_id: string;
+  nome: string;
+  papel: "franchisor" | "franchisee";
+  rede_nome: string;
+}
+
+export interface RedeVisivel {
+  id: string;
+  nome: string;
+}
+
+/** Saída crua de fn_fin_consolidado_rede (migration 0281). */
+export interface ConsolidadoRedeBruto {
+  rede: { id: string; nome: string };
+  ano: number;
+  regime: Regime;
+  lojas: Array<{ organization_id: string; nome: string; papel: "franchisor" | "franchisee"; saiu_em: string | null }>;
+  categorias: Array<{
+    codigo: string;
+    parent_codigo: string | null;
+    nome: string;
+    tipo: "receita" | "despesa";
+    natureza: string | null;
+  }>;
+  realizado: Array<{
+    organization_id: string;
+    codigo: string | null;
+    tipo: "receita" | "despesa";
+    mes: number;
+    valor_cents: number;
+    intercompany_cents: number;
+  }>;
+  previsto: Array<{ organization_id: string; codigo: string; mes: number; valor_cents: number }>;
+  intercompany: Array<{
+    organization_id: string;
+    contraparte_org_id: string;
+    tipo: "receita" | "despesa";
+    valor_cents: number;
+  }>;
+}
 
 export const transferirSchema = z
   .object({

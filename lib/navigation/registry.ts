@@ -306,6 +306,18 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     module: "financeiro",
   },
   {
+    // Quem vê qual rede é decidido no banco (acesso dado em /admin/redes); a
+    // tela explica quando a pessoa não tem acesso a nenhuma.
+    href: "/app/financeiro/rede",
+    label: "Consolidado da rede",
+    description: "Todas as unidades da rede lado a lado, DRE da rede sem os valores entre unidades e conciliação.",
+    icon: Storefront,
+    group: "financeiro",
+    sidebar: true,
+    minRole: "admin",
+    module: "financeiro",
+  },
+  {
     href: "/app/financeiro/importar",
     label: "Importar lançamentos",
     description: "Importar histórico de lançamentos a partir de planilha CSV.",
