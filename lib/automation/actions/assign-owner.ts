@@ -5,6 +5,7 @@
  * assigned_at do lead do contexto.
  */
 import { registerAction } from "@/lib/automation/actions";
+import { podeSerResponsavel } from "@/lib/auth/perfil-financeiro";
 import type { ActionCtx, ActionResultDetail } from "@/lib/automation/types";
 
 async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise<ActionResultDetail> {
@@ -20,8 +21,8 @@ async function execute(ctx: ActionCtx, config: Record<string, unknown>): Promise
     .is("revoked_at", null)
     .maybeSingle();
   if (!member) return { type: "assign_owner", status: "failed", error: "user_not_in_org" };
-  if (member.role === "viewer") {
-    // Mesma régua do bulk-assign (G3-04 invalid_owner): viewer não atende.
+  if (!podeSerResponsavel(member.role)) {
+    // Mesma régua do bulk-assign (G3-04 invalid_owner): só atendente para cima.
     return { type: "assign_owner", status: "failed", error: "invalid_owner" };
   }
 

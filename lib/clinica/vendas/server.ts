@@ -211,6 +211,11 @@ export async function contextoNovaVenda(
   sb: SupabaseClient,
   orgId: string,
   contactId: string,
+  /**
+   * Perfil Financeiro (0282): não lê crm_leads. O negócio aberto do paciente vem
+   * da fn_clinica_lead_aberto_do_contato (só aquele contato).
+   */
+  opcoes: { perfilFinanceiro?: boolean } = {},
 ): Promise<Resultado<ContextoNovaVenda | null>> {
   const { data: c, error } = await sb
     .from("contacts")
@@ -234,15 +239,19 @@ export async function contextoNovaVenda(
     | null;
   if (!contato || contato.is_anonymized || contato.is_merged_into) return { ok: true, data: null };
 
-  const { data: l, error: errLead } = await sb
-    .from("crm_leads")
-    .select("id, title, source")
-    .eq("organization_id", orgId)
-    .eq("contact_id", contactId)
-    .eq("status", "open")
-    .order("updated_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const { data: l, error: errLead } = opcoes.perfilFinanceiro
+    ? await sb
+        .rpc("fn_clinica_lead_aberto_do_contato", { p_org: orgId, p_contact: contactId })
+        .maybeSingle()
+    : await sb
+        .from("crm_leads")
+        .select("id, title, source")
+        .eq("organization_id", orgId)
+        .eq("contact_id", contactId)
+        .eq("status", "open")
+        .order("updated_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
   if (errLead) return { ok: false, error: errLead };
   const lead = l as { id: string; title: string; source: string } | null;
 

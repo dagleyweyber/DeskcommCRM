@@ -439,4 +439,7 @@ export type AuditAction =
   | "network.central_changed"
   // Financeiro consolidado da rede (migration 0281) — quem vê os números das lojas
   | "network.finance_access_granted"
-  | "network.finance_access_revoked";
+  | "network.finance_access_revoked"
+  // Perfil Financeiro (migration 0282) — conta exclusiva de financeiro da rede
+  | "network.finance_profile_granted"
+  | "network.finance_profile_revoked";

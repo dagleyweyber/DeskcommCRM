@@ -252,4 +252,38 @@ describe("requireRole — helper único (spec 13 §4)", () => {
     const granted = await requireRole("admin", { allowPlatformAdmin: true });
     expect(granted.ok).toBe(true);
   });
+  describe("perfil Financeiro (0282) — rank 0 fora do domínio, gestor dentro", () => {
+    it("sem domínio: nega até o papel mínimo (viewer)", async () => {
+      session("financeiro");
+      const res = await requireRole("viewer");
+      expect(res.ok).toBe(false);
+      if (res.ok) throw new Error("unreachable");
+      expect(res.response.status).toBe(403);
+      expect((await res.response.json()).error.code).toBe("forbidden_role");
+    });
+
+    it("domínio clinica: vale gerente (passa manager, não passa admin)", async () => {
+      session("financeiro");
+      const gerente = await requireRole("manager", { dominio: "clinica" });
+      expect(gerente.ok).toBe(true);
+      if (!gerente.ok) throw new Error("unreachable");
+      expect(gerente.org.role).toBe("manager");
+      const dono = await requireRole("admin", { dominio: "clinica" });
+      expect(dono.ok).toBe(false);
+    });
+
+    it("domínio financeiro: vale admin", async () => {
+      session("financeiro");
+      const res = await requireRole("admin", { dominio: "financeiro" });
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error("unreachable");
+      expect(res.org.role).toBe("admin");
+    });
+
+    it("domínio não muda nenhum outro papel", async () => {
+      session("agent");
+      const res = await requireRole("manager", { dominio: "financeiro" });
+      expect(res.ok).toBe(false);
+    });
+  });
 });

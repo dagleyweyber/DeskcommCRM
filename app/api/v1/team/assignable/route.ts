@@ -7,6 +7,7 @@
  * mínimo — user_id, nome e role. Sem e-mail, sem last_sign_in (LGPD/PII).
  */
 import { randomUUID } from "node:crypto";
+import { PAPEIS_QUE_ATENDEM } from "@/lib/auth/perfil-financeiro";
 import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
@@ -38,7 +39,7 @@ export async function GET(_req: NextRequest): Promise<Response> {
     .select("user_id, role")
     .eq("organization_id", orgId)
     .is("revoked_at", null)
-    .neq("role", "viewer")
+    .in("role", [...PAPEIS_QUE_ATENDEM])
     .order("created_at", { ascending: true });
 
   if (error) return fail("internal_error", error.message, 500, { requestId });

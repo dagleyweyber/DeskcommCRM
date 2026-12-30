@@ -17,8 +17,16 @@
  * consulta `fn_user_role_in_org`, que lê `user_organizations`. O agente não é
  * usuário. A RLS segue intacta.
  */
-export type Role = "viewer" | "agent" | "ai_operator" | "manager" | "admin";
+/**
+ * `financeiro` é o PERFIL Financeiro (migration 0282): conta exclusiva, dada só
+ * pelo admin da plataforma, por rede. Rank 0 de propósito — toda checagem por
+ * papel do CRM o nega sem precisar conhecê-lo. Só os módulos Financeiro e
+ * Clínica o deixam entrar, traduzindo-o em `lib/auth/perfil-financeiro.ts`
+ * (`papelNoDominio`). Não comparar com ele à mão fora dali.
+ */
+export type Role = "viewer" | "agent" | "ai_operator" | "manager" | "admin" | "financeiro";
 export const ROLE_RANK: Record<Role, number> = {
+  financeiro: 0,
   viewer: 1,
   agent: 2,
   ai_operator: 3,
@@ -26,7 +34,11 @@ export const ROLE_RANK: Record<Role, number> = {
   admin: 5,
 };
 
-/** Papéis que uma PESSOA pode ter. Espelha `user_organizations_role_check`. */
+/**
+ * Papéis que a EMPRESA dá a uma pessoa (convite, troca de papel). O CHECK de
+ * `user_organizations` aceita também `financeiro`, mas esse só o admin da
+ * plataforma dá (trigger de guarda da 0282) — por isso não está aqui.
+ */
 export const PAPEIS_HUMANOS: ReadonlyArray<Role> = ["viewer", "agent", "manager", "admin"];
 
 /** Rótulo pt-BR para quem configura. `ai_operator` nunca aparece em seletor de time. */
@@ -36,6 +48,7 @@ export const ROTULO_DO_PAPEL: Record<Role, string> = {
   ai_operator: "Assistente com autonomia de operação",
   manager: "Gerente",
   admin: "Administrador",
+  financeiro: "Financeiro (da rede)",
 };
 
 /**
@@ -82,6 +95,12 @@ export interface AuthUser {
    */
   locale?: string | null;
   organizations: UserOrgMembership[];
+  /**
+   * Conta do perfil Financeiro (0282): a marca em `app_metadata` OU qualquer
+   * vínculo com papel `financeiro`. As duas fontes, para a tela nunca tratar
+   * essa conta como de atendimento mesmo se uma delas faltar. Ausente = false.
+   */
+  perfil_financeiro?: boolean;
 }
 
 export interface ActiveOrg {

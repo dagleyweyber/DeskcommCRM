@@ -7,6 +7,7 @@
  *  - Cannot revoke the last admin.
  */
 import { randomUUID } from "node:crypto";
+import { ehPerfilFinanceiro } from "@/lib/auth/perfil-financeiro";
 import type { NextRequest } from "next/server";
 
 import { ok, fail } from "@/lib/api/wrappers";
@@ -40,6 +41,16 @@ export async function POST(
     .maybeSingle();
   if (fetchErr) return fail("internal_error", fetchErr.message, 500, { requestId });
   if (!target) return fail("not_found", "Membro não encontrado.", 404, { requestId });
+  // Perfil Financeiro (0282): só o admin da plataforma dá ou tira (o banco
+  // também recusa — trigger de guarda). Resposta clara em vez de erro genérico.
+  if (ehPerfilFinanceiro(target.role)) {
+    return fail(
+      "forbidden_role",
+      "O perfil Financeiro da rede é definido pelo administrador da plataforma.",
+      403,
+      { requestId },
+    );
+  }
   if (target.revoked_at) {
     return ok({ user_id: targetUserId, already_revoked: true }, { requestId });
   }

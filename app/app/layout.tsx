@@ -26,6 +26,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
 
   let activeOrg = await resolveActiveOrg(user);
 
+  // Perfil Financeiro (0282) sem empresa nenhuma: /app o mandaria de volta para
+  // o Financeiro pelo proxy, num laço. Acesso negado é a resposta certa.
+  if (!activeOrg && user.perfil_financeiro) redirect("/403");
+
   // EPIC-02: gate /app/* on completed onboarding.
   // EPIC-11: gate /app/* on org not being suspended (S-11.08).
   if (activeOrg) {
@@ -52,7 +56,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // seletores oferecendo canal arquivado, e o invariante `canais-selecionaveis`
   // existe por causa disso. De quebra, o filtro de estados fica LITERALMENTE o
   // mesmo que decide o aviso da Central — duas listas divergiriam com o tempo.
-  const conexoesCaidas: ConexaoCaida[] = activeOrg
+  // O perfil Financeiro não opera canal: nem consulta, nem aviso.
+  const conexoesCaidas: ConexaoCaida[] = activeOrg && !user.perfil_financeiro
     ? await listarConexoesCaidas(createAdminClient(), activeOrg.orgId)
     : [];
 

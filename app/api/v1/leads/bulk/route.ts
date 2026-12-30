@@ -9,6 +9,7 @@
  * close stage. RLS scopes everything to the caller's tenant.
  */
 import { randomUUID } from "node:crypto";
+import { podeSerResponsavel } from "@/lib/auth/perfil-financeiro";
 import { type NextRequest } from "next/server";
 import { audit, isServiceRoleConfigured } from "@/lib/audit";
 import { ApiError } from "@/lib/api/types";
@@ -85,7 +86,7 @@ export async function POST(req: NextRequest): Promise<Response> {
         .is("revoked_at", null)
         .maybeSingle();
       if (memberErr) return fail("internal_error", memberErr.message, 500, { requestId });
-      if (!member || member.role === "viewer") {
+      if (!member || !podeSerResponsavel(member.role)) {
         return fail(
           "invalid_owner",
           "Responsável não é um atendente ativo desta organização.",

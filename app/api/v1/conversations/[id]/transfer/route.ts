@@ -9,6 +9,7 @@
  * com `unread_count_for_assignee` re-zerado pro novo dono.
  */
 import { randomUUID } from "node:crypto";
+import { podeSerResponsavel } from "@/lib/auth/perfil-financeiro";
 import { type NextRequest } from "next/server";
 
 import { audit, isServiceRoleConfigured } from "@/lib/audit";
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest, ctx: RouteCtx): Promise<Response> {
     if (memberErr) {
       return fail("internal_error", memberErr.message, 500, { requestId });
     }
-    if (!member || member.role === "viewer") {
+    if (!member || !podeSerResponsavel(member.role)) {
       return fail("unprocessable_entity", "Destino não é um atendente desta organização.", 422, {
         requestId,
       });

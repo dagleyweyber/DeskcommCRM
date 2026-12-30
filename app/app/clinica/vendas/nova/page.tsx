@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
+import { papelNoDominio } from "@/lib/auth/perfil-financeiro";
 import { requireAuth, resolveActiveOrg } from "@/lib/auth/server";
 import { temModulo } from "@/lib/clinica/modulos";
 import { modulosAtivosDaOrg } from "@/lib/clinica/modulos/server";
@@ -23,7 +24,9 @@ export default async function NovaVendaPage({ searchParams }: { searchParams: Pr
   if (!user.is_platform_admin && !can({ role: org.role }, "venda.criar")) redirect("/app/clinica/vendas");
 
   // Mesmo papel efetivo do banco (fn_clinica_exigir_acesso): admin da plataforma conta como dono.
-  const papel: PapelVenda = user.is_platform_admin || org.role === "admin" ? "admin" : org.role === "manager" ? "manager" : "agent";
+  // Perfil Financeiro (0282) entra como gerente — mesma tradução de fn_clinica_exigir_acesso.
+  const papelOrg = papelNoDominio(org.role, "clinica");
+  const papel: PapelVenda = user.is_platform_admin || papelOrg === "admin" ? "admin" : papelOrg === "manager" ? "manager" : "agent";
   const contatoInicial = contato && /^[0-9a-f-]{36}$/i.test(contato) ? contato : null;
 
   return (

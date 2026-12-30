@@ -36,6 +36,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ehPerfilFinanceiro } from "@/lib/auth/perfil-financeiro";
+import { ROTULO_DO_PAPEL, type Role as PapelDaConta } from "@/lib/auth/types";
 import { ROLES, type Role } from "@/lib/schemas/team";
 import { DotsThree } from "@/lib/ui/icons";
 
@@ -85,7 +87,12 @@ export function TeamMembersClient({ currentUserId, canManage }: Props) {
                   ) : null}
                 </TableCell>
                 <TableCell>
-                  {canManage && m.user_id !== currentUserId ? (
+                  {ehPerfilFinanceiro(m.role as string as PapelDaConta) ? (
+                    // Perfil Financeiro (0282): dado pela plataforma, não pela empresa.
+                    <Badge variant="outline" title="Definido pelo administrador da plataforma">
+                      {ROTULO_DO_PAPEL.financeiro}
+                    </Badge>
+                  ) : canManage && m.user_id !== currentUserId ? (
                     <Select
                       value={m.role}
                       onValueChange={(v) =>
@@ -124,7 +131,7 @@ export function TeamMembersClient({ currentUserId, canManage }: Props) {
                 </TableCell>
                 {canManage ? (
                   <TableCell>
-                    {m.user_id !== currentUserId ? (
+                    {ehPerfilFinanceiro(m.role as string as PapelDaConta) ? null : m.user_id !== currentUserId ? (
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
                           <Button variant="ghost" size="icon" aria-label="Ações">

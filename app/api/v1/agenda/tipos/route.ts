@@ -25,7 +25,8 @@ export async function GET(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const supabase = await createClient();
 
-  const authz = await requireRole("agent", { requestId, resource: "calendar_event_types" });
+  // dominio "clinica": o catálogo da Clínica lista os serviços (só leitura).
+  const authz = await requireRole("agent", { requestId, resource: "calendar_event_types", dominio: "clinica" });
   if (!authz.ok) return authz.response;
 
   const { searchParams } = new URL(req.url);

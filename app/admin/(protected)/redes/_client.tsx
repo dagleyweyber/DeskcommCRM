@@ -26,9 +26,15 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { copyToClipboard } from "@/lib/clipboard";
 import { useAcaoRede, useAdminRedes, type ConviteDaCentral, type ResultadoDaCentral } from "@/hooks/useAdminRedes";
-import { useAcessosFinanceiroRede, useAlterarAcessoFinanceiroRede } from "@/hooks/useAdminRedeFinanceiro";
+import {
+  useAcessosFinanceiroRede,
+  useAlterarAcessoFinanceiroRede,
+  useDarPerfilFinanceiro,
+  usePerfilFinanceiroRede,
+  useTirarPerfilFinanceiro,
+} from "@/hooks/useAdminRedeFinanceiro";
 import type { OrgParaRede, RedeAdmin } from "@/lib/rede";
-import { Buildings, Copy, CurrencyDollar, Plus, Storefront, Warning } from "@/lib/ui/icons";
+import { Buildings, Copy, CurrencyDollar, Plus, ShieldCheck, Storefront, Warning } from "@/lib/ui/icons";
 
 const erroDe = (e: unknown, padrao: string) => (e instanceof Error ? e.message : padrao);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -211,6 +217,7 @@ function CartaoDaRede({
         </ul>
       )}
 
+      <PerfilFinanceiro rede={rede} />
       <AcessoFinanceiro rede={rede} />
 
       {incluindo ? <DialogoIncluir rede={rede} orgs={orgs} redes={redes} onClose={() => setIncluindo(false)} /> : null}
@@ -727,6 +734,153 @@ function DialogoRenomear({ rede, onClose }: { rede: RedeAdmin; onClose: () => vo
  * estar na rede não mostra os números das outras lojas. Só usuário ativo de
  * alguma empresa da rede pode receber; se deixar de ser, o acesso para de valer.
  */
+/**
+ * Perfil Financeiro da rede (migration 0282): conta EXCLUSIVA de quem cuida do
+ * financeiro. Vê e opera o Financeiro e a Clínica de todas as unidades, mais o
+ * consolidado; conversas, leads, campanhas e configurações ficam fechados.
+ */
+function PerfilFinanceiro({ rede }: { rede: RedeAdmin }) {
+  const [aberto, setAberto] = useState(false);
+  const [email, setEmail] = useState("");
+  const [nome, setNome] = useState("");
+  const [tirando, setTirando] = useState<{ id: string; email: string } | null>(null);
+  const { data, isLoading, isError, error } = usePerfilFinanceiroRede(rede.id, aberto);
+  const dar = useDarPerfilFinanceiro(rede.id);
+  const tirar = useTirarPerfilFinanceiro(rede.id);
+  const emailValido = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+
+  return (
+    <div className="mt-4 rounded-md border border-border">
+      <button
+        type="button"
+        className="flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm"
+        onClick={() => setAberto((a) => !a)}
+        aria-expanded={aberto}
+      >
+        <span className="flex items-center gap-2 font-medium">
+          <ShieldCheck size={16} aria-hidden />
+          Perfil Financeiro
+        </span>
+        <span className="text-xs text-muted-foreground">
+          {aberto ? "fechar" : "acesso exclusivo ao Financeiro e à Clínica de toda a rede"}
+        </span>
+      </button>
+      {aberto ? (
+        <div className="space-y-3 border-t border-border px-4 py-3">
+          {isError ? (
+            <p className="text-sm text-destructive">{erroDe(error, "Falha ao carregar.")}</p>
+          ) : isLoading || !data ? (
+            <Skeleton className="h-16 w-full" />
+          ) : data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Ninguém tem o perfil nesta rede.</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {data.map((p) => (
+                <li key={p.user_id} className="flex items-center justify-between gap-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{p.nome || p.email}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {p.nome ? `${p.email} · ` : ""}
+                      {p.unidades === 1 ? "1 unidade" : `${p.unidades} unidades`}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={tirar.isPending}
+                    onClick={() => setTirando({ id: p.user_id, email: p.email })}
+                  >
+                    Tirar perfil
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto]">
+            <Input
+              type="email"
+              placeholder="E-mail da pessoa do financeiro"
+              aria-label="E-mail da pessoa do financeiro"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
+            <Input
+              placeholder="Nome (opcional)"
+              aria-label="Nome da pessoa do financeiro"
+              value={nome}
+              onChange={(e) => setNome(e.target.value)}
+            />
+            <Button
+              size="sm"
+              disabled={!emailValido || dar.isPending}
+              onClick={() =>
+                dar.mutate(
+                  { email: email.trim(), nome: nome.trim() || undefined },
+                  {
+                    onSuccess: (r) => {
+                      toast.success(
+                        r.ja_tinha
+                          ? "Esta pessoa já tinha o perfil nesta rede"
+                          : r.conta_criada
+                            ? `Perfil dado em ${r.unidades} unidade(s). Conta criada: a pessoa define a senha em "Esqueci minha senha".`
+                            : `Perfil dado em ${r.unidades} unidade(s).`,
+                      );
+                      setEmail("");
+                      setNome("");
+                    },
+                    onError: (e) => toast.error(erroDe(e, "Não foi possível dar o perfil.")),
+                  },
+                )
+              }
+            >
+              Dar perfil
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            A pessoa entra em todas as unidades desta rede (e nas que entrarem depois) com gestão do Financeiro e da
+            Clínica, e vê o consolidado. Conversas, leads, campanhas e configurações ficam fechados para ela. O e-mail
+            precisa ser exclusivo: conta que já tem outro papel no CRM é recusada. Primeiro acesso: na tela de login,
+            &quot;Esqueci minha senha&quot; com este e-mail; depois, cadastrar a verificação em duas etapas (obrigatória).
+          </p>
+        </div>
+      ) : null}
+
+      <Dialog open={tirando !== null} onOpenChange={(o) => (o ? null : setTirando(null))}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Tirar o perfil Financeiro</DialogTitle>
+            <DialogDescription>
+              {tirando?.email} perde o acesso ao Financeiro, à Clínica e ao consolidado de todas as unidades desta rede.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setTirando(null)}>
+              Cancelar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={tirar.isPending}
+              onClick={() =>
+                tirando &&
+                tirar.mutate(tirando.id, {
+                  onSuccess: () => {
+                    toast.success(`Perfil de ${tirando.email} retirado`);
+                    setTirando(null);
+                  },
+                  onError: (e) => toast.error(erroDe(e, "Não foi possível tirar o perfil.")),
+                })
+              }
+            >
+              Tirar perfil
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
+
 function AcessoFinanceiro({ rede }: { rede: RedeAdmin }) {
   const [aberto, setAberto] = useState(false);
   const [escolhido, setEscolhido] = useState("");
