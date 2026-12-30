@@ -47,6 +47,15 @@ const MENSAGENS: Record<string, string> = {
   fin_recorrencia_nao_encontrada: "Recorrência não encontrada.",
   fin_periodo_invalido: "Período inválido (máximo de 400 dias).",
   fin_regime_invalido: "Regime inválido.",
+  fin_chave_obrigatoria: "Requisição inválida. Recarregue a página.",
+  fin_valor_invalido: "Informe um valor maior que zero.",
+  fin_descricao_curta: "A descrição precisa de pelo menos 3 caracteres.",
+  fin_mesma_conta: "Escolha contas de origem e destino diferentes.",
+  fin_conta_origem_invalida: "A conta de origem não está ativa.",
+  fin_conta_destino_invalida: "A conta de destino não está ativa.",
+  fin_motivo_curto: "Informe um motivo (mínimo 5 caracteres).",
+  fin_transferencia_nao_desfazivel:
+    "Só transferências feitas aqui podem ser desfeitas. As de sangria voltam excluindo a sangria no caixa.",
 };
 
 export function falhaDoBanco(error: { code?: string; message?: string }, requestId: string): Response {

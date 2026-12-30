@@ -105,6 +105,7 @@ export {
   CaretLeft,
   CaretRight,
   ArrowRight,
+  ArrowsLeftRight,
   SignOut,
   WebhooksLogo,
   PuzzlePiece,

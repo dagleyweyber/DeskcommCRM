@@ -22,9 +22,11 @@ import {
   useCategorias,
   useContas,
   useCriarLancamento,
+  useDesfazerTransferencia,
   useEstornarLancamento,
   useLancamentos,
   usePagarLancamento,
+  useTransferir,
 } from "@/hooks/financeiro/useFinanceiro";
 import { baixarArquivo, centsParaPlanilha, paraCsv } from "@/lib/financeiro/csv";
 import {
@@ -36,9 +38,11 @@ import {
   type Lancamento,
   type StatusLancamento,
   type TipoLancamento,
+  pernaDaTransferencia,
+  transferenciaDesfazivel,
 } from "@/lib/financeiro";
 import type { PodeFinanceiro } from "@/lib/financeiro/pagina";
-import { DownloadSimple, UploadSimple } from "@/lib/ui/icons";
+import { ArrowsLeftRight, DownloadSimple, UploadSimple } from "@/lib/ui/icons";
 import { formatCentsBRL, parseReaisToCents } from "@/lib/money";
 import { randomId } from "@/lib/random-id";
 
@@ -48,6 +52,8 @@ type Dialogo =
   | { tipo: "criar" }
   | { tipo: "pagar"; lancamento: Lancamento }
   | { tipo: "estornar"; lancamento: Lancamento }
+  | { tipo: "transferir" }
+  | { tipo: "desfazer"; lancamento: Lancamento }
   | null;
 
 const TODOS = "todos";
@@ -146,6 +152,11 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
               </Link>
             </Button>
           )}
+          {pode.gerenciar && (
+            <Button variant="outline" onClick={() => setDialogo({ tipo: "transferir" })}>
+              <ArrowsLeftRight size={16} aria-hidden /> Transferir
+            </Button>
+          )}
           {pode.lancar && <Button onClick={() => setDialogo({ tipo: "criar" })}>Novo lançamento</Button>}
         </div>
       </div>
@@ -207,6 +218,7 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">{l.conta_nome ?? "—"}</TableCell>
                   <TableCell className={`whitespace-nowrap text-right font-mono ${COR_TIPO[l.tipo]}`}>
+                    {l.tipo === "transferencia" && pernaDaTransferencia(l.descricao) === "saida" ? "− " : ""}
                     {formatCentsBRL(l.valor_cents)}
                   </TableCell>
                   <TableCell>
@@ -225,6 +237,11 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
                           Estornar
                         </Button>
                       )}
+                      {pode.gerenciar && transferenciaDesfazivel(l) && (
+                        <Button size="sm" variant="ghost" onClick={() => setDialogo({ tipo: "desfazer", lancamento: l })}>
+                          Desfazer
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -238,6 +255,10 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
       {dialogo?.tipo === "pagar" && <DialogoPagar lancamento={dialogo.lancamento} onClose={() => setDialogo(null)} />}
       {dialogo?.tipo === "estornar" && (
         <DialogoEstornar lancamento={dialogo.lancamento} onClose={() => setDialogo(null)} />
+      )}
+      {dialogo?.tipo === "transferir" && <DialogoTransferir onClose={() => setDialogo(null)} />}
+      {dialogo?.tipo === "desfazer" && (
+        <DialogoDesfazer lancamento={dialogo.lancamento} onClose={() => setDialogo(null)} />
       )}
     </>
   );
@@ -474,6 +495,198 @@ function DialogoEstornar({ lancamento, onClose }: { lancamento: Lancamento; onCl
             onClick={() => estornar.mutate({ id: lancamento.id, motivo: motivo.trim() }, { onSuccess: onClose })}
           >
             {estornar.isPending ? "Estornando..." : "Confirmar estorno"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DialogoTransferir({ onClose }: { onClose: () => void }) {
+  // ?todas=1 traz o saldo atual; inativas ficam de fora da escolha.
+  const { data: contasData, isLoading } = useContas(true);
+  const transferir = useTransferir();
+  // Uma chave por abertura do diálogo: clique duplo ou reenvio não duplicam.
+  const [chave] = useState(randomId);
+
+  const [origem, setOrigem] = useState("");
+  const [destino, setDestino] = useState("");
+  const [valorStr, setValorStr] = useState("");
+  const [data, setData] = useState(hojeIso);
+  const [descricao, setDescricao] = useState("");
+  const [observacoes, setObservacoes] = useState("");
+
+  const contas = (contasData?.data ?? []).filter((c) => c.ativa);
+  const contaOrigem = contas.find((c) => c.id === origem);
+  const valorCents = parseReaisToCents(valorStr);
+  const valido =
+    origem !== "" && destino !== "" && origem !== destino && valorCents !== null && valorCents > 0 && data !== "";
+  const deixaNegativo =
+    contaOrigem?.saldo_cents !== undefined && valorCents !== null && valorCents > contaOrigem.saldo_cents;
+
+  function salvar() {
+    if (!valido || valorCents === null) return;
+    transferir.mutate(
+      {
+        idempotency_key: chave,
+        conta_origem: origem,
+        conta_destino: destino,
+        valor_cents: valorCents,
+        data_competencia: data,
+        descricao: descricao.trim() || null,
+        observacoes: observacoes.trim() || null,
+      },
+      { onSuccess: onClose },
+    );
+  }
+
+  const rotuloConta = (c: (typeof contas)[number]) =>
+    c.saldo_cents !== undefined ? `${c.nome} · saldo ${formatCentsBRL(c.saldo_cents)}` : c.nome;
+
+  return (
+    <Dialog open onOpenChange={(aberto) => !aberto && onClose()}>
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Transferir entre contas</DialogTitle>
+          <DialogDescription>
+            Ex.: depósito do dinheiro do caixa no banco. Sai de uma conta e entra na outra no mesmo dia; não conta como
+            receita nem despesa.
+          </DialogDescription>
+        </DialogHeader>
+
+        {!isLoading && contas.length < 2 ? (
+          <p className="py-4 text-sm text-muted-foreground">
+            É preciso ter pelo menos duas contas ativas. Cadastre a conta do banco em{" "}
+            <Link href="/app/financeiro/cadastros" className="underline">
+              Cadastros
+            </Link>
+            .
+          </p>
+        ) : (
+          <div className="grid gap-3 py-2">
+            <div>
+              <Label>De (sai daqui)</Label>
+              <Select
+                value={origem}
+                onValueChange={(v) => {
+                  setOrigem(v);
+                  if (v === destino) setDestino("");
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione" />
+                </SelectTrigger>
+                <SelectContent>
+                  {contas.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {rotuloConta(c)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div>
+              <Label>Para (entra aqui)</Label>
+              <Select value={destino} onValueChange={setDestino}>
+                <SelectTrigger>
+                  <SelectValue placeholder="Selecione" />
+                </SelectTrigger>
+                <SelectContent>
+                  {contas
+                    .filter((c) => c.id !== origem)
+                    .map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {rotuloConta(c)}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <Label>Valor (R$)</Label>
+                <Input value={valorStr} onChange={(e) => setValorStr(e.target.value)} placeholder="0,00" inputMode="decimal" />
+                {valorCents !== null && valorCents > 0 && (
+                  <p className="mt-1 text-xs text-muted-foreground">{formatCentsBRL(valorCents)}</p>
+                )}
+              </div>
+              <div>
+                <Label>Data</Label>
+                <Input type="date" value={data} onChange={(e) => setData(e.target.value)} />
+              </div>
+            </div>
+
+            {deixaNegativo && (
+              <p className="text-xs text-amber-600">
+                O valor é maior que o saldo de {contaOrigem?.nome}; a conta vai ficar negativa.
+              </p>
+            )}
+
+            <div>
+              <Label>Descrição</Label>
+              <Input
+                value={descricao}
+                onChange={(e) => setDescricao(e.target.value)}
+                placeholder="Transferência entre contas"
+                maxLength={200}
+              />
+            </div>
+
+            <div>
+              <Label>Observações</Label>
+              <Textarea
+                value={observacoes}
+                onChange={(e) => setObservacoes(e.target.value)}
+                placeholder="Opcional (ex.: número do comprovante)"
+                maxLength={500}
+              />
+            </div>
+          </div>
+        )}
+
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button disabled={!valido || transferir.isPending} onClick={salvar}>
+            {transferir.isPending ? "Salvando..." : "Transferir"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function DialogoDesfazer({ lancamento, onClose }: { lancamento: Lancamento; onClose: () => void }) {
+  const desfazer = useDesfazerTransferencia();
+  const [motivo, setMotivo] = useState("");
+
+  return (
+    <Dialog open onOpenChange={(aberto) => !aberto && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Desfazer transferência</DialogTitle>
+          <DialogDescription>
+            {formatCentsBRL(lancamento.valor_cents)} em {dataFmt(lancamento.data_competencia)}. A saída e a entrada ficam
+            canceladas juntas, e os saldos das duas contas voltam ao que eram.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="py-2">
+          <Label>Motivo (mín. 5 caracteres)</Label>
+          <Textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: Conta errada" />
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
+          <Button
+            variant="destructive"
+            disabled={motivo.trim().length < 5 || desfazer.isPending}
+            onClick={() => desfazer.mutate({ id: lancamento.id, motivo: motivo.trim() }, { onSuccess: onClose })}
+          >
+            {desfazer.isPending ? "Desfazendo..." : "Desfazer"}
           </Button>
         </DialogFooter>
       </DialogContent>

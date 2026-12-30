@@ -17,6 +17,7 @@ import type {
   SalvarCategoriaInput,
   SalvarContaInput,
   SalvarOrcamentoInput,
+  TransferirInput,
 } from "@/lib/financeiro";
 
 const BASE = "/api/v1/financeiro";
@@ -120,6 +121,27 @@ export function useEstornarLancamento() {
       apiClient.post(`${BASE}/lancamentos/${id}/estornar`, { motivo }),
     "Estorno registrado",
     "Erro ao estornar",
+  );
+}
+
+export function useTransferir() {
+  return useEscrita(
+    (input: TransferirInput) =>
+      apiClient.post<{ data: { saida_id: string; entrada_id: string; duplicado: boolean } }>(
+        `${BASE}/transferencias`,
+        input,
+      ),
+    "Transferência registrada",
+    "Erro ao transferir",
+  );
+}
+
+export function useDesfazerTransferencia() {
+  return useEscrita(
+    ({ id, motivo }: { id: string; motivo: string }) =>
+      apiClient.post<{ data: { desfeitas: number } }>(`${BASE}/lancamentos/${id}/desfazer-transferencia`, { motivo }),
+    "Transferência desfeita",
+    "Erro ao desfazer",
   );
 }
 

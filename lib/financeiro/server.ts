@@ -23,6 +23,7 @@ import type {
   SalvarCategoriaInput,
   SalvarContaInput,
   SalvarOrcamentoInput,
+  TransferirInput,
 } from "./index";
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message?: string } };
@@ -115,6 +116,20 @@ export async function estornarLancamento(
   });
   if (error) return { ok: false, error };
   return { ok: true, data: data as { id: string } };
+}
+
+export function transferir(supabase: SupabaseClient, orgId: string, input: TransferirInput) {
+  return rpc<{ saida_id: string; entrada_id: string; duplicado: boolean }>(supabase, "fn_fin_transferir", {
+    p_org: orgId,
+    p_dados: input,
+  });
+}
+
+export function desfazerTransferencia(supabase: SupabaseClient, orgId: string, lancamentoId: string, motivo: string) {
+  return rpc<{ desfeitas: number }>(supabase, "fn_fin_desfazer_transferencia", {
+    p_org: orgId,
+    p_dados: { lancamento_id: lancamentoId, motivo },
+  });
 }
 
 export async function listarCategorias(

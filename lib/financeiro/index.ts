@@ -245,3 +245,31 @@ export const criarLancamentoSchema = z.object({
 });
 
 export type CriarLancamentoInput = z.infer<typeof criarLancamentoSchema>;
+
+export const transferirSchema = z
+  .object({
+    idempotency_key: z.string().uuid(),
+    conta_origem: z.string().uuid(),
+    conta_destino: z.string().uuid(),
+    valor_cents: z.number().int().positive(),
+    data_competencia: dataIso,
+    descricao: textoOpcional(200),
+    observacoes: textoOpcional(500),
+  })
+  .refine((t) => t.conta_origem !== t.conta_destino, {
+    message: "Escolha contas diferentes.",
+    path: ["conta_destino"],
+  });
+export type TransferirInput = z.infer<typeof transferirSchema>;
+
+/** Só a transferência feita pela tela pode ser desfeita aqui; a de sangria volta pelo caixa. */
+export function transferenciaDesfazivel(l: Pick<Lancamento, "tipo" | "status" | "origem_tipo" | "origem_id">) {
+  return l.tipo === "transferencia" && l.status === "pago" && l.origem_tipo === "manual" && Boolean(l.origem_id);
+}
+
+/** Sentido da perna, gravado pelo banco no fim da descrição. */
+export function pernaDaTransferencia(descricao: string): "entrada" | "saida" | null {
+  if (descricao.endsWith("(entrada)")) return "entrada";
+  if (descricao.endsWith("(saída)")) return "saida";
+  return null;
+}
