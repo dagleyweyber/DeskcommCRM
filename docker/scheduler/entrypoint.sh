@@ -63,6 +63,7 @@ CRONS="
 17 * * * *|60|api/v1/cron/contact-proposals-watcher
 7 * * * *|110|api/v1/cron/clinica-pacotes
 */10 * * * *|60|api/v1/cron/estoque-alertas
+40 6 * * *|60|api/v1/cron/financeiro-recorrencias
 0 12 * * *|60|api/v1/cron/lgpd-sla-watcher
 30 3 * * *|120|api/v1/cron/kb-conversations-batch
 15 4 * * *|60|api/v1/cron/sync-model-catalog

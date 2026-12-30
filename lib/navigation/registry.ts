@@ -44,6 +44,10 @@ import {
   Warehouse,
   WebhooksLogo,
   CurrencyDollar,
+  Bank,
+  Target,
+  TrendUp,
+  UploadSimple,
 } from "@/lib/ui/icons";
 
 /**
@@ -254,13 +258,60 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     sidebar: true,
     module: "clinica_estoque",
   },
+
+  // ---- Financeiro — módulo contratado ----
   {
     href: "/app/financeiro",
-    label: "Financeiro",
-    description: "Lançamentos a pagar e a receber, contas bancárias, plano de contas e fluxo de caixa.",
+    label: "Lançamentos",
+    description: "Contas a pagar e a receber do mês: lançar, marcar como pago, estornar e exportar.",
     icon: CurrencyDollar,
     group: "financeiro",
     sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/fluxo",
+    label: "Fluxo de caixa",
+    description: "Entradas e saídas por dia, realizadas e previstas, com saldo projetado e contas vencidas.",
+    icon: TrendUp,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/dre",
+    label: "DRE",
+    description: "Resultado do ano por categoria e mês, em regime de caixa ou competência, com exportação para o contador.",
+    icon: ChartBar,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/orcamento",
+    label: "Orçamento",
+    description: "Previsto por categoria e mês, comparado com o realizado.",
+    icon: Target,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/cadastros",
+    label: "Contas e categorias",
+    description: "Contas bancárias e caixas, plano de contas e despesas recorrentes.",
+    icon: Bank,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/importar",
+    label: "Importar lançamentos",
+    description: "Importar histórico de lançamentos a partir de planilha CSV.",
+    icon: UploadSimple,
+    group: "financeiro",
+    minRole: "admin",
     module: "financeiro",
   },
 

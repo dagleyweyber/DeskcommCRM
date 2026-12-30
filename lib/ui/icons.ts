@@ -138,4 +138,7 @@ export {
   Warehouse,
   // financeiro
   CurrencyDollar,
+  Bank,
+  Target,
+  TrendUp,
 } from "@phosphor-icons/react/dist/ssr";

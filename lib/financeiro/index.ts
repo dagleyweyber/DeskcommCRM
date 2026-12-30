@@ -84,31 +84,164 @@ export interface Categoria {
   ativa: boolean;
 }
 
+export const TIPOS_CONTA = ["caixa", "corrente", "poupanca", "carteira_digital", "cartao_credito"] as const;
+export type TipoConta = (typeof TIPOS_CONTA)[number];
+
+export const ROTULO_TIPO_CONTA: Record<TipoConta, string> = {
+  caixa: "Caixa",
+  corrente: "Conta corrente",
+  poupanca: "Poupança",
+  carteira_digital: "Carteira digital",
+  cartao_credito: "Cartão de crédito",
+};
+
 export interface ContaBancaria {
   id: string;
   organization_id: string;
   nome: string;
-  tipo: string;
+  tipo: TipoConta;
   banco: string | null;
   agencia: string | null;
-  conta: string | null;
+  numero_conta: string | null;
   saldo_inicial_cents: number;
   ativa: boolean;
   created_at: string;
+  /** Só na listagem da tela de cadastros (fn_fin_saldos_contas). */
+  saldo_cents?: number;
 }
+
+export interface Recorrencia {
+  id: string;
+  conta_id: string;
+  categoria_id: string | null;
+  tipo: "receita" | "despesa";
+  descricao: string;
+  valor_cents: number;
+  dia_vencimento: number;
+  inicio: string;
+  fim: string | null;
+  ativa: boolean;
+  beneficiario: string | null;
+}
+
+export interface ResumoAnual {
+  ano: number;
+  regime: Regime;
+  categorias: Array<Pick<Categoria, "id" | "parent_id" | "codigo" | "nome" | "tipo" | "natureza" | "ativa">>;
+  realizado: Array<{ categoria_id: string | null; tipo: "receita" | "despesa"; mes: number; valor_cents: number }>;
+  previsto: Array<{ categoria_id: string; mes: number; valor_cents: number }>;
+}
+
+export interface FluxoCaixa {
+  inicio: string;
+  fim: string;
+  hoje: string;
+  saldo_inicial_cents: number;
+  vencidos: { receber_cents: number; pagar_cents: number; quantidade: number };
+  dias: Array<{
+    dia: string;
+    entradas_cents: number;
+    saidas_cents: number;
+    entradas_previstas_cents: number;
+    saidas_previstas_cents: number;
+  }>;
+}
+
+export const REGIMES = ["caixa", "competencia"] as const;
+export type Regime = (typeof REGIMES)[number];
+
+const dataIso = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const textoOpcional = (max: number) => z.string().trim().max(max).optional().nullable();
+
+export const salvarContaSchema = z.object({
+  id: z.string().uuid().optional(),
+  nome: z.string().trim().min(2).max(120),
+  tipo: z.enum(TIPOS_CONTA),
+  banco: textoOpcional(80),
+  agencia: textoOpcional(20),
+  numero_conta: textoOpcional(30),
+  saldo_inicial_cents: z.number().int().optional(),
+  ativa: z.boolean().optional(),
+});
+export type SalvarContaInput = z.infer<typeof salvarContaSchema>;
+
+export const salvarCategoriaSchema = z.union([
+  z.object({
+    id: z.string().uuid(),
+    nome: z.string().trim().min(2).max(120).optional(),
+    natureza: z.enum(["fixa", "variavel"]).optional(),
+    ativa: z.boolean().optional(),
+  }),
+  z.object({
+    parent_id: z.string().uuid(),
+    nome: z.string().trim().min(2).max(120),
+    natureza: z.enum(["fixa", "variavel"]).optional(),
+  }),
+  z.object({
+    nome: z.string().trim().min(2).max(120),
+    tipo: z.enum(["receita", "despesa"]),
+    natureza: z.enum(["fixa", "variavel"]),
+  }),
+]);
+export type SalvarCategoriaInput = z.infer<typeof salvarCategoriaSchema>;
+
+export const criarRecorrenciaSchema = z
+  .object({
+    tipo: z.enum(["receita", "despesa"]),
+    descricao: z.string().trim().min(3).max(200),
+    valor_cents: z.number().int().positive(),
+    dia_vencimento: z.number().int().min(1).max(31),
+    conta_id: z.string().uuid(),
+    categoria_id: z.string().uuid().nullable().optional(),
+    inicio: dataIso.optional(),
+    fim: dataIso.nullable().optional(),
+    beneficiario: textoOpcional(200),
+  })
+  .refine((r) => !r.fim || !r.inicio || r.fim >= r.inicio, { message: "Fim antes do início." });
+export type CriarRecorrenciaInput = z.infer<typeof criarRecorrenciaSchema>;
+
+export const salvarOrcamentoSchema = z.object({
+  categoria_id: z.string().uuid(),
+  ano: z.number().int().min(2020).max(2099),
+  mes: z.number().int().min(1).max(12),
+  previsto_cents: z.number().int().min(0),
+});
+export type SalvarOrcamentoInput = z.infer<typeof salvarOrcamentoSchema>;
+
+/** Uma linha da planilha, já convertida no navegador. A chave de idempotência é do servidor. */
+export const linhaImportacaoSchema = z.object({
+  data_competencia: dataIso,
+  tipo: z.enum(["receita", "despesa"]),
+  descricao: z.string().trim().min(3).max(500),
+  valor_cents: z.number().int().positive(),
+  categoria_codigo: textoOpcional(20),
+  conta_nome: textoOpcional(120),
+  forma_pagamento: z.enum(FORMAS_PAGAMENTO).nullable().optional(),
+  beneficiario: textoOpcional(200),
+  status: z.enum(["pendente", "pago"]).optional(),
+  data_vencimento: dataIso.nullable().optional(),
+  data_pagamento: dataIso.nullable().optional(),
+});
+export type LinhaImportacao = z.infer<typeof linhaImportacaoSchema>;
+
+/** O arquivo inteiro numa chamada: a contagem de linhas repetidas vale para ele todo. */
+export const importarSchema = z.object({
+  linhas: z.array(linhaImportacaoSchema).min(1).max(3000),
+});
 
 export const criarLancamentoSchema = z.object({
   idempotency_key: z.string().uuid(),
-  tipo: z.enum(TIPOS_LANCAMENTO),
-  descricao: z.string().trim().min(2).max(200),
+  tipo: z.enum(["receita", "despesa"]),
+  descricao: z.string().trim().min(3).max(500),
   valor_cents: z.number().int().positive(),
   data_competencia: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   data_vencimento: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
-  categoria_id: z.string().uuid().optional().nullable(),
-  conta_id: z.string().uuid().optional().nullable(),
-  forma_pagamento: z.string().optional().nullable(),
+  categoria_id: z.string().uuid(),
+  conta_id: z.string().uuid(),
+  forma_pagamento: z.enum(FORMAS_PAGAMENTO).optional().nullable(),
   beneficiario: z.string().max(200).optional().nullable(),
   status: z.enum(["pendente", "pago"]).optional(),
+  data_pagamento: dataIso.optional().nullable(),
 });
 
 export type CriarLancamentoInput = z.infer<typeof criarLancamentoSchema>;

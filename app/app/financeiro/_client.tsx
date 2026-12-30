@@ -1,7 +1,7 @@
 "use client";
-import { format } from "date-fns";
-import { ptBR } from "date-fns/locale";
+import Link from "next/link";
 import { useMemo, useState } from "react";
+
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,23 +14,9 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import {
   useCategorias,
@@ -40,25 +26,23 @@ import {
   useLancamentos,
   usePagarLancamento,
 } from "@/hooks/financeiro/useFinanceiro";
+import { baixarArquivo, centsParaPlanilha, paraCsv } from "@/lib/financeiro/csv";
 import {
   FORMAS_PAGAMENTO,
   ROTULO_FORMA,
   ROTULO_STATUS,
   ROTULO_TIPO,
-  TIPOS_LANCAMENTO,
+  type FormaPagamento,
   type Lancamento,
   type StatusLancamento,
   type TipoLancamento,
 } from "@/lib/financeiro";
+import type { PodeFinanceiro } from "@/lib/financeiro/pagina";
+import { DownloadSimple, UploadSimple } from "@/lib/ui/icons";
 import { formatCentsBRL, parseReaisToCents } from "@/lib/money";
 import { randomId } from "@/lib/random-id";
 
-interface Pode {
-  criar: boolean;
-  pagar: boolean;
-  estornar: boolean;
-  importar: boolean;
-}
+import { CardValor, SeletorCategoria, dataFmt, hojeIso, mesAtual } from "./_comum";
 
 type Dialogo =
   | { tipo: "criar" }
@@ -66,13 +50,7 @@ type Dialogo =
   | { tipo: "estornar"; lancamento: Lancamento }
   | null;
 
-const dataFmt = (iso: string | null) =>
-  iso ? format(new Date(`${iso.slice(0, 10)}T12:00:00`), "dd/MM/yyyy", { locale: ptBR }) : "—";
-
-const mesAtual = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
-};
+const TODOS = "todos";
 
 const COR_STATUS: Record<StatusLancamento, "success" | "warning" | "neutral"> = {
   pago: "success",
@@ -87,97 +65,148 @@ const COR_TIPO: Record<TipoLancamento, string> = {
   transferencia: "text-blue-600",
 };
 
-export function FinanceiroClient({ pode }: { pode: Pode }) {
+/**
+ * Totais do mês. Estorno não entra: o lançamento estornado já fica "cancelado",
+ * e somar o estorno também descontaria o mesmo valor duas vezes.
+ */
+export function totaisDoMes(lancamentos: Lancamento[]) {
+  let receita = 0;
+  let despesa = 0;
+  let aPagar = 0;
+  let aReceber = 0;
+  for (const l of lancamentos) {
+    if (l.status === "cancelado") continue;
+    if (l.tipo === "receita") {
+      receita += l.valor_cents;
+      if (l.status === "pendente") aReceber += l.valor_cents;
+    } else if (l.tipo === "despesa") {
+      despesa += l.valor_cents;
+      if (l.status === "pendente") aPagar += l.valor_cents;
+    }
+  }
+  return { receita, despesa, saldo: receita - despesa, aPagar, aReceber };
+}
+
+export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
   const [mes, setMes] = useState(mesAtual);
-  const [filtroStatus, setFiltroStatus] = useState<string>("");
-  const { data, isLoading } = useLancamentos({
+  const [filtroStatus, setFiltroStatus] = useState<string>(TODOS);
+  const { data, isLoading, error } = useLancamentos({
     mes,
-    status: filtroStatus || undefined,
+    status: filtroStatus === TODOS ? undefined : filtroStatus,
   });
   const [dialogo, setDialogo] = useState<Dialogo>(null);
 
-  const lancamentos: Lancamento[] = data?.data ?? [];
+  const lancamentos: Lancamento[] = useMemo(() => data?.data ?? [], [data]);
+  const totais = useMemo(() => totaisDoMes(lancamentos), [lancamentos]);
 
-  const totais = useMemo(() => {
-    let receita = 0, despesa = 0;
-    for (const l of lancamentos) {
-      if (l.status === "cancelado") continue;
-      if (l.tipo === "receita") receita += l.valor_cents;
-      else if (l.tipo === "despesa") despesa += l.valor_cents;
-      else if (l.tipo === "estorno") despesa -= l.valor_cents;
-    }
-    return { receita, despesa, saldo: receita - despesa };
-  }, [lancamentos]);
+  function exportar() {
+    const linhas = [
+      ["Competência", "Vencimento", "Pagamento", "Tipo", "Descrição", "Categoria", "Conta", "Forma", "Beneficiário", "Situação", "Valor"],
+      ...lancamentos.map((l) => [
+        dataFmt(l.data_competencia),
+        l.data_vencimento ? dataFmt(l.data_vencimento) : "",
+        l.data_pagamento ? dataFmt(l.data_pagamento) : "",
+        ROTULO_TIPO[l.tipo],
+        l.descricao,
+        l.categoria_codigo ? `${l.categoria_codigo} ${l.categoria_nome}` : "",
+        l.conta_nome ?? "",
+        l.forma_pagamento ? (ROTULO_FORMA[l.forma_pagamento as FormaPagamento] ?? l.forma_pagamento) : "",
+        l.beneficiario ?? "",
+        ROTULO_STATUS[l.status],
+        centsParaPlanilha(l.tipo === "despesa" ? -l.valor_cents : l.valor_cents),
+      ]),
+    ];
+    baixarArquivo(`lancamentos-${mes}.csv`, paraCsv(linhas));
+  }
 
   return (
     <>
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <h1 className="text-xl font-semibold">Financeiro</h1>
-        <div className="flex items-center gap-2">
-          <Input
-            type="month"
-            value={mes}
-            onChange={(e) => setMes(e.target.value)}
-            className="w-40"
-          />
+        <h1 className="text-xl font-semibold">Lançamentos</h1>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input type="month" value={mes} onChange={(e) => e.target.value && setMes(e.target.value)} className="w-40" />
           <Select value={filtroStatus} onValueChange={setFiltroStatus}>
-            <SelectTrigger className="w-32">
-              <SelectValue placeholder="Status" />
+            <SelectTrigger className="w-36">
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="">Todos</SelectItem>
+              <SelectItem value={TODOS}>Todas as situações</SelectItem>
               <SelectItem value="pendente">Pendente</SelectItem>
               <SelectItem value="pago">Pago</SelectItem>
               <SelectItem value="cancelado">Cancelado</SelectItem>
             </SelectContent>
           </Select>
-          {pode.criar && (
-            <Button onClick={() => setDialogo({ tipo: "criar" })}>Novo lançamento</Button>
+          <Button variant="outline" onClick={exportar} disabled={lancamentos.length === 0}>
+            <DownloadSimple size={16} aria-hidden /> Exportar CSV
+          </Button>
+          {pode.importar && (
+            <Button variant="outline" asChild>
+              <Link href="/app/financeiro/importar">
+                <UploadSimple size={16} aria-hidden /> Importar
+              </Link>
+            </Button>
           )}
+          {pode.lancar && <Button onClick={() => setDialogo({ tipo: "criar" })}>Novo lançamento</Button>}
         </div>
       </div>
 
-      {/* Resumo */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <CardResumo titulo="Receita" valor={totais.receita} cor="text-emerald-600" />
-        <CardResumo titulo="Despesa" valor={totais.despesa} cor="text-red-600" />
-        <CardResumo titulo="Saldo" valor={totais.saldo} cor={totais.saldo >= 0 ? "text-emerald-600" : "text-red-600"} />
+        <CardValor
+          titulo="Receita"
+          valor={formatCentsBRL(totais.receita)}
+          cor="text-emerald-600"
+          detalhe={totais.aReceber ? `${formatCentsBRL(totais.aReceber)} ainda a receber` : undefined}
+        />
+        <CardValor
+          titulo="Despesa"
+          valor={formatCentsBRL(totais.despesa)}
+          cor="text-red-600"
+          detalhe={totais.aPagar ? `${formatCentsBRL(totais.aPagar)} ainda a pagar` : undefined}
+        />
+        <CardValor
+          titulo="Resultado do mês"
+          valor={formatCentsBRL(totais.saldo)}
+          cor={totais.saldo >= 0 ? "text-emerald-600" : "text-red-600"}
+        />
       </div>
 
-      {/* Tabela de lançamentos */}
       {isLoading ? (
         <Skeleton className="h-64 w-full rounded-md" />
+      ) : error ? (
+        <p className="py-8 text-center text-sm text-destructive">Não foi possível carregar: {(error as Error).message}</p>
       ) : lancamentos.length === 0 ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">
-          Nenhum lançamento neste período.
-        </p>
+        <p className="py-8 text-center text-sm text-muted-foreground">Nenhum lançamento neste período.</p>
       ) : (
-        <div className="rounded-lg border overflow-auto">
+        <div className="overflow-auto rounded-lg border">
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Data</TableHead>
+                <TableHead>Competência</TableHead>
                 <TableHead>Tipo</TableHead>
                 <TableHead>Descrição</TableHead>
                 <TableHead>Categoria</TableHead>
+                <TableHead>Conta</TableHead>
                 <TableHead className="text-right">Valor</TableHead>
-                <TableHead>Status</TableHead>
+                <TableHead>Situação</TableHead>
                 <TableHead>Vencimento</TableHead>
                 <TableHead />
               </TableRow>
             </TableHeader>
             <TableBody>
               {lancamentos.map((l) => (
-                <TableRow key={l.id}>
+                <TableRow key={l.id} className={l.status === "cancelado" ? "opacity-60" : undefined}>
                   <TableCell className="whitespace-nowrap">{dataFmt(l.data_competencia)}</TableCell>
                   <TableCell>
                     <span className={COR_TIPO[l.tipo]}>{ROTULO_TIPO[l.tipo]}</span>
                   </TableCell>
-                  <TableCell className="max-w-[200px] truncate">{l.descricao}</TableCell>
+                  <TableCell className="max-w-[240px] truncate" title={l.descricao}>
+                    {l.descricao}
+                  </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {l.categoria_codigo ? `${l.categoria_codigo} ${l.categoria_nome}` : "—"}
                   </TableCell>
-                  <TableCell className={`text-right font-mono whitespace-nowrap ${COR_TIPO[l.tipo]}`}>
+                  <TableCell className="text-xs text-muted-foreground">{l.conta_nome ?? "—"}</TableCell>
+                  <TableCell className={`whitespace-nowrap text-right font-mono ${COR_TIPO[l.tipo]}`}>
                     {formatCentsBRL(l.valor_cents)}
                   </TableCell>
                   <TableCell>
@@ -186,21 +215,13 @@ export function FinanceiroClient({ pode }: { pode: Pode }) {
                   <TableCell className="whitespace-nowrap">{dataFmt(l.data_vencimento)}</TableCell>
                   <TableCell>
                     <div className="flex gap-1">
-                      {pode.pagar && l.status === "pendente" && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setDialogo({ tipo: "pagar", lancamento: l })}
-                        >
-                          Pagar
+                      {pode.lancar && l.status === "pendente" && (
+                        <Button size="sm" variant="outline" onClick={() => setDialogo({ tipo: "pagar", lancamento: l })}>
+                          {l.tipo === "receita" ? "Receber" : "Pagar"}
                         </Button>
                       )}
-                      {pode.estornar && l.status === "pago" && l.tipo !== "estorno" && (
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setDialogo({ tipo: "estornar", lancamento: l })}
-                        >
+                      {pode.gerenciar && l.status === "pago" && (l.tipo === "receita" || l.tipo === "despesa") && (
+                        <Button size="sm" variant="ghost" onClick={() => setDialogo({ tipo: "estornar", lancamento: l })}>
                           Estornar
                         </Button>
                       )}
@@ -213,12 +234,8 @@ export function FinanceiroClient({ pode }: { pode: Pode }) {
         </div>
       )}
 
-      {dialogo?.tipo === "criar" && (
-        <DialogoCriar onClose={() => setDialogo(null)} />
-      )}
-      {dialogo?.tipo === "pagar" && (
-        <DialogoPagar lancamento={dialogo.lancamento} onClose={() => setDialogo(null)} />
-      )}
+      {dialogo?.tipo === "criar" && <DialogoCriar onClose={() => setDialogo(null)} />}
+      {dialogo?.tipo === "pagar" && <DialogoPagar lancamento={dialogo.lancamento} onClose={() => setDialogo(null)} />}
       {dialogo?.tipo === "estornar" && (
         <DialogoEstornar lancamento={dialogo.lancamento} onClose={() => setDialogo(null)} />
       )}
@@ -226,58 +243,44 @@ export function FinanceiroClient({ pode }: { pode: Pode }) {
   );
 }
 
-function CardResumo({ titulo, valor, cor }: { titulo: string; valor: number; cor: string }) {
-  return (
-    <div className="rounded-lg border bg-card p-4">
-      <p className="text-xs text-muted-foreground">{titulo}</p>
-      <p className={`text-lg font-semibold font-mono ${cor}`}>{formatCentsBRL(valor)}</p>
-    </div>
-  );
-}
-
 function DialogoCriar({ onClose }: { onClose: () => void }) {
   const { data: catData } = useCategorias();
   const { data: contasData } = useContas();
   const criar = useCriarLancamento();
+  // Uma chave por abertura do diálogo: clique duplo ou reenvio não duplicam.
+  const [chave] = useState(randomId);
 
-  const [tipo, setTipo] = useState<TipoLancamento>("despesa");
+  const [tipo, setTipo] = useState<"receita" | "despesa">("despesa");
   const [descricao, setDescricao] = useState("");
   const [valorStr, setValorStr] = useState("");
-  const [data, setData] = useState(new Date().toISOString().slice(0, 10));
+  const [data, setData] = useState(hojeIso);
   const [vencimento, setVencimento] = useState("");
   const [categoriaId, setCategoriaId] = useState("");
   const [contaId, setContaId] = useState("");
-  const [forma, setForma] = useState("");
+  const [forma, setForma] = useState<FormaPagamento | "">("");
   const [beneficiario, setBeneficiario] = useState("");
   const [status, setStatus] = useState<"pendente" | "pago">("pendente");
 
   const categorias = catData?.data ?? [];
   const contas = contasData?.data ?? [];
-
-  const catsFiltradas = categorias.filter(
-    (c) => c.parent_id !== null && (tipo === "estorno" || c.tipo === tipo),
-  );
+  const contaEfetiva = contaId || (contas.length === 1 ? contas[0]!.id : "");
 
   const valorCents = parseReaisToCents(valorStr);
   const valido =
-    descricao.trim().length >= 2 &&
-    valorCents !== null &&
-    valorCents > 0 &&
-    categoriaId !== "" &&
-    contaId !== "";
+    descricao.trim().length >= 3 && valorCents !== null && valorCents > 0 && categoriaId !== "" && contaEfetiva !== "";
 
   function salvar() {
     if (!valido || valorCents === null) return;
     criar.mutate(
       {
-        idempotency_key: randomId(),
+        idempotency_key: chave,
         tipo,
         descricao: descricao.trim(),
         valor_cents: valorCents,
         data_competencia: data,
         data_vencimento: vencimento || null,
-        categoria_id: categoriaId || null,
-        conta_id: contaId || null,
+        categoria_id: categoriaId,
+        conta_id: contaEfetiva,
         forma_pagamento: forma || null,
         beneficiario: beneficiario.trim() || null,
         status,
@@ -288,7 +291,7 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onOpenChange={(aberto) => !aberto && onClose()}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Novo lançamento</DialogTitle>
           <DialogDescription>Registre uma receita ou despesa manual.</DialogDescription>
@@ -298,22 +301,31 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <Label>Tipo</Label>
-              <Select value={tipo} onValueChange={(v) => setTipo(v as TipoLancamento)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Select
+                value={tipo}
+                onValueChange={(v) => {
+                  setTipo(v as "receita" | "despesa");
+                  setCategoriaId("");
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  {TIPOS_LANCAMENTO.filter((t) => t !== "estorno" && t !== "transferencia").map((t) => (
-                    <SelectItem key={t} value={t}>{ROTULO_TIPO[t]}</SelectItem>
-                  ))}
+                  <SelectItem value="despesa">Despesa</SelectItem>
+                  <SelectItem value="receita">Receita</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label>Status</Label>
+              <Label>Situação</Label>
               <Select value={status} onValueChange={(v) => setStatus(v as "pendente" | "pago")}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="pendente">Pendente</SelectItem>
-                  <SelectItem value="pago">Pago</SelectItem>
+                  <SelectItem value="pendente">{tipo === "receita" ? "A receber" : "A pagar"}</SelectItem>
+                  <SelectItem value="pago">{tipo === "receita" ? "Recebido" : "Pago"}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -328,14 +340,21 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
             <div>
               <Label>Valor (R$)</Label>
               <Input value={valorStr} onChange={(e) => setValorStr(e.target.value)} placeholder="0,00" inputMode="decimal" />
+              {valorCents !== null && valorCents > 0 && (
+                <p className="mt-1 text-xs text-muted-foreground">{formatCentsBRL(valorCents)}</p>
+              )}
             </div>
             <div>
               <Label>Forma</Label>
-              <Select value={forma} onValueChange={setForma}>
-                <SelectTrigger><SelectValue placeholder="—" /></SelectTrigger>
+              <Select value={forma} onValueChange={(v) => setForma(v as FormaPagamento)}>
+                <SelectTrigger>
+                  <SelectValue placeholder="—" />
+                </SelectTrigger>
                 <SelectContent>
                   {FORMAS_PAGAMENTO.map((f) => (
-                    <SelectItem key={f} value={f}>{ROTULO_FORMA[f]}</SelectItem>
+                    <SelectItem key={f} value={f}>
+                      {ROTULO_FORMA[f]}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -344,7 +363,7 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <Label>Data competência</Label>
+              <Label>{status === "pago" ? "Data (competência e pagamento)" : "Data competência"}</Label>
               <Input type="date" value={data} onChange={(e) => setData(e.target.value)} />
             </div>
             <div>
@@ -355,23 +374,20 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
 
           <div>
             <Label>Categoria</Label>
-            <Select value={categoriaId} onValueChange={setCategoriaId}>
-              <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
-              <SelectContent>
-                {catsFiltradas.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.codigo} — {c.nome}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SeletorCategoria categorias={categorias} tipo={tipo} value={categoriaId} onChange={setCategoriaId} />
           </div>
 
           <div>
             <Label>Conta</Label>
-            <Select value={contaId} onValueChange={setContaId}>
-              <SelectTrigger><SelectValue placeholder="Selecione" /></SelectTrigger>
+            <Select value={contaEfetiva} onValueChange={setContaId}>
+              <SelectTrigger>
+                <SelectValue placeholder="Selecione" />
+              </SelectTrigger>
               <SelectContent>
                 {contas.map((c) => (
-                  <SelectItem key={c.id} value={c.id}>{c.nome}</SelectItem>
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.nome}
+                  </SelectItem>
                 ))}
               </SelectContent>
             </Select>
@@ -384,7 +400,9 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
           <Button disabled={!valido || criar.isPending} onClick={salvar}>
             {criar.isPending ? "Salvando..." : "Criar"}
           </Button>
@@ -396,28 +414,31 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
 
 function DialogoPagar({ lancamento, onClose }: { lancamento: Lancamento; onClose: () => void }) {
   const pagar = usePagarLancamento();
-  const [dataPag, setDataPag] = useState(new Date().toISOString().slice(0, 10));
+  const [dataPag, setDataPag] = useState(hojeIso);
+  const receita = lancamento.tipo === "receita";
 
   return (
     <Dialog open onOpenChange={(aberto) => !aberto && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Confirmar pagamento</DialogTitle>
+          <DialogTitle>{receita ? "Confirmar recebimento" : "Confirmar pagamento"}</DialogTitle>
           <DialogDescription>
             {lancamento.descricao} — {formatCentsBRL(lancamento.valor_cents)}
           </DialogDescription>
         </DialogHeader>
         <div className="py-2">
-          <Label>Data do pagamento</Label>
+          <Label>{receita ? "Data do recebimento" : "Data do pagamento"}</Label>
           <Input type="date" value={dataPag} onChange={(e) => setDataPag(e.target.value)} />
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
           <Button
-            disabled={pagar.isPending}
+            disabled={pagar.isPending || !dataPag}
             onClick={() => pagar.mutate({ id: lancamento.id, data_pagamento: dataPag }, { onSuccess: onClose })}
           >
-            {pagar.isPending ? "Salvando..." : "Confirmar pagamento"}
+            {pagar.isPending ? "Salvando..." : "Confirmar"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -435,7 +456,8 @@ function DialogoEstornar({ lancamento, onClose }: { lancamento: Lancamento; onCl
         <DialogHeader>
           <DialogTitle>Estornar lançamento</DialogTitle>
           <DialogDescription>
-            {lancamento.descricao} — {formatCentsBRL(lancamento.valor_cents)}
+            {lancamento.descricao} — {formatCentsBRL(lancamento.valor_cents)}. O lançamento fica cancelado e o estorno
+            fica registrado com o motivo.
           </DialogDescription>
         </DialogHeader>
         <div className="py-2">
@@ -443,7 +465,9 @@ function DialogoEstornar({ lancamento, onClose }: { lancamento: Lancamento; onCl
           <Textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} placeholder="Ex.: Pagamento duplicado" />
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>Cancelar</Button>
+          <Button variant="outline" onClick={onClose}>
+            Cancelar
+          </Button>
           <Button
             variant="destructive"
             disabled={motivo.trim().length < 5 || estornar.isPending}
