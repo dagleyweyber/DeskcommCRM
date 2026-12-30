@@ -20,6 +20,7 @@ import type { NextResponse } from "next/server";
 
 import { fail, type ApiError } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
+import { papelNoDominio, type DominioDoPerfil } from "@/lib/auth/perfil-financeiro";
 import { loadAuthUser, mfaEmDivida, resolveActiveOrg } from "@/lib/auth/server";
 import { ROLE_RANK, type ActiveOrg, type AuthUser, type Role } from "@/lib/auth/types";
 import { createClient } from "@/lib/supabase/server";
@@ -42,6 +43,12 @@ interface RequireRoleOpts {
    * NUNCA do body. O role vem de `fn_user_role_in_org(p_org)` nessa org.
    */
   organizationId?: string;
+  /**
+   * Domínio da rota (só os gates dos módulos passam). O perfil Financeiro
+   * (0282) tem rank 0 e é negado em todo o CRM; dentro do domínio declarado
+   * ele vale o papel de `PAPEL_DO_PERFIL_NO_DOMINIO`. Outros papéis: sem efeito.
+   */
+  dominio?: DominioDoPerfil;
 }
 
 /**
@@ -49,7 +56,7 @@ interface RequireRoleOpts {
  * `if (!authz.ok) return authz.response;`
  */
 export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promise<RoleCheck> {
-  const { requestId, resource, allowPlatformAdmin = false, organizationId } = opts;
+  const { requestId, resource, allowPlatformAdmin = false, organizationId, dominio } = opts;
 
   const user = await loadAuthUser();
   if (!user) {
@@ -102,6 +109,10 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
     }
     effectiveRole = data as Role | null;
   }
+  // A política de MFA olha o papel REAL (o perfil financeiro exige MFA em
+  // qualquer rota); a autorização olha o papel traduzido para o domínio.
+  const papelReal = effectiveRole;
+  if (effectiveRole) effectiveRole = papelNoDominio(effectiveRole, dominio);
 
   const rank = effectiveRole ? (ROLE_RANK[effectiveRole] ?? 0) : 0;
 
@@ -117,7 +128,7 @@ export async function requireRole(min: Role, opts: RequireRoleOpts = {}): Promis
   // Fica DEPOIS do rank e ANTES do retorno de sucesso, de propósito: quem não
   // tem papel suficiente continua levando 403 por falta de papel, sem que a
   // resposta revele o estado de MFA de quem nem chegaria lá.
-  if (rank >= ROLE_RANK[min] && (await mfaEmDivida(effectiveRole as Role, user.is_platform_admin, user.mfa_totp_verificado))) {
+  if (rank >= ROLE_RANK[min] && (await mfaEmDivida(papelReal ?? undefined, user.is_platform_admin, user.mfa_totp_verificado))) {
     void audit({
       action: "authz.denied",
       actorUserId: user.id,

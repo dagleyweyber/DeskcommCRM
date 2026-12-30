@@ -14,6 +14,7 @@ import { logger } from "@/lib/logger";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { IMPERSONATE_COOKIE_NAME, verifyImpersonateCookie } from "@/lib/impersonate/cookie";
+import { contaComPerfilFinanceiro, ehPerfilFinanceiro } from "./perfil-financeiro";
 import type { AuthUser, Role, UserOrgMembership, ActiveOrg } from "./types";
 
 const ACTIVE_ORG_COOKIE = "active_org";
@@ -180,6 +181,8 @@ export const loadAuthUser = cache(async (): Promise<AuthUser | null> => {
     locale,
     organizations: memberships,
     mfa_totp_verificado: temTotpVerificado(user),
+    perfil_financeiro:
+      contaComPerfilFinanceiro(user.app_metadata) || memberships.some((m) => ehPerfilFinanceiro(m.role)),
   };
 });
 
@@ -246,7 +249,8 @@ export const isMfaEnrolled = cache(async (): Promise<boolean> => {
  * `manager`/`agent`/`viewer` are optional in MVP.
  */
 export function requiresMfa(role: Role | undefined, isPlatformAdmin: boolean): boolean {
-  return isPlatformAdmin || role === "admin";
+  // Perfil Financeiro (0282): vê o dinheiro de todas as unidades da rede.
+  return isPlatformAdmin || role === "admin" || role === "financeiro";
 }
 
 /**

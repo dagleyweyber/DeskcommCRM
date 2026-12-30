@@ -1,5 +1,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { audit } from "@/lib/audit";
+import { contaComPerfilFinanceiro } from "@/lib/auth/perfil-financeiro";
 
 /** Normaliza o nome da empresa para um slug candidato (citext unique no DB). */
 function slugify(name: string): string {
@@ -17,6 +18,8 @@ type ProvisionUser = {
   id: string;
   email?: string;
   user_metadata?: Record<string, unknown>;
+  /** Só o servidor grava. Marca o perfil Financeiro (0282). */
+  app_metadata?: Record<string, unknown>;
 };
 
 /**
@@ -34,6 +37,10 @@ type ProvisionUser = {
 export async function ensureTenantForUser(
   user: ProvisionUser,
 ): Promise<{ provisioned: boolean; organizationId?: string }> {
+  // Conta do perfil Financeiro (0282) é exclusiva: nunca ganha empresa própria.
+  // Sem vínculo, ela não tem o que ver — não um tenant fantasma de que seria admin.
+  if (contaComPerfilFinanceiro(user.app_metadata)) return { provisioned: false };
+
   const admin = createAdminClient();
 
   const { data: existing } = await admin

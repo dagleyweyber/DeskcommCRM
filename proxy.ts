@@ -2,6 +2,7 @@ import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookieSecure } from "@/lib/supabase/cookie-secure";
 import { NextResponse, type NextRequest } from "next/server";
 import { env } from "@/lib/env";
+import { contaComPerfilFinanceiro, decidirRotaDoPerfilFinanceiro } from "@/lib/auth/perfil-financeiro";
 import { isPublicPath } from "@/lib/auth/public-paths";
 import { checkRateLimit } from "@/lib/ai/dispatcher/rate-limit";
 import {
@@ -134,6 +135,25 @@ export async function proxy(request: NextRequest) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", pathname + search);
     return NextResponse.redirect(loginUrl);
+  }
+
+  // Perfil Financeiro (0282): conta exclusiva só chega às rotas da lista dela.
+  // Barreira de perímetro — nega por padrão, então rota nova do CRM nasce
+  // fechada para o perfil. `app_metadata` só o servidor grava; o banco e o
+  // `requireRole` negam de novo por trás (defesa em profundidade).
+  if (contaComPerfilFinanceiro(user.app_metadata)) {
+    const decisao = decidirRotaDoPerfilFinanceiro(pathname, request.method);
+    if (decisao.tipo === "negar_api") {
+      return new NextResponse(
+        JSON.stringify({
+          error: { code: "forbidden_role", message: "Seu acesso é só ao Financeiro e à Clínica." },
+        }),
+        { status: 403, headers: { "content-type": "application/json", "x-request-id": requestId } },
+      );
+    }
+    if (decisao.tipo === "redirecionar") {
+      return NextResponse.redirect(new URL(decisao.para, request.url));
+    }
   }
 
   // EPIC-11 S-11.07: validate impersonate cookie on /app/* paths. Middleware

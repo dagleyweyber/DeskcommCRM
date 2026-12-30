@@ -75,7 +75,9 @@ export async function POST(req: NextRequest): Promise<Response> {
   const requestId = randomUUID();
   const supabase = await createClient();
   // spec 13 §4: escrita é agent+ (viewer é read-only).
-  const authz = await requireRole("agent", { requestId, resource: "contacts" });
+  // dominio "clinica": o perfil Financeiro (0282) cadastra paciente na venda.
+  // O banco só o deixa gravar em empresa com o módulo clinica_pacotes.
+  const authz = await requireRole("agent", { requestId, resource: "contacts", dominio: "clinica" });
   if (!authz.ok) return authz.response;
   const user = authz.user;
   const activeOrg = authz.org;

@@ -32,7 +32,9 @@ export async function GET(req: Request): Promise<Response> {
 
   const sb = await createClient();
   const [ctx, config] = await Promise.all([
-    contextoNovaVenda(sb, gate.org.orgId, contactId as string),
+    contextoNovaVenda(sb, gate.org.orgId, contactId as string, {
+      perfilFinanceiro: gate.user.perfil_financeiro === true,
+    }),
     lerConfig(sb, gate.org.orgId),
   ]);
   if (!ctx.ok) return falhaDoBanco(ctx.error, requestId);

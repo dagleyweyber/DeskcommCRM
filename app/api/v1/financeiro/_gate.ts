@@ -10,6 +10,9 @@ import type { ActiveOrg, AuthUser } from "@/lib/auth/types";
 import { requireModule } from "@/lib/clinica/modulos/server";
 import { falhaDoBanco as falhaGenerica } from "@/app/api/v1/clinica/_gate";
 
+/** O perfil Financeiro (0282) entra aqui como admin — ver lib/auth/perfil-financeiro. */
+const DOMINIO = "financeiro" as const;
+
 export type GateFinanceiro =
   | { ok: true; user: AuthUser; org: ActiveOrg }
   | { ok: false; response: Response };
@@ -18,7 +21,7 @@ export async function exigirFinanceiro(opts: {
   requestId: string;
   recurso: string;
 }): Promise<GateFinanceiro> {
-  const authz = await requireRole("viewer", { requestId: opts.requestId, resource: opts.recurso });
+  const authz = await requireRole("viewer", { requestId: opts.requestId, resource: opts.recurso, dominio: DOMINIO });
   if (!authz.ok) return authz;
 
   const mod = await requireModule(authz.org.orgId, "financeiro", { requestId: opts.requestId });

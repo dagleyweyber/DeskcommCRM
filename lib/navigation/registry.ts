@@ -1,5 +1,6 @@
 import type { Icon as PhosphorIcon } from "@phosphor-icons/react";
 
+import { decidirRotaDoPerfilFinanceiro, ehPerfilFinanceiro, papelNoDominio } from "@/lib/auth/perfil-financeiro";
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
 import { temModulo, type ModuloClinica } from "@/lib/clinica/modulos";
 import {
@@ -773,7 +774,20 @@ export function canSee(
   if (d.module && !temModulo(modules, d.module)) return false;
   if (isPlatformAdmin) return true;
   if (!role) return false;
+  if (ehPerfilFinanceiro(role)) return perfilFinanceiroVe(d, role);
   return ROLE_RANK[role] >= ROLE_RANK[d.minRole ?? "viewer"];
+}
+
+/**
+ * Perfil Financeiro (0282): a navegação usa a MESMA lista do proxy — item que o
+ * perímetro barraria não aparece, então menu e bloqueio nunca divergem. Dentro
+ * do módulo, o papel mínimo é o do papel traduzido para o domínio.
+ */
+function perfilFinanceiroVe(d: NavDestination, role: Role): boolean {
+  if (decidirRotaDoPerfilFinanceiro(d.href, "GET").tipo !== "seguir") return false;
+  if (!d.module) return true; // a própria conta: perfil e segurança
+  const papel = papelNoDominio(role, d.module === "financeiro" ? "financeiro" : "clinica");
+  return ROLE_RANK[papel] >= ROLE_RANK[d.minRole ?? "viewer"];
 }
 
 /** Projeção do sidebar: só o uso diário, agrupado, sem grupo vazio. */

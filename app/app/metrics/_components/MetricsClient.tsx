@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { podeSerResponsavel } from "@/lib/auth/perfil-financeiro";
 
 import { useAttendantMetrics, type AttendantMetric } from "@/hooks/metrics/useAttendantMetrics";
 import { AtritoPanel } from "./AtritoPanel";
@@ -103,7 +104,7 @@ export function MetricsClient({ canCompare, currentUserId }: Props) {
               <SelectContent>
                 <SelectItem value={ALL}>Todos os atendentes</SelectItem>
                 {(team.data?.data ?? [])
-                  .filter((m) => m.role !== "viewer")
+                  .filter((m) => podeSerResponsavel(m.role))
                   .map((m) => (
                     <SelectItem key={m.user_id} value={m.user_id}>
                       {m.full_name ?? m.email ?? m.user_id.slice(0, 8)}

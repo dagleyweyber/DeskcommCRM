@@ -14,6 +14,7 @@
  * `can()`. `requireRole()` continua sendo o gate de autenticação/MFA da rota.
  * O escopo (a ação é sobre recurso da org do usuário) é garantido pela RLS.
  */
+import { papelNoDominio } from "@/lib/auth/perfil-financeiro";
 import { ROLE_RANK, type Role } from "@/lib/auth/types";
 
 export const ACOES_CLINICA = {
@@ -101,7 +102,9 @@ export function can(ator: AtorClinica, acao: AcaoClinica): boolean {
   if (!ator.role) return false;
   const minimo: Role | undefined = ACOES_CLINICA[acao];
   if (!minimo) return false;
-  const papel: Role = ator.role === "ai_operator" ? "viewer" : ator.role;
+  // O perfil Financeiro (0282) é gestor na Clínica — mesma tradução do banco
+  // (fn_clinica_exigir_acesso). `ai_operator` continua só lendo.
+  const papel: Role = ator.role === "ai_operator" ? "viewer" : papelNoDominio(ator.role, "clinica");
   const rank = ROLE_RANK[papel] ?? 0;
   return rank >= ROLE_RANK[minimo];
 }

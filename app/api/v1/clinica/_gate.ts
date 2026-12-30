@@ -21,6 +21,9 @@ import { requireModule } from "@/lib/clinica/modulos/server";
 import { can, type AcaoClinica } from "@/lib/clinica/permissoes";
 import { validateRequest } from "@/lib/schemas";
 
+/** O perfil Financeiro (0282) entra aqui como gerente — ver lib/auth/perfil-financeiro. */
+const DOMINIO = "clinica" as const;
+
 export type GateClinica =
   | { ok: true; user: AuthUser; org: ActiveOrg }
   | { ok: false; response: Response };
@@ -31,7 +34,7 @@ export async function exigirClinica(opts: {
   requestId: string;
   recurso: string;
 }): Promise<GateClinica> {
-  const authz = await requireRole("viewer", { requestId: opts.requestId, resource: opts.recurso });
+  const authz = await requireRole("viewer", { requestId: opts.requestId, resource: opts.recurso, dominio: DOMINIO });
   if (!authz.ok) return authz;
 
   const mod = await requireModule(authz.org.orgId, opts.modulo, { requestId: opts.requestId });
