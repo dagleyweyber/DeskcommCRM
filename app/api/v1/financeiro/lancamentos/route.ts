@@ -42,6 +42,10 @@ export async function POST(req: Request): Promise<Response> {
 
   const supabase = await createClient();
   const r = await criarLancamento(supabase, gate.org.orgId, body);
-  if (!r.ok) return falhaDoBanco(r.error, requestId);
+  if (!r.ok)
+    return falhaDoBanco(r.error, requestId, {
+      fin_conta_invalida: "Selecione uma conta bancária válida.",
+      fin_categoria_invalida: "Selecione uma categoria válida.",
+    });
   return ok(r.data, { requestId });
 }

@@ -259,7 +259,12 @@ function DialogoCriar({ onClose }: { onClose: () => void }) {
   );
 
   const valorCents = parseReaisToCents(valorStr);
-  const valido = descricao.trim().length >= 2 && valorCents !== null && valorCents > 0;
+  const valido =
+    descricao.trim().length >= 2 &&
+    valorCents !== null &&
+    valorCents > 0 &&
+    categoriaId !== "" &&
+    contaId !== "";
 
   function salvar() {
     if (!valido || valorCents === null) return;
