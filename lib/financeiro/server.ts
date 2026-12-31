@@ -30,6 +30,7 @@ import type {
 } from "./index";
 import type { Cartao, LancarCompraInput, PagarFaturaInput, SalvarCartaoInput } from "./cartoes";
 import type { CriarEmprestimoInput, Emprestimo, ParcelaEmprestimo } from "./emprestimos";
+import type { PainelDoAgente } from "./agente/tipos";
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message?: string } };
 
@@ -383,4 +384,24 @@ export function encerrarEmprestimo(
     p_org: orgId,
     p_dados: { ...input, emprestimo_id: emprestimoId },
   });
+}
+
+// ---------------------------------------------------------------------------
+// F6 — Agente Financeiro no WhatsApp (configuração; o turno roda no worker)
+// ---------------------------------------------------------------------------
+
+export function painelDoAgente(supabase: SupabaseClient, orgId: string) {
+  return rpc<PainelDoAgente>(supabase, "fn_fin_agente_painel", { p_org: orgId });
+}
+
+export function definirCanalDoAgente(supabase: SupabaseClient, orgId: string, canalId: string | null) {
+  return rpc<null>(supabase, "fn_fin_agente_definir_canal", { p_org: orgId, p_canal: canalId });
+}
+
+export function gerarCodigoDoAgente(supabase: SupabaseClient, orgId: string) {
+  return rpc<{ codigo: string; expira_em: string }>(supabase, "fn_fin_agente_gerar_codigo", { p_org: orgId });
+}
+
+export function desvincularDoAgente(supabase: SupabaseClient, orgId: string, vinculoId: string) {
+  return rpc<null>(supabase, "fn_fin_agente_desvincular", { p_org: orgId, p_vinculo: vinculoId });
 }

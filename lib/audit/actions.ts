@@ -363,6 +363,11 @@ export type AuditAction =
   | "clinica_conferencia.divergence_answered"
   | "clinica_conferencia.unchecked"
   | "clinica_financeiro.member_set"
+  // Agente Financeiro no WhatsApp (migration 0284). Nunca o código nem mensagens.
+  | "financeiro.agente.canal_definido"
+  | "financeiro.agente.canal_removido"
+  | "financeiro.agente.codigo_gerado"
+  | "financeiro.agente.desvinculado"
   // E-mail marketing / Brevo (migration 0262).
   | "email_marketing.connected"
   | "email_marketing.configured"

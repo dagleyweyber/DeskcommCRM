@@ -50,8 +50,14 @@ export async function listSelectableChannels(
   db: SupabaseClient,
   organizationId: string,
 ): Promise<SelectableChannel[]> {
+  // O número privado do financeiro (migration 0284) nunca é destino de
+  // atendimento — o banco recusaria de qualquer forma; aqui ele nem aparece.
   const base = () =>
-    db.from("channel_sessions").select(COLUNAS).eq("organization_id", organizationId);
+    db
+      .from("channel_sessions")
+      .select(COLUNAS)
+      .eq("organization_id", organizationId)
+      .neq("finalidade", "financeiro");
 
   const { data, error } = await queryTolerantToMissingArchived(
     () => base().is(ARCHIVED_AT, null).order("created_at", { ascending: true }),

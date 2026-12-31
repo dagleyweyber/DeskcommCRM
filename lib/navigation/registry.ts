@@ -54,6 +54,7 @@ import {
   CreditCard,
   HandCoins,
   PresentationChart,
+  WhatsappLogo,
   UploadSimple,
 } from "@/lib/ui/icons";
 
@@ -310,6 +311,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     label: "Painel executivo",
     description: "EBITDA, margens, ponto de equilíbrio, orçado × realizado e ranking das unidades da rede.",
     icon: PresentationChart,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/agente",
+    label: "Agente no WhatsApp",
+    description: "Gestores perguntam saldo, contas a vencer e resultado pelo WhatsApp, num número privado do financeiro.",
+    icon: WhatsappLogo,
     group: "financeiro",
     sidebar: true,
     module: "financeiro",
