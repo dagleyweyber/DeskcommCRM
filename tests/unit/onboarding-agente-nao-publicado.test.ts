@@ -82,6 +82,8 @@ function clienteFalso() {
         c.filtros[coluna] = valor;
         return b;
       },
+      // Filtro de exclusão (ex.: canal do financeiro): não muda o que o teste observa.
+      neq: () => b,
       is: (coluna: string, valor: unknown) => {
         c.filtros[coluna] = valor;
         return b;

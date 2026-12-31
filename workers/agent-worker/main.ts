@@ -24,6 +24,7 @@ import { createInboundTurnHandler } from '@/lib/agent-engine/agent/inbound-turn'
 import { createFollowupTurnHandler, type FollowupTurnDeps } from '@/lib/agent-engine/agent/followup-turn';
 import { createCaseReplyTurnHandler } from '@/lib/agent-engine/agent/case-reply-turn';
 import { createOperatorTurnHandler } from '@/lib/agent-engine/agent/operator-turn';
+import { createFinAgenteTurnHandler } from '@/lib/financeiro/agente/turno';
 import { completeTurnForEnrollment, createPgAdminClient } from '@/lib/followup/turn-bridge';
 import { seedPlatformPlaybook } from '@/lib/agent-engine/agent/playbook-seed';
 import { runCronLoop } from '@/lib/agent-engine/cron/scheduler';
@@ -448,6 +449,12 @@ export async function main(): Promise<void> {
   // worker que não conhecesse o kind faria os jobs morrerem em 'dead' sem que
   // ninguém entendesse por quê.
   handlers.set('operator_turn', createOperatorTurnHandler(turnDeps));
+  // F6 — Agente Financeiro no número privado do financeiro (lib/financeiro/agente).
+  // Sem contato e sem lead: conversa com o gestor, com as permissões dele.
+  handlers.set(
+    'fin_agente_turn',
+    createFinAgenteTurnHandler({ llmCfg: turnDeps.llmCfg, log, maxSteps: env.AGENT_MAX_STEPS }),
+  );
   await startWorker(env, handlers, log);
 }
 

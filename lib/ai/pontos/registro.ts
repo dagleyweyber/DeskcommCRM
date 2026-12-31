@@ -180,6 +180,18 @@ export const PONTOS_DE_IA: readonly PontoDeIa[] = [
     registraEm: "llm_calls",
   },
   {
+    id: "financeiro_agente",
+    rotulo: "Agente Financeiro (WhatsApp interno)",
+    oQueFaz:
+      "Responde aos gestores no número privado do financeiro: saldos, contas a pagar e a receber, resultado do mês e busca de lançamentos, sempre com as permissões de quem pergunta.",
+    papel: "atender",
+    exige: { tools: true },
+    emissor: "lib/financeiro/agente/turno.ts",
+    sintomaDeFalha:
+      "O gestor pergunta no WhatsApp do financeiro e recebe só um aviso de que o agente não conseguiu responder.",
+    registraEm: "llm_calls",
+  },
+  {
     id: "draft_suggestion",
     rotulo: "Sugerir resposta ao atendente",
     oQueFaz:

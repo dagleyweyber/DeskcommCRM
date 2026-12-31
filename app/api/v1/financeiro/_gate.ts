@@ -33,6 +33,13 @@ export async function exigirFinanceiro(opts: {
 const MENSAGENS: Record<string, string> = {
   duplicado: "Já existe um registro ativo com este nome.",
   fin_sem_permissao: "Seu papel não permite esta ação.",
+  fin_canal_invalido: "Número não encontrado nesta empresa (ou já excluído).",
+  fin_canal_so_qr: "O número do financeiro precisa ser conectado por QR Code.",
+  fin_canal_em_uso:
+    "Este número já tem conversas, campanhas, automações ou agentes. Conecte um número novo, só para o financeiro.",
+  fin_agente_sem_canal: "A empresa ainda não escolheu o número do financeiro.",
+  fin_agente_vinculo_nao_encontrado: "Vínculo não encontrado. Atualize a página.",
+  canal_reservado_ao_financeiro: "Este é o número privado do financeiro e não pode ser usado no atendimento.",
   fin_conta_invalida: "Selecione uma conta ativa.",
   fin_categoria_invalida: "Selecione uma categoria ativa.",
   fin_categoria_tipo_diferente: "A categoria não é do mesmo tipo (receita/despesa) do lançamento.",

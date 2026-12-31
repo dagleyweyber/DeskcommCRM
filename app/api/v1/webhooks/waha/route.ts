@@ -16,6 +16,7 @@ import type { NextRequest, NextResponse } from "next/server";
 import { fail, ok } from "@/lib/api/wrappers";
 import { audit } from "@/lib/audit";
 import { ARCHIVED_AT, queryTolerantToMissingArchived } from "@/lib/channels/archived";
+import { receberNoCanalFinanceiro } from "@/lib/financeiro/agente/entrada";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { decidirEntrada } from "@/lib/waha/filtro-de-entrada";
 import { dispatchWahaEvent, type WahaEnvelope } from "@/lib/waha/ingest";
@@ -58,7 +59,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     admin
       .from("channel_sessions")
       .select(
-        "id, organization_id, waha_session_name, webhook_secret_encrypted, status, is_warmup_complete, warmup_started_at",
+        "id, organization_id, waha_session_name, webhook_secret_encrypted, status, is_warmup_complete, warmup_started_at, finalidade",
       )
       .eq("waha_session_name", sessionName);
   const { data: session, error: sessErr } = await queryTolerantToMissingArchived(
@@ -107,6 +108,13 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return fail("unauthenticated", auth.reason, 401, { requestId });
   }
   const validSignature = auth.signatureVerified;
+
+  // Número do FINANCEIRO: privado. Desvia aqui, antes do log bruto e de
+  // qualquer tabela do atendimento (lib/financeiro/agente/entrada.ts).
+  if (session.finalidade === "financeiro") {
+    const acao = await receberNoCanalFinanceiro(admin, session, envelope, requestId);
+    return ok({ accepted: true, reason: acao }, { requestId });
+  }
 
   // Reenvio de histórico: mensagem antiga que já está gravada não precisa de log nem de ingestão.
   if (decisao.acao === "conferir_duplicata" && (await jaIngerida(admin, session.organization_id, decisao.externalIds))) {

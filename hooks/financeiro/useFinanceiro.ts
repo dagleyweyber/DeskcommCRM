@@ -24,6 +24,7 @@ import type {
 } from "@/lib/financeiro";
 import type { Cartao, LancarCompraInput, PagarFaturaInput, SalvarCartaoInput } from "@/lib/financeiro/cartoes";
 import type { CriarEmprestimoInput, Emprestimo, ParcelaEmprestimo } from "@/lib/financeiro/emprestimos";
+import type { PainelDoAgente } from "@/lib/financeiro/agente/tipos";
 
 const BASE = "/api/v1/financeiro";
 
@@ -352,5 +353,41 @@ export function useEncerrarEmprestimo() {
       apiClient.post(`${BASE}/emprestimos/${id}/encerrar`, input),
     "Contrato encerrado",
     "Erro ao encerrar contrato",
+  );
+}
+
+// ---------------------------------------------------------------------------
+// F6 — Agente Financeiro no WhatsApp
+// ---------------------------------------------------------------------------
+
+export function usePainelDoAgente() {
+  return useQuery({
+    queryKey: ["financeiro", "agente"] as const,
+    queryFn: () => apiClient.get<{ data: PainelDoAgente }>(`${BASE}/agente`),
+    staleTime: 10_000,
+  });
+}
+
+export function useDefinirCanalDoAgente() {
+  return useEscrita(
+    (canal_id: string | null) => apiClient.put(`${BASE}/agente/canal`, { canal_id }),
+    "Número do financeiro atualizado",
+    "Não foi possível trocar o número",
+  );
+}
+
+export function useGerarCodigoDoAgente() {
+  return useEscrita(
+    () => apiClient.post<{ data: { codigo: string; expira_em: string } }>(`${BASE}/agente/codigo`, {}),
+    null,
+    "Não foi possível gerar o código",
+  );
+}
+
+export function useDesvincularDoAgente() {
+  return useEscrita(
+    (id: string) => apiClient.delete(`${BASE}/agente/vinculos/${id}`),
+    "WhatsApp desvinculado",
+    "Não foi possível desvincular",
   );
 }

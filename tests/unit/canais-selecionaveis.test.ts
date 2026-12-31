@@ -25,6 +25,7 @@ type Resposta = { data: Record<string, unknown>[] | null; error: DbErrorLike | n
 interface Builder {
   select(colunas: string): Builder;
   eq(coluna: string, valor: string): Builder;
+  neq(coluna: string, valor: string): Builder;
   is(coluna: string, valor: null): Builder;
   order(coluna: string, opts: { ascending: boolean }): Builder;
   then(resolve: (v: Resposta) => unknown): Promise<unknown>;
@@ -49,6 +50,10 @@ function fakeDb(respostas: Resposta[]) {
       },
       eq(coluna, valor) {
         trilha.push(`eq(${coluna}=${valor})`);
+        return b;
+      },
+      neq(coluna, valor) {
+        trilha.push(`neq(${coluna}=${valor})`);
         return b;
       },
       is(coluna, valor) {
@@ -89,6 +94,14 @@ describe("listSelectableChannels", () => {
     const trilha = chamadas[0]?.join(" ") ?? "";
     expect(trilha).toContain("eq(organization_id=org-1)");
     expect(trilha).toContain("is(archived_at=null)");
+  });
+
+  it("nunca oferece o número privado do financeiro (0284)", async () => {
+    const { db, chamadas } = fakeDb([{ data: [LINHA], error: null }]);
+
+    await listSelectableChannels(db, "org-1");
+
+    expect(chamadas[0]?.join(" ")).toContain("neq(finalidade=financeiro)");
   });
 
   it("banco sem a migration 0106: repete sem o filtro em vez de devolver lista vazia", async () => {

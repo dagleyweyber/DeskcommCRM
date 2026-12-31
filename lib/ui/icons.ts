@@ -147,6 +147,7 @@ export {
   CreditCard,
   HandCoins,
   PresentationChart,
+  WhatsappLogo,
   // caixa do dia da clínica
   CashRegister,
 } from "@phosphor-icons/react/dist/ssr";
