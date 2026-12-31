@@ -921,7 +921,7 @@ begin
     continue when v_p.numero < v_primeira;
 
     -- Principal (sem categoria de juros, leva os juros junto).
-    if v_p.pr + case when v_cat_j is null then v_p.ju else 0 end > 0 then
+    if v_p.pr + (case when v_cat_j is null then v_p.ju else 0 end) > 0 then
       insert into public.fin_lancamentos (
         organization_id, conta_id, categoria_id, tipo, descricao, valor_cents, currency,
         data_competencia, data_vencimento, status, beneficiario, origem_tipo, origem_id,
