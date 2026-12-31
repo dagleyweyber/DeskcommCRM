@@ -220,6 +220,16 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
                   </TableCell>
                   <TableCell className="max-w-[240px] truncate" title={l.descricao}>
                     {l.descricao}
+                    {l.fatura_id && (
+                      <Badge variant="neutral" className="ml-1" title="Compra no cartão: paga-se pela fatura, em Cartões">
+                        cartão
+                      </Badge>
+                    )}
+                    {l.origem_tipo === "emprestimo" && (
+                      <Badge variant="neutral" className="ml-1" title="Parcela de empréstimo: veja em Empréstimos">
+                        empréstimo
+                      </Badge>
+                    )}
                     {l.contraparte_org_id && (
                       <Badge variant="info" className="ml-1" title="Lançamento entre unidades da rede: sai do consolidado">
                         rede · {nomeUnidade.get(l.contraparte_org_id) ?? "outra unidade"}
@@ -240,12 +250,12 @@ export function FinanceiroClient({ pode }: { pode: PodeFinanceiro }) {
                   <TableCell className="whitespace-nowrap">{dataFmt(l.data_vencimento)}</TableCell>
                   <TableCell>
                     <div className="flex gap-1">
-                      {pode.lancar && l.status === "pendente" && (
+                      {pode.lancar && l.status === "pendente" && !l.fatura_id && (
                         <Button size="sm" variant="outline" onClick={() => setDialogo({ tipo: "pagar", lancamento: l })}>
                           {l.tipo === "receita" ? "Receber" : "Pagar"}
                         </Button>
                       )}
-                      {pode.gerenciar && l.status === "pago" && (l.tipo === "receita" || l.tipo === "despesa") && (
+                      {pode.gerenciar && l.status === "pago" && !l.fatura_id && (l.tipo === "receita" || l.tipo === "despesa") && (
                         <Button size="sm" variant="ghost" onClick={() => setDialogo({ tipo: "estornar", lancamento: l })}>
                           Estornar
                         </Button>

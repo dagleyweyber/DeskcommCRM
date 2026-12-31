@@ -28,6 +28,8 @@ import type {
   TransferirInput,
   UnidadeDaRede,
 } from "./index";
+import type { Cartao, LancarCompraInput, PagarFaturaInput, SalvarCartaoInput } from "./cartoes";
+import type { CriarEmprestimoInput, Emprestimo, ParcelaEmprestimo } from "./emprestimos";
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: { code?: string; message?: string } };
 
@@ -271,4 +273,114 @@ export function importarLote(
   return rpc<{ importados: number; duplicados: number; erros: Array<{ indice: number; motivo: string }> }>(
     supabase, "fn_fin_importar_lote", { p_org: orgId, p_registros: registros },
   );
+}
+
+// ---------------------------------------------------------------------------
+// F2b — cartões e empréstimos (migration 0283)
+// ---------------------------------------------------------------------------
+
+export function painelCartoes(supabase: SupabaseClient, orgId: string) {
+  return rpc<Cartao[]>(supabase, "fn_fin_painel_cartoes", { p_org: orgId });
+}
+
+export function salvarCartao(supabase: SupabaseClient, orgId: string, input: SalvarCartaoInput) {
+  return rpc<{ id: string }>(supabase, "fn_fin_salvar_cartao", { p_org: orgId, p_dados: input });
+}
+
+export function lancarCompraCartao(supabase: SupabaseClient, orgId: string, input: LancarCompraInput) {
+  return rpc<{ compra_id: string; duplicado: boolean; faturas?: Array<{ competencia: string; vencimento: string }> }>(
+    supabase, "fn_fin_lancar_compra_cartao", { p_org: orgId, p_dados: input },
+  );
+}
+
+export function cancelarCompraCartao(supabase: SupabaseClient, orgId: string, lancamentoId: string, motivo: string) {
+  return rpc<{ canceladas: number; ja_pagas: number }>(supabase, "fn_fin_cancelar_compra_cartao", {
+    p_org: orgId,
+    p_dados: { lancamento_id: lancamentoId, motivo },
+  });
+}
+
+/** Itens de uma fatura (RLS: só a org ativa com o módulo). */
+export async function itensDaFatura(
+  supabase: SupabaseClient,
+  orgId: string,
+  faturaId: string,
+): Promise<Result<Lancamento[]>> {
+  const { data, error } = await supabase
+    .from("fin_lancamentos")
+    .select(`*, categoria:fin_plano_contas!categoria_id(nome, codigo)`)
+    .eq("organization_id", orgId)
+    .eq("fatura_id", faturaId)
+    .order("data_competencia")
+    .order("created_at")
+    .limit(1000);
+  if (error) return { ok: false, error };
+  const rows = (data ?? []).map((r: Record<string, unknown>) => ({
+    ...r,
+    categoria_nome: (r.categoria as { nome?: string } | null)?.nome ?? null,
+    categoria_codigo: (r.categoria as { codigo?: string } | null)?.codigo ?? null,
+  })) as Lancamento[];
+  return { ok: true, data: rows };
+}
+
+export function informarTotalFatura(supabase: SupabaseClient, orgId: string, faturaId: string, valor: number | null) {
+  return rpc<{ id: string }>(supabase, "fn_fin_informar_total_fatura", {
+    p_org: orgId,
+    p_dados: { fatura_id: faturaId, valor_informado_cents: valor },
+  });
+}
+
+export function pagarFatura(supabase: SupabaseClient, orgId: string, faturaId: string, input: PagarFaturaInput) {
+  return rpc<{ id: string; itens_pagos: number; valor_pago_cents: number; restante_cents: number }>(
+    supabase, "fn_fin_pagar_fatura", { p_org: orgId, p_dados: { ...input, fatura_id: faturaId } },
+  );
+}
+
+export function reabrirFatura(supabase: SupabaseClient, orgId: string, faturaId: string, motivo: string) {
+  return rpc<{ id: string; itens_reabertos: number }>(supabase, "fn_fin_reabrir_fatura", {
+    p_org: orgId,
+    p_dados: { fatura_id: faturaId, motivo },
+  });
+}
+
+export function listarEmprestimos(supabase: SupabaseClient, orgId: string) {
+  return rpc<Emprestimo[]>(supabase, "fn_fin_emprestimos", { p_org: orgId });
+}
+
+export function parcelasDoEmprestimo(supabase: SupabaseClient, orgId: string, emprestimoId: string) {
+  return rpc<ParcelaEmprestimo[]>(supabase, "fn_fin_emprestimo_parcelas", {
+    p_org: orgId,
+    p_emprestimo: emprestimoId,
+  });
+}
+
+export function criarEmprestimo(supabase: SupabaseClient, orgId: string, input: CriarEmprestimoInput) {
+  return rpc<{ id: string; duplicado: boolean; lancamentos?: number }>(supabase, "fn_fin_criar_emprestimo", {
+    p_org: orgId,
+    p_dados: input,
+  });
+}
+
+export function pagarParcelaEmprestimo(
+  supabase: SupabaseClient,
+  orgId: string,
+  parcelaId: string,
+  input: { data_pagamento: string; conta_id?: string },
+) {
+  return rpc<{ parcela_id: string; lancamentos_pagos: number }>(supabase, "fn_fin_pagar_parcela_emprestimo", {
+    p_org: orgId,
+    p_dados: { ...input, parcela_id: parcelaId },
+  });
+}
+
+export function encerrarEmprestimo(
+  supabase: SupabaseClient,
+  orgId: string,
+  emprestimoId: string,
+  input: { situacao: "quitado" | "cancelado"; motivo: string },
+) {
+  return rpc<{ id: string; lancamentos_cancelados: number }>(supabase, "fn_fin_encerrar_emprestimo", {
+    p_org: orgId,
+    p_dados: { ...input, emprestimo_id: emprestimoId },
+  });
 }

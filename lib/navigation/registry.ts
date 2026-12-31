@@ -51,6 +51,8 @@ import {
   Bank,
   Target,
   TrendUp,
+  CreditCard,
+  HandCoins,
   UploadSimple,
 } from "@/lib/ui/icons";
 
@@ -325,6 +327,24 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     label: "Orçamento",
     description: "Previsto por categoria e mês, comparado com o realizado.",
     icon: Target,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/cartoes",
+    label: "Cartões",
+    description: "Cartões de crédito da empresa e de sócios: compras por fatura, parcelas e pagamento da fatura.",
+    icon: CreditCard,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/emprestimos",
+    label: "Empréstimos",
+    description: "Empréstimos e financiamentos: parcelas a pagar, juros separados da amortização e saldo devedor.",
+    icon: HandCoins,
     group: "financeiro",
     sidebar: true,
     module: "financeiro",

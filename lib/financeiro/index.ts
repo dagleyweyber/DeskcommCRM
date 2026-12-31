@@ -65,6 +65,8 @@ export interface Lancamento {
   recorrencia_id: string | null;
   /** Outra empresa da rede (intercompany) — eliminado no consolidado. */
   contraparte_org_id?: string | null;
+  /** Item de fatura de cartão (0283): paga-se pela fatura, não sozinho. */
+  fatura_id?: string | null;
   idempotency_key: string;
   created_by: string | null;
   created_at: string;
@@ -88,6 +90,12 @@ export interface Categoria {
 
 export const TIPOS_CONTA = ["caixa", "corrente", "poupanca", "carteira_digital", "cartao_credito"] as const;
 export type TipoConta = (typeof TIPOS_CONTA)[number];
+
+/**
+ * Tipos oferecidos ao criar conta. Cartão de crédito tem tela própria (0283):
+ * não é conta, a compra fica a pagar na conta que paga a fatura.
+ */
+export const TIPOS_CONTA_NOVA = TIPOS_CONTA.filter((t) => t !== "cartao_credito");
 
 export const ROTULO_TIPO_CONTA: Record<TipoConta, string> = {
   caixa: "Caixa",
