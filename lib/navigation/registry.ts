@@ -53,6 +53,7 @@ import {
   TrendUp,
   CreditCard,
   HandCoins,
+  PresentationChart,
   UploadSimple,
 } from "@/lib/ui/icons";
 
@@ -300,6 +301,15 @@ export const NAV_DESTINATIONS: NavDestination[] = [
     label: "Lançamentos",
     description: "Contas a pagar e a receber do mês: lançar, marcar como pago, estornar e exportar.",
     icon: CurrencyDollar,
+    group: "financeiro",
+    sidebar: true,
+    module: "financeiro",
+  },
+  {
+    href: "/app/financeiro/painel",
+    label: "Painel executivo",
+    description: "EBITDA, margens, ponto de equilíbrio, orçado × realizado e ranking das unidades da rede.",
+    icon: PresentationChart,
     group: "financeiro",
     sidebar: true,
     module: "financeiro",
