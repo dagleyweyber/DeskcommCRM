@@ -144,6 +144,8 @@ export {
   Bank,
   Target,
   TrendUp,
+  CreditCard,
+  HandCoins,
   // caixa do dia da clínica
   CashRegister,
 } from "@phosphor-icons/react/dist/ssr";

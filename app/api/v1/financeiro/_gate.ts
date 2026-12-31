@@ -63,6 +63,32 @@ const MENSAGENS: Record<string, string> = {
     "Você não tem acesso ao consolidado desta rede. O acesso é dado pelo administrador da plataforma.",
   fin_transferencia_nao_desfazivel:
     "Só transferências feitas aqui podem ser desfeitas. As de sangria voltam excluindo a sangria no caixa.",
+  // F2b — cartões e empréstimos (0283)
+  fin_conta_em_uso: "Esta conta paga a fatura de um cartão ou as parcelas de um empréstimo ativo. Troque antes de desativar.",
+  fin_cartao_nao_encontrado: "Cartão não encontrado ou desativado.",
+  fin_cartao_terceiro_sem_nome: "Informe de quem é o cartão (sócio ou outra pessoa).",
+  fin_parcelas_invalidas: "Parcelas entre 1 e 24, e o valor precisa cobrir as parcelas.",
+  fin_data_obrigatoria: "Informe a data.",
+  fin_fatura_ja_paga:
+    "A fatura deste mês já foi paga. Escolha a fatura seguinte ou reabra a fatura paga.",
+  fin_fatura_nao_encontrada: "Fatura não encontrada.",
+  fin_fatura_nao_paga: "Esta fatura ainda está aberta.",
+  fin_fatura_vazia: "Nada a pagar: a fatura não tem compras nem total informado.",
+  fin_fatura_menor_que_itens:
+    "O valor pago é menor que a soma das compras lançadas nesta fatura. Confira as compras antes de pagar.",
+  fin_cartao_sem_categoria_padrao:
+    "O valor da fatura é maior que as compras lançadas. Defina a categoria padrão do cartão para a diferença, ou lance as compras que faltam.",
+  fin_nao_e_compra_cartao: "Este lançamento não é uma compra no cartão.",
+  fin_item_de_fatura: "Compra no cartão: pague ou cancele pela tela de Cartões, na fatura.",
+  fin_credor_obrigatorio: "Informe o credor (banco ou fornecedor).",
+  fin_cronograma_invalido: "Cronograma de parcelas inválido. Recalcule as parcelas.",
+  fin_cronograma_nao_fecha: "A soma do principal das parcelas não fecha com o valor contratado.",
+  fin_primeira_parcela_invalida: "A primeira parcela em aberto precisa estar entre 1 e o total de parcelas.",
+  fin_parcela_nao_encontrada: "Parcela não encontrada.",
+  fin_parcela_sem_pendencia: "Esta parcela não tem nada a pagar. Atualize a página.",
+  fin_emprestimo_nao_encontrado: "Empréstimo não encontrado.",
+  fin_emprestimo_encerrado: "Este contrato já foi encerrado.",
+  fin_situacao_invalida: "Situação inválida.",
 };
 
 export function falhaDoBanco(error: { code?: string; message?: string }, requestId: string): Response {

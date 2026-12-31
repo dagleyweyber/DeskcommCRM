@@ -29,6 +29,7 @@ import {
 import {
   ROTULO_TIPO_CONTA,
   TIPOS_CONTA,
+  TIPOS_CONTA_NOVA,
   type Categoria,
   type ContaBancaria,
   type TipoConta,
@@ -164,7 +165,7 @@ function DialogoConta({ conta, onClose }: { conta: ContaBancaria | null; onClose
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{conta ? "Editar conta" : "Nova conta"}</DialogTitle>
-          <DialogDescription>Banco, caixa da recepção, carteira digital ou cartão.</DialogDescription>
+          <DialogDescription>Banco, caixa da recepção ou carteira digital. Cartão de crédito tem tela própria, em Cartões.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-3 py-2">
           <div className="grid grid-cols-2 gap-3">
@@ -179,7 +180,7 @@ function DialogoConta({ conta, onClose }: { conta: ContaBancaria | null; onClose
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {TIPOS_CONTA.map((t) => (
+                  {(conta?.tipo === "cartao_credito" ? TIPOS_CONTA : TIPOS_CONTA_NOVA).map((t) => (
                     <SelectItem key={t} value={t}>
                       {ROTULO_TIPO_CONTA[t]}
                     </SelectItem>

@@ -22,6 +22,8 @@ import type {
   TransferirInput,
   UnidadeDaRede,
 } from "@/lib/financeiro";
+import type { Cartao, LancarCompraInput, PagarFaturaInput, SalvarCartaoInput } from "@/lib/financeiro/cartoes";
+import type { CriarEmprestimoInput, Emprestimo, ParcelaEmprestimo } from "@/lib/financeiro/emprestimos";
 
 const BASE = "/api/v1/financeiro";
 
@@ -232,5 +234,123 @@ export function useImportar() {
       }>(`${BASE}/importar`, { linhas }, { timeoutMs: 120_000 }),
     null,
     "Erro ao importar",
+  );
+}
+
+// ---------------------------------------------------------------------------
+// F2b — cartões e empréstimos
+// ---------------------------------------------------------------------------
+
+export function useCartoes() {
+  return useQuery({
+    queryKey: ["financeiro", "cartoes"] as const,
+    queryFn: () => apiClient.get<{ data: Cartao[] }>(`${BASE}/cartoes`),
+    staleTime: 30_000,
+  });
+}
+
+export function useItensDaFatura(faturaId: string | null) {
+  return useQuery({
+    queryKey: ["financeiro", "fatura", faturaId] as const,
+    queryFn: () => apiClient.get<{ data: Lancamento[] }>(`${BASE}/cartoes/faturas/${faturaId}`),
+    enabled: Boolean(faturaId),
+    staleTime: 15_000,
+  });
+}
+
+export function useSalvarCartao() {
+  return useEscrita(
+    (input: SalvarCartaoInput) => apiClient.post<{ data: { id: string } }>(`${BASE}/cartoes`, input),
+    "Cartão salvo",
+    "Erro ao salvar cartão",
+  );
+}
+
+export function useLancarCompra() {
+  return useEscrita(
+    (input: LancarCompraInput) => apiClient.post(`${BASE}/cartoes/compras`, input),
+    "Compra lançada no cartão",
+    "Erro ao lançar compra",
+  );
+}
+
+export function useCancelarCompra() {
+  return useEscrita(
+    ({ id, motivo }: { id: string; motivo: string }) =>
+      apiClient.post<{ data: { canceladas: number; ja_pagas: number } }>(`${BASE}/cartoes/compras/${id}/cancelar`, {
+        motivo,
+      }),
+    "Compra cancelada",
+    "Erro ao cancelar compra",
+  );
+}
+
+export function useInformarTotalFatura() {
+  return useEscrita(
+    ({ id, valor_informado_cents }: { id: string; valor_informado_cents: number | null }) =>
+      apiClient.post(`${BASE}/cartoes/faturas/${id}/total`, { valor_informado_cents }),
+    "Total da fatura salvo",
+    "Erro ao salvar o total",
+  );
+}
+
+export function usePagarFatura() {
+  return useEscrita(
+    ({ id, ...input }: PagarFaturaInput & { id: string }) =>
+      apiClient.post(`${BASE}/cartoes/faturas/${id}/pagar`, input),
+    "Fatura paga",
+    "Erro ao pagar fatura",
+  );
+}
+
+export function useReabrirFatura() {
+  return useEscrita(
+    ({ id, motivo }: { id: string; motivo: string }) => apiClient.post(`${BASE}/cartoes/faturas/${id}/reabrir`, { motivo }),
+    "Fatura reaberta",
+    "Erro ao reabrir fatura",
+  );
+}
+
+export function useEmprestimos() {
+  return useQuery({
+    queryKey: ["financeiro", "emprestimos"] as const,
+    queryFn: () => apiClient.get<{ data: Emprestimo[] }>(`${BASE}/emprestimos`),
+    staleTime: 30_000,
+  });
+}
+
+export function useParcelasDoEmprestimo(id: string | null) {
+  return useQuery({
+    queryKey: ["financeiro", "emprestimo", id] as const,
+    queryFn: () => apiClient.get<{ data: ParcelaEmprestimo[] }>(`${BASE}/emprestimos/${id}`),
+    enabled: Boolean(id),
+    staleTime: 15_000,
+  });
+}
+
+export function useCriarEmprestimo() {
+  return useEscrita(
+    (input: CriarEmprestimoInput) =>
+      apiClient.post<{ data: { id: string; duplicado: boolean } }>(`${BASE}/emprestimos`, input, { timeoutMs: 60_000 }),
+    "Contrato cadastrado — as parcelas já estão em Lançamentos e no fluxo de caixa",
+    "Erro ao cadastrar contrato",
+  );
+}
+
+export function usePagarParcela() {
+  return useEscrita(
+    ({ id, ...input }: { id: string; data_pagamento: string; conta_id?: string }) =>
+      apiClient.post(`${BASE}/emprestimos/parcelas/${id}/pagar`, input),
+    "Parcela paga",
+    "Erro ao pagar parcela",
+  );
+}
+
+export function useEncerrarEmprestimo() {
+  return useEscrita(
+    ({ id, ...input }: { id: string; situacao: "quitado" | "cancelado"; motivo: string }) =>
+      apiClient.post(`${BASE}/emprestimos/${id}/encerrar`, input),
+    "Contrato encerrado",
+    "Erro ao encerrar contrato",
   );
 }
