@@ -146,6 +146,7 @@ export {
   TrendUp,
   CreditCard,
   HandCoins,
+  PresentationChart,
   // caixa do dia da clínica
   CashRegister,
 } from "@phosphor-icons/react/dist/ssr";
